@@ -1,0 +1,15 @@
+# models: too big for git - gpu_int8.zip / int8.zip are on the GitHub Release (setup.cmd fetches them)
+models/gpu_int8/
+models/int8/
+models/fp16/
+# made by setup.cmd (everything stays inside this folder)
+.tools/
+.python/
+.venv/
+.cache/
+__pycache__/
+*.log
+settings.json
+settings.json.tmp
+installer/out/
+*.lnk

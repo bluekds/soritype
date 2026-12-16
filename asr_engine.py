@@ -1,0 +1,198 @@
+"""Torch-free Korean ASR engine for cohere-transcribe-2.0-nano (numpy + onnxruntime only).
+
+    from asr_engine import ASR
+    asr = ASR("models/int8")              # folder with encoder.onnx, decoder.onnx, mel_filters.npy, vocab.json
+    text = asr.transcribe(wav_float32_16k)
+
+    asr = open_default()                  # models/gpu_int8 on an NVIDIA GPU (CUDA), else models/int8 on the CPU
+
+Execution provider: device="cuda" | "dml" | "cpu", or None = CUDA if it loads, else CPU.
+DirectML is never picked automatically: on an RTX 4090 the fp16 model gave wrong output there (CER 50%) and the
+int8/fp32 models were slower than the CPU (5 s clip: 991/555 ms vs 255 ms), so it is only an explicit option.
+Audio longer than 30 s is split at the quietest point near each 30 s boundary (as the HF processor does).
+"""
+import json
+import os
+from pathlib import Path
+
+import numpy as np
+import onnxruntime as ort
+
+ort.set_default_logger_severity(3)  # errors only (hide the harmless "Memcpy nodes added" CUDA warning)
+
+SR = 16000
+PROMPT = [13764, 7, 4, 5, 221, 110]  # ▁ <|startofcontext|> <|startoftranscript|> <|pnc|> <|clean|> <|ko|>
+EOS = 3
+N_FFT, HOP, WIN = 512, 160, 400
+MAX_CHUNK_S, SEARCH_S = 30.0, 5.0
+
+
+class Mel:
+    """Log-mel features matching the HF CohereAsrFeatureExtractor (without its 1e-5 dither)."""
+
+    def __init__(self, filters):  # filters: [128, 257] Slaney mel filter bank
+        self.fb = np.ascontiguousarray(filters.T.astype(np.float32))  # [257, 128]
+        n = np.arange(WIN)
+        hann = 0.5 - 0.5 * np.cos(2 * np.pi * n / (WIN - 1))  # symmetric (periodic=False)
+        self.win = np.zeros(N_FFT, np.float32)
+        left = (N_FFT - WIN) // 2
+        self.win[left:left + WIN] = hann
+
+    def __call__(self, wav):
+        x = np.asarray(wav, np.float32)
+        x = np.concatenate([x[:1], x[1:] - 0.97 * x[:-1]])
+        x = np.pad(x, (N_FFT // 2, N_FFT // 2))
+        n_frames = 1 + (len(x) - N_FFT) // HOP
+        idx = np.arange(N_FFT)[None, :] + HOP * np.arange(n_frames)[:, None]
+        spec = np.abs(np.fft.rfft(x[idx] * self.win, n=N_FFT)) ** 2
+        mel = np.log(spec.astype(np.float32) @ self.fb + 2.0 ** -24)
+        valid = max(2, len(wav) // HOP)
+        mel = mel[:valid]
+        mean = mel.mean(0, keepdims=True)
+        std = mel.std(0, ddof=1, keepdims=True)
+        return ((mel - mean) / (std + 1e-5)).astype(np.float32)
+
+
+class Detok:
+    def __init__(self, pieces):
+        self.pieces = pieces
+
+    def __call__(self, ids):
+        buf = bytearray()
+        for i in ids:
+            if i <= 254:  # special / control tokens
+                continue
+            p = self.pieces[i]
+            if len(p) == 6 and p.startswith("<0x") and p.endswith(">"):
+                buf.append(int(p[3:5], 16))
+            else:
+                buf += p.replace("▁", " ").encode("utf-8")
+        text = buf.decode("utf-8", errors="replace")
+        return text[1:] if text.startswith(" ") else text
+
+
+def pick_providers(device=None):
+    have = ort.get_available_providers()
+    order = {"cuda": ["CUDAExecutionProvider"], "dml": ["DmlExecutionProvider"], "cpu": []}
+    if device:
+        want = order[device]
+    else:
+        want = ["CUDAExecutionProvider"]
+    if "CUDAExecutionProvider" in want and "CUDAExecutionProvider" in have:
+        _preload_cuda()
+    return [p for p in want if p in have] + ["CPUExecutionProvider"]
+
+
+def _preload_cuda():
+    """onnxruntime-gpu 1.2x+ looks for the CUDA/cuDNN DLLs from the `onnxruntime-gpu[cuda,cudnn]` pip extras
+    only after preload_dlls(). Skipped when torch is already imported: it brings its own (older) cuDNN, and
+    mixing the two in one process fails, so then ORT falls back to whatever is on PATH."""
+    import sys
+    if hasattr(ort, "preload_dlls") and "torch" not in sys.modules:
+        try:
+            ort.preload_dlls()
+        except Exception:
+            pass
+
+
+class ASR:
+    def __init__(self, model_dir, device=None, threads=None):
+        d = self.model_dir = Path(model_dir)
+        so = ort.SessionOptions()
+        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        # onnxruntime's default (one thread per logical core) was 2.5x slower on an i7-13700KF (24 logical, P+E
+        # cores, hyper-threading): 5 s clip 242 ms vs 95 ms with 8 threads. Half the logical cores, at most 8.
+        so.intra_op_num_threads = threads or max(1, min(8, (os.cpu_count() or 2) // 2))
+        self.providers = pick_providers(device)
+        if "DmlExecutionProvider" in self.providers:
+            so.enable_mem_pattern = False
+            so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        self.enc = ort.InferenceSession(str(d / "encoder.onnx"), so, providers=self.providers)
+        self.dec = ort.InferenceSession(str(d / "decoder.onnx"), so, providers=self.providers)
+        self.device = self.enc.get_providers()[0]
+        self.mel = Mel(np.load(d / "mel_filters.npy"))
+        self.detok = Detok(json.loads((d / "vocab.json").read_text(encoding="utf-8")))
+        self.fdtype = np.float16 if self.enc.get_inputs()[0].type == "tensor(float16)" else np.float32
+        self.cross_names = [o.name for o in self.enc.get_outputs()]
+        self.past_names = [i.name for i in self.dec.get_inputs() if i.name.startswith("past_")]
+        kv = [i for i in self.dec.get_inputs() if i.name.startswith("past_")][0]
+        self.kv_heads, self.head_dim = kv.shape[1], kv.shape[3]
+
+    def _decode(self, wav, max_new=None):
+        feats = self.mel(wav)[None].astype(self.fdtype)
+        cross = self.enc.run(None, {"input_features": feats})
+        feed = dict(zip(self.cross_names, cross))
+        for n in self.past_names:
+            feed[n] = np.zeros((1, self.kv_heads, 0, self.head_dim), self.fdtype)
+        ids = np.array([PROMPT], np.int64)
+        out_ids = []
+        max_new = max_new or int(len(wav) / SR * 12) + 16
+        for _ in range(max_new):
+            feed["input_ids"] = ids
+            res = self.dec.run(None, feed)
+            nxt = int(np.argmax(res[0][0]))
+            if nxt == EOS:
+                break
+            out_ids.append(nxt)
+            for n, v in zip(self.past_names, res[1:]):
+                feed[n] = v
+            ids = np.array([[nxt]], np.int64)
+        return out_ids
+
+    @staticmethod
+    def split(wav):
+        """Split audio longer than MAX_CHUNK_S at the quietest 0.1 s window in the last SEARCH_S of each chunk."""
+        chunk, search, win = int(MAX_CHUNK_S * SR), int(SEARCH_S * SR), SR // 10
+        out, i = [], 0
+        while len(wav) - i > chunk:
+            seg = wav[i + chunk - search:i + chunk]
+            e = [np.sqrt(np.mean(seg[k:k + win] ** 2)) for k in range(0, len(seg) - win, win)]
+            cut = i + chunk - search + int(np.argmin(e)) * win if e else i + chunk
+            out.append(wav[i:cut])
+            i = cut
+        out.append(wav[i:])
+        return [c for c in out if len(c) > SR // 10]
+
+    def transcribe(self, wav):
+        wav = np.asarray(wav, np.float32)
+        if wav.ndim > 1:
+            wav = wav.mean(1)
+        return " ".join(t for t in (self.detok(self._decode(c)).strip() for c in self.split(wav)) if t)
+
+    def token_ids(self, wav):
+        return self._decode(np.asarray(wav, np.float32))
+
+
+def open_default(device=None, threads=None, models=None):
+    """The shipped model for the device: models/gpu_int8 (int8 weights, fp16 compute; or models/fp16) with CUDA,
+    models/int8 otherwise (CPU, or DirectML if asked).
+    If CUDA was wanted but does not load (driver / missing CUDA DLLs), falls back to int8 on the CPU."""
+    import sys
+
+    models = Path(models) if models else Path(__file__).resolve().parent / "models"
+    gpu = next((models / n for n in ("gpu_int8", "fp16") if (models / n).exists()), None)
+    if device in (None, "cuda") and gpu and "CUDAExecutionProvider" in ort.get_available_providers():
+        asr = ASR(gpu, device="cuda", threads=threads)
+        if asr.device == "CUDAExecutionProvider":
+            return asr
+        print("CUDA를 쓸 수 없어 CPU int8 모델로 전환합니다 (onnxruntime-gpu[cuda,cudnn] 설치 확인)", file=sys.stderr)
+    return ASR(models / "int8", device="dml" if device == "dml" else "cpu", threads=threads)
+
+
+def load_audio(path):
+    """Read any audio/video file as 16 kHz mono float32: soundfile for wav/flac, else ffmpeg."""
+    try:
+        import soundfile as sf
+
+        wav, sr = sf.read(path, dtype="float32", always_2d=True)
+        wav = wav.mean(1)
+        if sr == SR:
+            return wav
+    except Exception:
+        pass
+    import subprocess
+
+    cmd = [os.environ.get("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-i", str(path), "-vn", "-ac", "1",
+           "-ar", str(SR), "-f", "f32le", "-"]
+    raw = subprocess.run(cmd, check=True, capture_output=True).stdout
+    return np.frombuffer(raw, np.float32).copy()

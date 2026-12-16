@@ -1,0 +1,11 @@
+# Pick ONE onnxruntime package for the PC (they conflict with each other):
+#   NVIDIA GPU                            : onnxruntime-gpu[cuda,cudnn]   (pulls CUDA 13 + cuDNN 9 runtime wheels;
+#                                           needs an NVIDIA driver new enough for CUDA 13)
+#   other GPU (Intel/AMD/Qualcomm Adreno) : onnxruntime-directml          (Windows x64 Python only)
+#   CPU only / Snapdragon (ARM64 Python)  : onnxruntime
+onnxruntime
+numpy
+soundfile
+sounddevice
+pystray      # dictate.py tray icon (optional: without it the app runs with Ctrl+C to quit)
+pillow
