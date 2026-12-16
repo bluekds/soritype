@@ -100,6 +100,9 @@ Type: files; Name: "{app}\settings.json.tmp"
 Type: files; Name: "{app}\soritype 받아쓰기.lnk"
 Type: files; Name: "{userprograms}\soritype 받아쓰기.lnk"
 Type: files; Name: "{userdesktop}\soritype 받아쓰기.lnk"
+; models replaced by setup.cmd -ModelRepo (or a zip) hold files Setup did not install, e.g. SOURCE.txt
+Type: filesandordirs; Name: "{app}\models\gpu_int8"
+Type: filesandordirs; Name: "{app}\models\int8"
 Type: dirifempty; Name: "{app}\models"
 Type: dirifempty; Name: "{app}"
 

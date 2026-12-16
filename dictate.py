@@ -53,7 +53,7 @@ from textclean import Cleaner  # noqa: E402
 from vad import FRAME, SileroVAD, regions_from_probs, speech_regions  # noqa: E402
 import win_input as wi  # noqa: E402
 
-__version__ = "1.2.0"  # installer/build.ps1 reads this: bump it here for every release
+__version__ = "1.3.0"  # installer/build.ps1 reads this: bump it here for every release
 MAX_SECONDS = 120.0
 TICK = 0.1
 CAPTURE_SECONDS = 10.0
