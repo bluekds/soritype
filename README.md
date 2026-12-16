@@ -152,8 +152,5 @@ soritype 은 단축키를 받으려고 키보드 입력을 지켜보고, 받아�
 - 말소리 감지: [Silero VAD](https://github.com/snakers4/silero-vad)(MIT).
 - soritype 코드: MIT (`LICENSE`). 그 밖의 구성 요소: `THIRD_PARTY_NOTICES.md`.
 
-soritype 은 Cohere, Silero, NVIDIA 와 관계없는 개인 프로젝트입니다.
-
-## 영감
-
-Mac 용 한국어 받아쓰기 앱 [머딕](https://murdic.netlify.app/)에서 아이디어를 얻었습니다. 머딕의 코드는 쓰지 않았고, soritype 의 코드는 이 저장소에서 처음부터 직접 작성했습니다.
+- soritype 은 Cohere, Silero, NVIDIA 와 관계없는 개인 프로젝트입니다.
+- Mac 용 한국어 받아쓰기 앱 [머딕](https://murdic.netlify.app/)에서 아이디어를 얻었습니다. 머딕의 코드는 쓰지 않았고, soritype 의 코드는 이 저장소에서 처음부터 직접 작성했습니다.
