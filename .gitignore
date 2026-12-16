@@ -13,3 +13,11 @@ settings.json
 settings.json.tmp
 installer/out/
 *.lnk
+# fine-tuning (finetune/README.md): your recordings and everything made from them stay on this PC
+finetune/my_data/
+finetune/work/
+finetune/.venv/
+# what a model wrote for your eval segments, and your reviewed labels: never commit them, wherever they end up
+check_*_hyp.jsonl
+hyp_*.jsonl
+eval_labels*.json

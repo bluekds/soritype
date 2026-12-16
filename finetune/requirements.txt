@@ -1,0 +1,12 @@
+# Packages for fine-tuning (setup_train.cmd installs them into finetune\.venv).
+# PyTorch comes as the CUDA 12.8 build: uv pip install --torch-backend cu128 -r requirements.txt
+torch>=2.9
+transformers>=5.27
+peft>=0.17          # only for train.py --mode lora
+huggingface_hub
+numpy
+soundfile
+soxr                # recordings that are not 16 kHz
+onnx>=1.17
+onnxruntime>=1.20   # quantization (export_model.py) and the app's voice detector (prep_data.py), on the CPU
+onnxscript

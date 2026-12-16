@@ -223,15 +223,37 @@ def open_default(device=None, threads=None, models=None):
     return ASR(models / "int8", device="dml" if device == "dml" else "cpu", threads=threads)
 
 
+def to_16k(x, rate):
+    """Resample to 16 kHz: windowed-sinc low-pass when downsampling (no aliasing from 44.1/48 kHz), then linear
+    interpolation. Lower rates (8 kHz phone audio) are only interpolated: they hold nothing above 8 kHz."""
+    x = x.astype(np.float32)
+    if rate == SR or not len(x):
+        return x
+    y = x
+    if rate > SR:
+        fc = 0.48 * SR / rate  # cutoff just under 8 kHz, as a fraction of the input rate (as good as ffmpeg on FLEURS)
+        n = np.arange(-96, 97)
+        h = 2 * fc * np.sinc(2 * fc * n) * np.hamming(len(n))
+        y = np.convolve(x, (h / h.sum()).astype(np.float32))[96:96 + len(x)]  # centred, same length as x
+    if rate % SR == 0:
+        return y[::rate // SR].copy()
+    step, m = rate / SR, int(len(y) * SR / rate)
+    out = np.empty(m, np.float32)
+    for s in range(0, m, 1 << 20):  # in blocks: an hour of audio needs no multi-GB index arrays
+        p = np.arange(s, min(m, s + (1 << 20))) * step
+        i = p.astype(np.int64)
+        f = (p - i).astype(np.float32)
+        out[s:s + len(p)] = y[i] * (1 - f) + y[np.minimum(i + 1, len(y) - 1)] * f
+    return out
+
+
 def load_audio(path):
-    """Read any audio/video file as 16 kHz mono float32: soundfile for wav/flac, else ffmpeg."""
+    """Read any audio/video file as 16 kHz mono float32: soundfile (wav, flac, mp3, ogg), else ffmpeg."""
     try:
         import soundfile as sf
 
         wav, sr = sf.read(path, dtype="float32", always_2d=True)
-        wav = wav.mean(1)
-        if sr == SR:
-            return wav
+        return to_16k(wav.mean(1), sr)
     except Exception:
         pass
     import subprocess

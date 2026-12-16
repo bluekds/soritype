@@ -23,10 +23,11 @@
 | `asr_engine.py` | 엔진 (mel 계산, ONNX 인코더/디코더, 30초 넘는 음성 자르기) |
 | `vad.py` | Silero VAD v5 |
 | `assets/` | 트레이·앱 아이콘 (`make_icons.py` 로 다시 만듦) |
-| `models/gpu_int8/` | NVIDIA GPU 용: int8 가중치 + fp16 연산 (521 MB). git 에 없고 Release `models-v1` 의 zip |
-| `models/int8/` | CPU 용: int8 동적 양자화 (857 MB). git 에 없고 Release `models-v1` 의 zip |
+| `models/gpu_int8/` | NVIDIA GPU 용: int8 가중치 + fp16 연산 (546 MB). git 에 없고 Release `models-v2` 의 zip |
+| `models/int8/` | CPU 용: int8 동적 양자화 (898 MB). git 에 없고 Release `models-v2` 의 zip |
 | `setup.cmd`, `run_dictate.cmd`, `run.cmd` | 저장소에서 설치 / 받아쓰기 앱 실행 / 스크립트 실행 |
 | `installer/` | 설치 프로그램 만들기 (Inno Setup 6) |
+| `finetune/` | 내 목소리로 미세조정하기 ([안내](../finetune/README.md)) |
 
 ## 저장소에서 설치 (Windows)
 
@@ -47,13 +48,13 @@
 
 ### 직접 학습한 모델 쓰기 (Hugging Face)
 
-미세조정한 모델을 Hugging Face 저장소에 올려 두면 `setup.cmd` 가 받아서 지금 모델과 바꿉니다. 설치 프로그램으로 설치했다면 설치 폴더(`%LOCALAPPDATA%\Programs\soritype`)의 `setup.cmd` 를 씁니다.
+미세조정한 모델([만드는 법](../finetune/README.md))을 Hugging Face 저장소에 올려 두면 `setup.cmd` 가 받아서 지금 모델과 바꿉니다. 같은 PC 에서 만든 모델은 `setup.cmd "폴더"` 로 바로 넣으면 됩니다. 설치 프로그램으로 설치했다면 설치 폴더(`%LOCALAPPDATA%\Programs\soritype`)의 `setup.cmd` 를 씁니다.
 
 ```
 setup.cmd -ModelRepo 사용자/저장소 -ModelRevision v2
 ```
 
-- 저장소에는 `onnx/gpu_int8.zip`, `onnx/int8.zip` 이 있어야 합니다. 각 zip 안은 `gpu_int8/`(또는 `int8/`) 폴더에 `encoder.onnx`, `decoder.onnx`, `mel_filters.npy`, `vocab.json` 입니다.
+- 저장소에는 `onnx/gpu_int8.zip`, `onnx/int8.zip` 이 있어야 합니다(`finetune\export_model.py <이름> --zip` 이 만듭니다). 각 zip 안은 `gpu_int8/`(또는 `int8/`) 폴더에 `encoder.onnx`, `decoder.onnx`, `mel_filters.npy`, `vocab.json` 입니다.
 - 저장소에 `SHA256SUMS.txt`(`<sha256>  onnx/gpu_int8.zip` 형식)가 있으면 받은 zip 을 그것으로 확인합니다.
 - `-ModelRevision` 은 태그·브랜치·커밋 중 하나입니다(기본 `main`). 버전마다 태그를 붙여 두면 예전 모델로 되돌리기 쉽습니다.
 - 비공개 저장소는 그 PC 에서 Hugging Face 에 로그인(`hf auth login`)하거나 `HF_TOKEN` 환경 변수를 두어야 합니다. 토큰은 명령줄에 넣지 않고 huggingface.co 에만 보냅니다.
@@ -78,7 +79,7 @@ pip install onnxruntime numpy soundfile sounddevice pystray pillow
 pip install onnxruntime numpy soundfile sounddevice pystray pillow
 ```
 
-- 영상(mp4)이나 압축 음성(m4a, mp3)을 넣으려면 `ffmpeg` 이 PATH 에 있어야 합니다. 경로를 직접 지정하려면 `set FFMPEG=C:\도구\ffmpeg.exe` 처럼 설정합니다. wav/flac 은 ffmpeg 없이도 됩니다.
+- wav, flac, mp3, ogg 는 그대로 읽습니다(16 kHz 가 아니면 알아서 바꿈). 영상(mp4 등)이나 m4a·aac·wma 를 넣으려면 `ffmpeg` 이 PATH 에 있어야 합니다. 경로를 직접 지정하려면 `set FFMPEG=C:\도구\ffmpeg.exe` 처럼 설정합니다.
 - NVIDIA 드라이버가 CUDA 13 을 지원해야 합니다. CUDA 를 불러오지 못하면 자동으로 CPU int8 로 바뀌고, 그 사실을 화면에 알립니다.
 - Snapdragon(ARM64)은 아직 확인하지 못했습니다. `sounddevice` 가 마이크를 못 열면 x64 Python(에뮬레이션)으로 실행해 보세요.
 
@@ -171,7 +172,7 @@ python dictate.py --device cpu    # GPU 를 쓰지 않음
   - Python 코드 자체의 몫은 인식 시간의 2% 안팎이고, 나머지는 onnxruntime(C++/CUDA)과 numpy 입니다.
 - **양자화:**
   - GPU 는 int8 가중치(MatMulNBits) + fp16 연산입니다. fp16 과 정확도·속도가 같고, VRAM·크기는 약 60% 입니다. int4 는 정확도가 떨어져 쓰지 않았습니다.
-  - CPU int8 은 인코더 16~23층 FFN `down_proj` 를 fp32 로 남겼습니다. 전부 int8 로 하면 숫자를 "백", "아홉 명"처럼 한글로 쓰는 등 FLEURS 가 4.7% → 6.0% 로 나빠졌습니다.
+  - CPU int8 은 인코더 24개 층의 FFN `down_proj`(48개)를 fp32 로 남겼습니다. 전부 int8 로 하면 숫자를 "백", "아홉 명"처럼 한글로 쓰는 등 FLEURS 가 4.7% → 6.0% 로 나빠졌습니다.
 - **CPU 스레드:** onnxruntime 기본값(논리 코어 전부)보다 8스레드가 2배 이상 빨라서 기본값을 바꿨습니다.
 - **DirectML(Intel/AMD GPU):** fp16 은 출력이 틀리고, fp32 는 정확하지만 CPU 보다 느립니다. 그래서 GPU 가 NVIDIA 가 아니면 CPU int8 을 씁니다.
 
