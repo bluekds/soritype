@@ -6,7 +6,7 @@ soritype's own code is under the MIT License (`LICENSE`). It ships or downloads 
 
 | Component | Where | License |
 |---|---|---|
-| [Cohere Transcribe 2.0 nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (`CohereLabs/cohere-transcribe-2.0-nano`) | `models/gpu_int8/`, `models/int8/` (Release zips and the full installer) | Apache License 2.0: `models/COHERE_MODEL_LICENSE.txt` |
+| [Cohere Transcribe 2.0 nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (`CohereLabs/cohere-transcribe-2.0-nano`) | `models/gpu_int8/`, `models/int8/` (Release zips and the full installer) | Apache License 2.0: `models/COHERE_MODEL_LICENSE.txt`, and `LICENSE.txt` + `NOTICE.txt` inside each model folder / zip |
 | [Silero VAD](https://github.com/snakers4/silero-vad) v5 | `models/silero_vad.onnx` | MIT: `models/SILERO_VAD_LICENSE.txt` |
 
 **Changes to the Cohere model.** The weights are unchanged. They are converted to ONNX with the encoder and decoder split, and quantized:

@@ -26,8 +26,8 @@ function Say($msg, $color = 'Cyan') { Write-Host $msg -ForegroundColor $color }
 $repo = 'bluekds/soritype'
 $modelTag = 'models-v1'  # gpu_int8.zip / int8.zip 이 있는 Release (프로그램 Release 에는 설치 파일만 올라감)
 $modelSha = @{  # 받은 zip 이 올린 것과 같은지 확인
-    'gpu_int8' = '260c2c916e91354f4b6f68a7cc4c39d28db3e0d849ac4fac6ada404ecb6bbc29'
-    'int8'     = '1fc916ede5c2a4a2a529e17b11de3229198fba91f27ddf6efbc198b4071888b8'
+    'gpu_int8' = 'b9a56fd7193825bf7ecda2356a1dfd62a851ec9d3a62a34ddd6bd180cb08f233'
+    'int8'     = 'f2aab2fa23adf93bf670fe1fc7819a05aab0445389e2bb4833d93e4edcd572f5'
 }
 
 # NVIDIA GPU 가 있으면 GPU 모델·GPU 판 onnxruntime
