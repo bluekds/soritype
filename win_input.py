@@ -102,6 +102,31 @@ class KeyHook:
                 self._thread.join(1)
 
 
+_psapi = ctypes.WinDLL("psapi", use_last_error=True)
+_sig(_psapi, "EmptyWorkingSet", [W.HANDLE], W.BOOL)
+_sig(kernel32, "GetCurrentProcess", [], W.HANDLE)
+
+
+class _PowerStatus(ctypes.Structure):
+    _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte), ("BatteryLifePercent", ctypes.c_ubyte),
+                ("SystemStatusFlag", ctypes.c_ubyte), ("BatteryLifeTime", W.DWORD), ("BatteryFullLifeTime", W.DWORD)]
+
+
+_sig(kernel32, "GetSystemPowerStatus", [ctypes.c_void_p], W.BOOL)
+
+
+def on_ac_power():
+    """False only when Windows says the PC runs on battery (desktops report AC or unknown)."""
+    s = _PowerStatus()
+    return not kernel32.GetSystemPowerStatus(ctypes.byref(s)) or s.ACLineStatus != 0
+
+
+def trim_memory():
+    """Let Windows take back the RAM pages this process is not using right now (they are paged back in on use).
+    Used in GPU mode: the CUDA libraries leave large start-up pages in RAM that inference never reads again."""
+    return bool(_psapi.EmptyWorkingSet(kernel32.GetCurrentProcess()))
+
+
 def key_down(vk):
     """Physical state of a key right now. Reads as up while another desktop (lock screen, UAC) has the input."""
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)

@@ -32,6 +32,12 @@ def speech_regions(wav, vad=None, on=0.5, off=0.35, min_silence=0.5, min_speech=
     vad = vad or SileroVAD()
     vad.reset()
     probs = [vad(wav[i:i + FRAME]) for i in range(0, len(wav) - FRAME + 1, FRAME)]
+    return regions_from_probs(probs, len(wav) / SR, on, off, min_silence, min_speech, pad)
+
+
+def regions_from_probs(probs, dur, on=0.5, off=0.35, min_silence=0.5, min_speech=0.25, pad=0.2):
+    """speech_regions from per-frame speech probabilities (frame k = samples k*FRAME .. (k+1)*FRAME), e.g. computed
+    while recording; dur = length of the whole signal in seconds."""
     regions, start, quiet = [], None, 0
     for k, p in enumerate(probs):
         t = k * FRAME / SR
@@ -48,8 +54,7 @@ def speech_regions(wav, vad=None, on=0.5, off=0.35, min_silence=0.5, min_speech=
         else:
             quiet = 0
     if start is not None:
-        regions.append((start, len(wav) / SR))
-    dur = len(wav) / SR
+        regions.append((start, dur))
     return [(max(0.0, a - pad), min(dur, b + pad)) for a, b in regions]
 
 

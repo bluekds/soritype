@@ -50,13 +50,19 @@ import numpy as np  # noqa: E402
 
 from asr_engine import ASR, SR, open_default  # noqa: E402
 from textclean import Cleaner  # noqa: E402
-from vad import SileroVAD, speech_regions  # noqa: E402
+from vad import FRAME, SileroVAD, regions_from_probs, speech_regions  # noqa: E402
 import win_input as wi  # noqa: E402
 
 __version__ = "1.2.0"  # installer/build.ps1 reads this: bump it here for every release
 MAX_SECONDS = 120.0
 TICK = 0.1
 CAPTURE_SECONDS = 10.0
+# GPU mode: give back the RAM that the CUDA libraries only needed at start-up / for new input lengths, after this
+# long without dictation (~1 GB -> ~0.1 GB). A short warm-up right after brings back what inference uses.
+IDLE_TRIM_SECONDS = 60.0
+# GPU mode: while the mic is open, give the GPU a few ms of work this often so it does not drop to its idle clocks
+# (10 s of speech: release-to-text 296 -> 122 ms on an RTX 4090, +33 W while recording). Not on battery.
+KEEP_WARM_EVERY = 0.01
 # Right Ctrl. Some Korean keyboard layouts deliver that key as the Hanja key: accept both by default.
 DEFAULT_KEYS = (wi.VK_RCONTROL, wi.VK_HANJA)
 # Right Alt likewise arrives as 한/영 on those layouts. 한/영 switches the input language the moment it goes down:
@@ -134,7 +140,7 @@ class Mic:
         return s
 
     def start(self):
-        self.chunks, self.level = [], 0.0
+        self.chunks, self.level, self.taken = [], 0.0, 0
         try:
             self.stream = self._open()
         except Exception:  # default mic changed (USB / Bluetooth headset) -> its rate may differ
@@ -155,6 +161,12 @@ class Mic:
     def seconds(self):
         return sum(len(c) for c in self.chunks) / self.rate
 
+    def take_new(self):
+        """Samples recorded since the last call (as recorded: 16 kHz only when self.rate == SR)."""
+        n = len(self.chunks)
+        new, self.taken = self.chunks[self.taken:n], n
+        return np.concatenate(new) if new else np.zeros(0, np.float32)
+
 
 @dataclass
 class Job:
@@ -164,13 +176,15 @@ class Job:
     typing: bool
     clean: bool
     space: bool
+    probs: list = None  # VAD speech probability per frame, computed while recording (None: compute from audio)
 
 
 class App:
     """State machine on its own thread (key events are only queued by the hook); ASR + output on another."""
 
     def __init__(self, asr, mic, cleaner, keys=DEFAULT_KEYS, hold=0.3, typing=False, clean=True, space=True,
-                 log=None, verbose=False, ui=None, restore_after=0.45, on_change=None, chord=DEFAULT_CHORD):
+                 log=None, verbose=False, ui=None, restore_after=0.45, on_change=None, chord=DEFAULT_CHORD,
+                 trim_idle=False, keep_warm=False):
         self.asr, self.mic, self.cleaner, self.hold = asr, mic, cleaner, hold
         self.keys = frozenset(keys)
         self.chord = tuple(frozenset(g) for g in chord)  # toggle mode; () = off
@@ -181,7 +195,11 @@ class App:
         self.restore_after = restore_after
         self.ui = ui or (lambda *a: None)  # ui(state, info): overlay + tray, any thread
         self.events, self.jobs = queue.Queue(), queue.Queue()
-        self.vad = SileroVAD()
+        self.vad = SileroVAD()  # ASR thread
+        self.svad = SileroVAD()  # control thread: runs on the audio while it is being recorded
+        self.vprobs, self.vbuf = [], np.zeros(0, np.float32)
+        self.trim_idle, self.trim_due, self.last_active = trim_idle, False, 0.0
+        self.keep_warm, self.listening = keep_warm, threading.Event()  # ASR thread keeps the GPU busy while set
         self.state, self.t_down, self.next_tick, self.capture_until = "idle", 0.0, 0.0, 0.0
         self.down_vk = None  # which of the hotkeys is held
         self.tap = wi.tap_key  # replaceable in tests
@@ -216,6 +234,8 @@ class App:
             return self.capture_until
         if self.state in ("combo", "maxed"):
             return time.perf_counter() + 0.25  # watch for a release the hook did not see
+        if self.state == "idle" and self.trim_due:
+            return self.last_active + IDLE_TRIM_SECONDS
         return None
 
     def _control(self):
@@ -234,7 +254,46 @@ class App:
                 self.state = "combo"  # idle again once the key is up
                 self.ui("error", str(e))
 
+    def _start_mic(self):
+        self.mic.start()
+        self.svad.reset()
+        self.vprobs, self.vbuf = [], np.zeros(0, np.float32)
+        if self.keep_warm and wi.on_ac_power():
+            self.listening.set()
+            self.jobs.put("listen")  # wake the ASR thread from its blocking wait
+
+    def _streaming(self):
+        return getattr(self.mic, "rate", None) == SR and hasattr(self.mic, "take_new")
+
+    def _feed_vad(self):
+        """While recording: run the VAD on the audio so far, so almost nothing is left for after the release
+        (15 s of speech: ~33 ms less from release to text)."""
+        if self.vprobs is None or not self._streaming():
+            return
+        try:
+            x = np.concatenate([self.vbuf, self.mic.take_new()])
+            n = len(x) // FRAME * FRAME
+            for i in range(0, n, FRAME):
+                self.vprobs.append(self.svad(x[i:i + FRAME]))
+            self.vbuf = x[n:]
+        except Exception:  # never let the VAD stop the hotkey: the ASR thread runs it on the whole audio instead
+            self.vprobs = None
+
+    def _vad_rest(self, audio):
+        """Probabilities for the whole recording: the frames done while recording + the rest of `audio` (the same
+        frames speech_regions would use), or None when the VAD could not run while recording."""
+        probs, self.vprobs, self.vbuf = self.vprobs, [], np.zeros(0, np.float32)
+        if probs is None or not self._streaming():
+            return None
+        try:
+            for i in range(len(probs) * FRAME, len(audio) - FRAME + 1, FRAME):
+                probs.append(self.svad(audio[i:i + FRAME]))
+        except Exception:
+            return None
+        return probs
+
     def _stop_mic(self):
+        self.listening.clear()
         try:
             return self.mic.stop()
         except Exception:
@@ -318,7 +377,8 @@ class App:
         target = wi.focus_target()  # before anything slow: the place the user was typing when they let go
         self.ui("busy", None)  # before the job exists, so its result can never arrive first
         audio = self._stop_mic()
-        self.jobs.put(Job(audio, now, target, self.typing, self.clean, self.space))
+        self.jobs.put(Job(audio, now, target, self.typing, self.clean, self.space, self._vad_rest(audio)))
+        self.trim_due, self.last_active = self.trim_idle, now
 
     def _on_event(self, kind, vk, t):
         st = self.state
@@ -360,7 +420,7 @@ class App:
         if st in ("idle", "pending", "recording") and self._chord_hit(vk, fresh) and \
                 not wi.modifiers_down(exclude=self.chord_keys() | self.keys):
             if st == "idle":
-                self.mic.start()
+                self._start_mic()
             self._mask_chord()
             self.state, self.next_tick = "toggled", t  # (from pending/recording: keep what the mic already has)
             return
@@ -371,7 +431,7 @@ class App:
                         self.state = "combo"
                     else:
                         self.state, self.t_down, self.down_vk = "pending", t, vk
-                        self.mic.start()
+                        self._start_mic()
                 return  # auto-repeat while held
             if st == "recording" or (st == "pending" and t - self.t_down >= self.hold):
                 self._submit(t)
@@ -385,6 +445,12 @@ class App:
 
     def _tick(self, now):
         st = self.state
+        if st in ("pending", "recording", "toggled"):
+            self._feed_vad()
+        elif st == "idle" and self.trim_due and now >= self.last_active + IDLE_TRIM_SECONDS:
+            self.trim_due = False
+            wi.trim_memory()
+            self.jobs.put(None)  # warm-up on the ASR thread: brings back the pages inference needs
         if self.down and self.events.empty():  # forget keys whose release the hook missed (not just-pressed ones)
             for k in [k for k, t0 in self.down.items() if now - t0 > 0.5 and not self.key_down(k)]:
                 del self.down[k]
@@ -430,8 +496,24 @@ class App:
     # ------------------------------------------------------------ ASR thread
     def _work(self):
         while True:
-            job = self.jobs.get()
+            if self.listening.is_set():
+                try:
+                    job = self.jobs.get_nowait()
+                except queue.Empty:
+                    try:
+                        self.asr.keep_warm()
+                    except Exception:
+                        self.listening.clear()
+                    time.sleep(KEEP_WARM_EVERY)  # (a queue timeout would wait 15 ms on Windows; sleep is exact)
+                    continue
+            else:
+                job = self.jobs.get()
+            if isinstance(job, str):  # "listen": just wakes this loop
+                continue
             try:
+                if job is None:
+                    self.asr.transcribe(np.zeros(SR, np.float32))
+                    continue
                 self._finish(job)
             except Exception as e:
                 self.ui("jobfail", str(e))
@@ -439,7 +521,12 @@ class App:
     def _finish(self, job):
         audio = job.audio
         dur = len(audio) / SR
-        regions = speech_regions(audio, self.vad, min_speech=0.15, pad=0.25) if dur >= 0.2 else []
+        if dur < 0.2:
+            regions = []
+        elif job.probs is not None:
+            regions = regions_from_probs(job.probs, dur, min_speech=0.15, pad=0.25)
+        else:
+            regions = speech_regions(audio, self.vad, min_speech=0.15, pad=0.25)
         if not regions:
             self.ui("nospeech", None)
             self.results.append(("", {"audio_s": round(dur, 2)}))
@@ -871,6 +958,10 @@ def main():
         open_default(args.device, args.threads)
     for _ in range(2):
         asr.transcribe(np.zeros(SR, np.float32))  # warm-up (CUDA kernels, allocator)
+    gpu = asr.device == "CUDAExecutionProvider"
+    if gpu:  # the CUDA libraries keep ~0.7 GB of start-up pages in RAM that inference never touches again
+        wi.trim_memory()
+        asr.transcribe(np.zeros(SR, np.float32))  # bring back what inference does use: no slower first dictation
     device_name = "GPU" if asr.device == "CUDAExecutionProvider" else \
         "DirectML" if asr.device == "DmlExecutionProvider" else "CPU"
 
@@ -888,7 +979,8 @@ def main():
     app = App(asr, Mic(args.mic), Cleaner(args.replacements), keys=keys, hold=args.hold, chord=chord,
               typing=args.type or st.get("typing", False), clean=not args.no_clean and st.get("clean", True),
               space=not args.no_space and st.get("space", True), log=args.log,
-              verbose=args.verbose, ui=overlay, restore_after=args.restore_delay)
+              verbose=args.verbose, ui=overlay, restore_after=args.restore_delay, trim_idle=gpu,
+              keep_warm=gpu)
 
     def save():
         save_settings(args.settings, {"keys": sorted(app.keys), "toggle": [sorted(g) for g in app.chord],

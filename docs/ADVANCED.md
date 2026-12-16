@@ -32,7 +32,7 @@
 
 1. 이 저장소를 받습니다: `git clone https://github.com/bluekds/soritype` (또는 GitHub 에서 Code → Download ZIP).
 2. `setup.cmd` 를 더블클릭합니다. 처음에는 몇 분 걸립니다.
-   - 모델은 커서 git 에 넣지 않았습니다. [Release models-v1](https://github.com/bluekds/soritype/releases/tag/models-v1) 에 zip 으로 있습니다(NVIDIA GPU PC: `gpu_int8.zip` 495 MB, GPU 없는 PC: `int8.zip` 560 MB).
+   - 모델은 커서 git 에 넣지 않았습니다. [Release models-v2](https://github.com/bluekds/soritype/releases/tag/models-v2) 에 zip 으로 있습니다(NVIDIA GPU PC: `gpu_int8.zip` 495 MB, GPU 없는 PC: `int8.zip` 560 MB).
    - `setup.cmd` 가 PC 에 맞는 zip 을 받아 SHA256 을 확인하고 풉니다.
    - 이미 받은 zip 이나 `models` 폴더가 있으면: `setup.cmd "그 경로"`
    - Python 3.12, 패키지, 설치 도구(uv)를 **모두 이 폴더 안**(`.tools`, `.python`, `.venv`, `.cache`)에 받습니다. 시스템 설정과 PATH 는 건드리지 않습니다.
@@ -44,6 +44,21 @@
    - Windows 시작 시 자동 실행: 트레이 메뉴에서 켜거나, `setup.cmd -Autostart` 로 설치합니다. `setup.ps1 -StartMenu` 는 시작 메뉴 바로 가기를 만듭니다.
 - 폴더를 옮기면 `setup.cmd` 를 한 번 더 실행하세요 (가상환경이 Python 경로를 기억합니다).
 - 지우려면 폴더째 지우면 됩니다.
+
+### 직접 학습한 모델 쓰기 (Hugging Face)
+
+미세조정한 모델을 Hugging Face 저장소에 올려 두면 `setup.cmd` 가 받아서 지금 모델과 바꿉니다. 설치 프로그램으로 설치했다면 설치 폴더(`%LOCALAPPDATA%\Programs\soritype`)의 `setup.cmd` 를 씁니다.
+
+```
+setup.cmd -ModelRepo 사용자/저장소 -ModelRevision v2
+```
+
+- 저장소에는 `onnx/gpu_int8.zip`, `onnx/int8.zip` 이 있어야 합니다. 각 zip 안은 `gpu_int8/`(또는 `int8/`) 폴더에 `encoder.onnx`, `decoder.onnx`, `mel_filters.npy`, `vocab.json` 입니다.
+- 저장소에 `SHA256SUMS.txt`(`<sha256>  onnx/gpu_int8.zip` 형식)가 있으면 받은 zip 을 그것으로 확인합니다.
+- `-ModelRevision` 은 태그·브랜치·커밋 중 하나입니다(기본 `main`). 버전마다 태그를 붙여 두면 예전 모델로 되돌리기 쉽습니다.
+- 비공개 저장소는 그 PC 에서 Hugging Face 에 로그인(`hf auth login`)하거나 `HF_TOKEN` 환경 변수를 두어야 합니다. 토큰은 명령줄에 넣지 않고 huggingface.co 에만 보냅니다.
+- PC 에 맞는 모델과, 이미 있는 다른 쪽 모델(GPU PC 의 `int8` 등)을 함께 바꿉니다. 받아쓰기 앱이 켜져 있으면 끄고 바꿉니다.
+- 어디서 받았는지는 `models\gpu_int8\SOURCE.txt` 에 남습니다. 설치 프로그램 전체를 다시 실행하면 기본 모델로 돌아가므로, 그때는 이 명령을 한 번 더 실행하세요(업데이트용 설치 파일은 모델을 건드리지 않습니다).
 
 ## 직접 설치 (pip)
 
@@ -126,6 +141,10 @@ python dictate.py --device cpu    # GPU 를 쓰지 않음
   - 클립보드에 그대로 되돌릴 수 없는 내용(Office 개체 등)이 있으면 클립보드를 건드리지 않고 그때만 글자 입력으로 넣습니다.
   - 그대로 되돌릴 수 있는 것은 글자, HTML, RTF, 이미지, 파일 목록입니다.
 - 48 kHz 마이크는 저역 통과 필터를 거쳐 16 kHz 로 바꿉니다.
+- 말소리 감지는 녹음하는 동안 미리 해 둡니다. 키를 뗀 뒤에는 마지막 0.1초 정도만 남습니다.
+- GPU 모드에서 하는 일:
+  - 녹음하는 동안 10 ms 마다 아주 작은 계산을 GPU 에 맡겨 GPU 가 절전 상태로 내려가지 않게 합니다. 내려가면 인식이 2배 넘게 느려집니다(10초 발화: 296 → 122 ms). 녹음 중에만 전력이 약 30 W 더 들고, 노트북이 배터리로 돌 때는 하지 않습니다.
+  - 준비가 끝난 직후와, 마지막 받아쓰기 뒤 1분이 지나면 CUDA 라이브러리가 시작할 때만 쓴 메모리를 Windows 에 돌려줍니다(RAM 약 1 GB → 0.1 GB 이하). 바로 짧은 예열을 해서 다음 받아쓰기가 느려지지 않습니다.
 - 남은 한계:
   - 브라우저나 Electron 앱 안에서 다른 입력란으로 옮기면 같은 창으로 보여서 그 입력란에 들어갑니다.
   - Ctrl+V 를 받고 0.45초 넘게 지나서야 클립보드를 읽는 아주 느린 앱에는 이전 클립보드 내용이 붙을 수 있습니다. 그런 앱에서는 `--restore-delay 1.5` 나 `--type` 을 쓰세요.
@@ -139,11 +158,17 @@ python dictate.py --device cpu    # GPU 를 쓰지 않음
 
 | 장치 / 엔진 | FLEURS CER | 5초 발화 | VRAM 최대 |
 |---|---:|---:|---:|
-| RTX 4090, ONNX gpu_int8 (**기본**) | 4.46% | 76 ms | 1.0 GB |
+| RTX 4090, ONNX gpu_int8 (**기본**) | 4.46% | 68 ms | 1.0 GB |
 | i7-13700KF CPU, ONNX int8, 8스레드 (**GPU 없을 때**) | 4.46% | 105 ms | – |
 | (참고) RTX 4090, PyTorch bf16 원본 | 4.41% | 193 ms | 1.75 GB |
 
-- **받아쓰기 앱 체감 속도:** 키를 뗀 뒤 글이 들어가기까지(무음 자르기, 인식, 정리, 입력 포함) RTX 4090 실제 창 시험에서 5~15초 발화 모두 약 0.2~0.4초였습니다.
+- **받아쓰기 앱 체감 속도:** 키를 뗀 뒤 글이 들어가기까지(무음 자르기, 인식, 정리 포함), 실시간으로 녹음한 3~12초 발화에서 RTX 4090 0.08~0.17초입니다(2026-12-16, 아래 최적화 전 0.16~0.42초).
+- **속도를 좌우한 것과 한 일** (RTX 4090):
+  - 처음 보는 길이: 말할 때마다 길이가 달라서, cuDNN 이 인코더의 1×1 합성곱 50개를 매번 새로 준비했습니다(약 80 ms). 같은 계산의 행렬곱으로 바꿨습니다(models-v2). 인코더 96~111 → 20~34 ms.
+  - GPU 절전: 말하는 몇 초 사이 GPU 클럭이 내려가 인식이 2배 넘게 느려졌습니다. 녹음 중에 GPU 를 깨워 둡니다(위 "동작 세부").
+  - 디코더: 인코더 결과와 KV 캐시를 GPU 에 둔 채 디코딩합니다(15초 발화 197 → 167 ms, 결과 동일).
+  - 말소리 감지를 녹음하는 동안 미리 합니다(15초 발화에서 키를 뗀 뒤 약 33 ms 단축).
+  - Python 코드 자체의 몫은 인식 시간의 2% 안팎이고, 나머지는 onnxruntime(C++/CUDA)과 numpy 입니다.
 - **양자화:**
   - GPU 는 int8 가중치(MatMulNBits) + fp16 연산입니다. fp16 과 정확도·속도가 같고, VRAM·크기는 약 60% 입니다. int4 는 정확도가 떨어져 쓰지 않았습니다.
   - CPU int8 은 인코더 16~23층 FFN `down_proj` 를 fp32 로 남겼습니다. 전부 int8 로 하면 숫자를 "백", "아홉 명"처럼 한글로 쓰는 등 FLEURS 가 4.7% → 6.0% 로 나빠졌습니다.
