@@ -1,0 +1,227 @@
+use soritype::{
+    config::{Keyboard, Settings},
+    control::{Command, Control},
+    ui::{model::*, startup::*, tray::*},
+    win::hook::Input,
+};
+use std::cell::RefCell;
+
+#[test]
+fn controls() {
+    let mut m = SettingsModel::default();
+    m.mics.push((2, "마이크".into()));
+    let mut c = Control::new(Settings::default(), 0.3, false);
+    m.show(None);
+    for id in HOLD..=DEVICE {
+        assert_eq!(m.combo(id, 0).unwrap().1, 0);
+    }
+    for (id, i) in [
+        (HOLD, 2),
+        (TOGGLE, 1),
+        (TOGGLE, 0),
+        (KEYBOARD, 2),
+        (MIC, 1),
+        (MIC, 0),
+        (CLEAN, 0),
+        (SPACE, 0),
+        (TYPE, 1),
+        (PASTE, 1),
+        (UPDATES, 0),
+    ] {
+        match m.change(id, i, 10).unwrap() {
+            Action::Send(Input::Change(cmd)) => {
+                c.command(cmd, 0.);
+                m.values = c.settings.clone();
+            }
+            Action::Send(Input::Mic(choice)) => {
+                assert_eq!(choice.index, (i == 1).then_some(2));
+                c.settings.mic = choice.name;
+                m.values = c.settings.clone();
+            }
+            _ => panic!(),
+        }
+        if id <= MIC {
+            assert!(m.combo(id, 609).is_none());
+            assert_eq!(m.combo(id, 610).unwrap().1, i);
+        } else {
+            assert_eq!(m.checked(id), i != 0);
+        }
+    }
+    assert_eq!(m.values.keys, [161]);
+    assert_eq!(m.values.keyboard, Keyboard::NoUp);
+    assert_eq!(m.values.toggle, Settings::default().toggle);
+    for id in [CAP_HOLD, CAP_TOGGLE] {
+        let Some(Action::Send(Input::Change(Command::Capture(toggle)))) = m.change(id, 0, 1000)
+        else {
+            panic!()
+        };
+        m.capture = Some(toggle);
+        assert_eq!(m.caption(id), "지금 키를 누르세요…");
+        m.capture = None;
+        assert_eq!(m.caption(id), "누르는 키로 지정…");
+    }
+    m.values.keys = vec![124];
+    m.values.toggle = vec![vec![125]];
+    m.values.mic = Some("USB".into());
+    for id in [HOLD, TOGGLE, MIC] {
+        let (list, i) = m.combo(id, 999).unwrap();
+        assert!(list[i].contains(if id == MIC {
+            "연결 안 됨"
+        } else {
+            "직접 지정"
+        }));
+        assert!(m.change(id, i, 1000).is_none());
+    }
+    assert!(matches!(m.change(AUTO, 1, 0), Some(Action::Startup(true))));
+    m.auto = true;
+    assert!(m.checked(AUTO));
+    assert!(matches!(m.change(DICT, 0, 0), Some(Action::Dictionary)));
+    assert!(matches!(m.change(CLOSE, 0, 0), Some(Action::Close)));
+    assert!(matches!(
+        m.change(DEVICE, 1, 0),
+        Some(Action::Restart(true))
+    ));
+    assert_eq!(m.combo(DEVICE, 600).unwrap().1, 1);
+    for _ in 0..20 {
+        m.close();
+        assert!(!m.open);
+        m.show(Some(3));
+        m.show(None);
+        assert!(m.open && m.tab == 3);
+    }
+}
+#[test]
+fn menu_and_overlay() {
+    let mut m = SettingsModel::default();
+    let initial = Menu::from(&m);
+    assert_eq!(
+        initial
+            .entries()
+            .iter()
+            .filter(|(i, _)| *i != 0)
+            .map(|(i, _)| *i)
+            .collect::<Vec<_>>(),
+        [SETTINGS, DICT, QUIT]
+    );
+    m.values.clean = false;
+    assert!(initial == Menu::from(&m));
+    m.values.keys = vec![161];
+    assert!(initial != Menu::from(&m));
+    m.version = Some("9.9.9".into());
+    assert_eq!(Menu::from(&m).entries()[0].0, UPDATE);
+    let mut short = [1; 3];
+    copy(&mut short, "가😀");
+    assert_eq!(short, ['가' as u16, 0, 0]);
+    let mut d = Display::default();
+    d.status("busy", "", 0);
+    d.status("busy", "", 0);
+    assert_eq!(d.icon(), 2);
+    d.listen(1., 0.2, Some("F2".into()));
+    d.status("jobfail", "", 0);
+    assert_eq!(d.icon(), 1);
+    assert_eq!(d.bar, Some(1.));
+    assert!(d.text.contains("F2"));
+    d.status("cancel", "", 0);
+    assert_eq!(d.icon(), 2);
+    for (k, t) in [
+        ("done", 600),
+        ("nospeech", 900),
+        ("moved", 3000),
+        ("held", 3000),
+        ("blocked", 3000),
+        ("lost", 4000),
+        ("ready", 4000),
+        ("capturecancel", 1200),
+        ("keyset", 2500),
+        ("chordset", 3000),
+        ("error", 3000),
+    ] {
+        d.status(k, &"😀".repeat(40), 10);
+        assert_eq!(d.until, Some(t + 10));
+        assert_eq!(d.icon(), 0);
+    }
+    assert_eq!(d.text.matches('😀').count(), 26);
+    for k in ["capture", "capturebad", "capturesame"] {
+        d.status(k, "", 42);
+        assert!(d.until.is_none());
+    }
+}
+struct Fake(RefCell<Option<String>>, bool);
+impl Registry for Fake {
+    fn read(&self) -> anyhow::Result<Option<String>> {
+        Ok(self.0.borrow().clone())
+    }
+    fn write(&self, v: Option<&str>) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.1);
+        *self.0.borrow_mut() = v.map(str::to_string);
+        Ok(())
+    }
+}
+#[test]
+fn run_value() -> anyhow::Result<()> {
+    let exe = r"X:\Program Files\soritype.exe";
+    let mut f = Fake(RefCell::new(None), false);
+    assert!(startup(&f, exe, Some(true))?);
+    assert!(startup(&f, &exe.to_uppercase(), None)?);
+    assert_eq!(f.read()?.unwrap(), format!("\"{exe}\""));
+    assert!(!startup(&f, exe, Some(false))?);
+    f.1 = true;
+    assert!(startup(&f, exe, Some(true)).is_err());
+    assert!(!startup(&f, exe, None)?);
+    f.1 = false;
+    for other in [
+        "pythonw.exe dictate.py",
+        "\"X:\\other\\soritype.exe\"",
+        &format!("\"{exe}\" --other"),
+    ] {
+        f.write(Some(other))?;
+        assert!(!startup(&f, exe, Some(false))?);
+        assert!(startup(&f, exe, Some(true)).is_err());
+        assert_eq!(f.read()?.unwrap(), other);
+    }
+    Ok(())
+}
+
+#[test]
+fn queue_notices_and_recovery() {
+    for (kind, text) in [
+        ("moved", "클립보드"),
+        ("held", "클립보드"),
+        ("lost", "못 했어요"),
+        ("blocked", "클립보드"),
+        ("jobfail", "실패"),
+        ("error", "실패"),
+        ("keyset", "단축키"),
+    ] {
+        let mut d = Display::default();
+        d.status("busy", "", 0);
+        d.status("busy", "", 1);
+        d.status(kind, "실패", 2);
+        assert!(d.text.contains(text));
+        assert_eq!(d.icon(), 2);
+        d.expire(5000);
+        assert_eq!(d.text, "받아쓰는 중…");
+    }
+}
+#[test]
+fn delayed_checks_and_updates() {
+    let mut m = SettingsModel::default();
+    m.explicit_model = true;
+    assert!(matches!(m.change(DEVICE, 1, 0), Some(Action::ModelLocked)));
+    assert_eq!(m.restarting, None);
+    for id in [CLEAN, SPACE, TYPE, PASTE, AUTO, UPDATES] {
+        m.change(id, usize::from(id != PASTE), 100);
+        assert_eq!(m.sync_check(id, 699), None);
+        assert_eq!(m.sync_check(id, 700), Some(m.checked(id)));
+    }
+    m.version = Some("2.1".into());
+    m.update = UpdateState::Available(Some("실패".into()));
+    assert!(m.update_text().contains("실패"));
+    assert_eq!(m.update_buttons(true), [true, false, true]);
+    m.installed = true;
+    assert_eq!(m.update_buttons(true), [true; 3]);
+    m.update = UpdateState::Downloading(32);
+    assert!(m.update_text().contains("32%"));
+    assert_eq!(m.update_buttons(false), [false; 3]);
+    assert!(!m.update_buttons(true)[1]);
+}

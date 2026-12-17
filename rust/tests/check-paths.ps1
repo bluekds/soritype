@@ -11,6 +11,11 @@ $needles = [ordered]@{
 # Latin-1 keeps the byte offsets intact. UTF-16LE strings may start on either parity.
 $latin = [Text.Encoding]::GetEncoding(28591)
 $raw = $latin.GetString($bytes)
+foreach ($marker in 'SORITYPE_BENCH','--fake-mic','clip.pcm') {
+    if ($raw.Contains($marker) -or $raw.Contains($latin.GetString([Text.Encoding]::Unicode.GetBytes($marker)))) {
+        throw 'Measurement build is not distributable'
+    }
+}
 foreach ($key in $needles.Keys) {
     $s = $needles[$key]
     if (!$s) { throw "Missing value for $key" }

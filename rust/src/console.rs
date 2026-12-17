@@ -25,6 +25,9 @@ use std::{
     time::{Duration, Instant},
 };
 use windows_sys::Win32::System::Console::*;
+pub(crate) fn interrupted() -> bool {
+    STOP.load(Ordering::Acquire)
+}
 static STOP: AtomicBool = AtomicBool::new(false);
 unsafe extern "system" fn interrupt(kind: u32) -> i32 {
     if kind == CTRL_C_EVENT || kind == CTRL_BREAK_EVENT {
@@ -34,11 +37,20 @@ unsafe extern "system" fn interrupt(kind: u32) -> i32 {
         0
     }
 }
+use crate::ui::{Bus, UiEvent as Ui};
 use crate::{audio::Ring, notice::Reporter};
 macro_rules! status {($log:expr,$($arg:tt)*)=>{ $log.send(true,format!($($arg)*)) }}
-trait Capture {
+pub(crate) trait Capture {
     fn ring(&self) -> &Ring;
     fn stop(&mut self) -> Result<()>;
+}
+impl Capture for Box<dyn Capture + '_> {
+    fn ring(&self) -> &Ring {
+        self.as_ref().ring()
+    }
+    fn stop(&mut self) -> Result<()> {
+        self.as_mut().stop()
+    }
 }
 impl Capture for Stream<'_> {
     fn ring(&self) -> &Ring {
@@ -62,12 +74,15 @@ struct Mic<'a, S> {
     file: &'a Path,
     updates: Sender<Settings>,
     verbose: bool,
+    capture_toggle: bool,
     epoch: Instant,
     pressed_at: f64,
 }
 impl<S: Capture> Mic<'_, S> {
     fn request(&mut self, choice: Choice, recording: bool) {
         if let Err(e) = self.selection.request(choice, recording, &self.probe) {
+            self.log
+                .emit(Ui::Warning(format!("마이크를 못 열어요: {e}")));
             status!(self.log, "마이크를 못 열어요: {e}")
         }
         self.save_mic();
@@ -88,10 +103,12 @@ impl<S: Capture> Mic<'_, S> {
                 self.listening.store(false, Ordering::Release);
                 self.active.take();
                 ctrl.state = crate::control::State::Combo;
+                self.log.emit(Ui::Status("error", format!("{e:#}")));
                 status!(self.log, "error: {e:#}");
             }
             Err(_) => {
                 self.reset(ctrl);
+                self.log.emit(Ui::Status("error", "panic".into()));
                 status!(self.log, "error: panic, 녹음 초기화");
             }
         }
@@ -99,11 +116,13 @@ impl<S: Capture> Mic<'_, S> {
     }
     fn persist(&self, field: Field) {
         if let Err(e) = self.saved.save_edit(self.file, field) {
+            self.log.emit(Ui::Warning(format!("설정 저장 실패: {e}")));
             status!(self.log, "설정 저장 실패: {e}")
         }
     }
     fn save_mic(&mut self) {
         self.saved.mic = self.selection.shown.name.clone();
+        self.log.emit(Ui::Mic(self.saved.mic.clone()));
         self.persist(Field::Mic)
     }
     fn drain(&mut self) -> f64 {
@@ -118,6 +137,7 @@ impl<S: Capture> Mic<'_, S> {
         self.listening.store(false, Ordering::Release);
         let (mut stream, rec) = self.active.take().context("not recording")?;
         if let Err(e) = stream.stop() {
+            self.log.emit(Ui::Warning(format!("마이크 중지 오류: {e}")));
             status!(self.log, "마이크 중지 오류: {e}");
         }
         if self.verbose
@@ -139,9 +159,10 @@ impl<S: Capture> Mic<'_, S> {
             match effect {
                 Effect::Start => {
                     let before = self.selection.shown.clone();
-                    let opened = self
-                        .selection
-                        .start(&self.probe, &self.open, |msg| status!(self.log, "{msg}"));
+                    let opened = self.selection.start(&self.probe, &self.open, |msg| {
+                        self.log.emit(Ui::Warning(msg.clone()));
+                        status!(self.log, "{msg}")
+                    });
                     if self.selection.shown != before {
                         self.save_mic()
                     }
@@ -151,7 +172,10 @@ impl<S: Capture> Mic<'_, S> {
                     }
                     let rate = s.ring().rate;
                     self.active = Some((s, Recording::new(rate)));
-                    if self.gpu && win::ac() {
+                    let warm = self.gpu && win::ac();
+                    #[cfg(feature = "measure")]
+                    let warm = warm && !crate::measure::no_warm();
+                    if warm {
                         self.listening.store(true, Ordering::Release);
                         self.tx.send(Work::Wake)?;
                     }
@@ -177,12 +201,29 @@ impl<S: Capture> Mic<'_, S> {
                     win::send(&[Stroke::Down(k.into()), Stroke::Up(k.into())]);
                 }
                 Effect::Trim => {
+                    #[cfg(feature = "measure")]
+                    crate::measure::mark("trim", 0);
                     win::trim();
                     self.tx.send(Work::Trim)?;
                 }
-                Effect::Status(s) => status!(self.log, "{s}"),
+                Effect::Rejected(kind, name) => {
+                    status!(self.log, "{kind}: {name}");
+                    self.log.emit(Ui::Status(kind, name));
+                }
+                Effect::Status(s) => {
+                    let info = match s {
+                        "capture" if self.capture_toggle => "toggle".into(),
+                        "keyset" => crate::ui::model::hold_name(settings),
+                        "chordset" => crate::config::chord_name(&settings.toggle),
+                        _ => String::new(),
+                    };
+                    self.log.emit(Ui::Status(s, info));
+                    status!(self.log, "{s}");
+                }
                 Effect::Listen(chord) => {
                     if let Some((s, rec)) = &self.active {
+                        self.log
+                            .emit(Ui::Listen(s.ring().seconds(), rec.level, chord.clone()));
                         status!(
                             self.log,
                             "listen {:.1}s RMS {:.3} {}",
@@ -194,6 +235,7 @@ impl<S: Capture> Mic<'_, S> {
                 }
                 Effect::Save(field) => {
                     self.saved.edit(field, settings);
+                    self.log.emit(Ui::Edit(field, settings.clone()));
                     let _ = self.updates.send(settings.clone());
                     self.persist(field)
                 }
@@ -222,6 +264,7 @@ fn prepare(c: &Cli, dir: &Path, log: &Reporter) -> Result<(ort::environment::Env
             Ok(env) => (env, Device::Cuda),
             Err(e) if c.model.is_some() => return Err(e).context("--model CUDA 로드 실패"),
             Err(e) => {
+                log.emit(Ui::Warning(format!("GPU 준비 안 됨, CPU 사용: {e}")));
                 status!(log, "GPU 준비 안 됨, CPU 사용: {e}");
                 (runtime::load(dir, Device::Cpu)?, Device::Cpu)
             }
@@ -246,6 +289,7 @@ fn prepare(c: &Cli, dir: &Path, log: &Reporter) -> Result<(ort::environment::Env
             return Err(e).context("--model CUDA 준비 실패");
         }
         Err(e) if device == Device::Cuda => {
+            log.emit(Ui::Warning(format!("CUDA 사용 불가, CPU 사용: {e}")));
             status!(log, "CUDA 사용 불가, CPU 사용: {e}");
             open(Device::Cpu)?
         }
@@ -257,6 +301,14 @@ pub fn run(c: Cli, base: &Path) -> Result<()> {
     run_with(c, base, |_| {})
 }
 pub fn run_with(c: Cli, base: &Path, connect: impl FnOnce(Sender<Input>)) -> Result<()> {
+    drive(c, base, connect, None)
+}
+pub(crate) fn drive(
+    c: Cli,
+    base: &Path,
+    connect: impl FnOnce(Sender<Input>),
+    ui: Option<Bus>,
+) -> Result<()> {
     STOP.store(false, Ordering::Release);
     c.validate_mode()?;
     let dir = c.runtime.clone().unwrap_or_else(|| base.join("runtime"));
@@ -275,8 +327,13 @@ pub fn run_with(c: Cli, base: &Path, connect: impl FnOnce(Sender<Input>)) -> Res
         }
         return Ok(());
     }
-    let log = Reporter::start()?;
-    let _instance = win::Instance::acquire()?;
+    let mut log = Reporter::start()?;
+    log.ui = ui.clone();
+    let _instance = if ui.is_none() {
+        Some(win::Instance::acquire()?)
+    } else {
+        None
+    };
     let start = Instant::now();
     let saved = Settings::load(&c.settings);
     let settings = c.effective(&saved);
@@ -290,8 +347,14 @@ pub fn run_with(c: Cli, base: &Path, connect: impl FnOnce(Sender<Input>)) -> Res
     let names = audio::names(&devices, default);
     let choice = Choice::resolve(&names, c.mic, settings.mic.clone());
     if default < 0 || !devices.iter().any(|d| d.index == default && d.inputs > 0) {
+        log.emit(Ui::Warning(
+            "마이크가 없습니다. 연결 후 다시 시작하세요.".into(),
+        ));
         status!(log, "마이크가 없습니다. 연결 후 다시 시작하세요.")
     } else if choice.name.is_some() && choice.index.is_none() {
+        log.emit(Ui::Warning(
+            "저장된 마이크가 없어 기본 장치를 사용합니다.".into(),
+        ));
         status!(log, "저장된 마이크가 없어 기본 장치를 사용합니다.")
     }
     let c = Arc::new(c);
@@ -303,18 +366,25 @@ pub fn run_with(c: Cli, base: &Path, connect: impl FnOnce(Sender<Input>)) -> Res
         events: keys.clone(),
         log: log.clone(),
     };
-    connect(keys);
+    connect(keys.clone());
     let mut mic = Mic {
         saved,
         file: &c.settings,
         updates: hook.updates.clone(),
         verbose: c.verbose,
+        capture_toggle: false,
         epoch: start,
         pressed_at: 0.,
         probe: Box::new(|i| pa.probe(i)),
-        open: Box::new(|i| pa.start(i)),
+        open: Box::new(|i| -> Result<Box<dyn Capture + '_>> {
+            #[cfg(feature = "measure")]
+            if crate::measure::active() {
+                return Ok(Box::new(crate::measure::Replay::open()?));
+            }
+            Ok(Box::new(pa.start(i)?))
+        }),
         log: log.clone(),
-        selection: Selection::new(choice),
+        selection: Selection::new(choice.clone()),
         active: None,
         vad: Some(stream_vad),
         listening: listening.clone(),
@@ -330,6 +400,10 @@ pub fn run_with(c: Cli, base: &Path, connect: impl FnOnce(Sender<Input>)) -> Res
     unsafe {
         SetConsoleCtrlHandler(Some(interrupt), 1);
     }
+    let mut initial = settings.clone();
+    initial.mic = choice.name;
+    log.emit(Ui::Ready(keys, initial, names, gpu));
+    let mut restart = false;
     status!(
         log,
         "준비됨 {} (종료 Ctrl+C)",
@@ -339,7 +413,11 @@ pub fn run_with(c: Cli, base: &Path, connect: impl FnOnce(Sender<Input>)) -> Res
     let previous = std::panic::take_hook();
     let errors = log.clone();
     std::panic::set_hook(Box::new(move |p| errors.send(true, p.to_string())));
-    while !STOP.load(Ordering::Acquire) && !worker.is_finished() {
+    while !STOP.load(Ordering::Acquire) && !worker.is_finished() && (!restart || ctrl.listening()) {
+        #[cfg(feature = "measure")]
+        if crate::measure::stopping() {
+            break;
+        }
         if !mic.iteration(&mut ctrl, |ctrl, mic| {
             let now = start.elapsed().as_secs_f64();
             let timeout = (ctrl.deadline(now).unwrap_or(now + 0.25) - now)
@@ -374,13 +452,23 @@ pub fn run_with(c: Cli, base: &Path, connect: impl FnOnce(Sender<Input>)) -> Res
                         }
                         effects
                     }
-                    Input::Change(cmd) => ctrl.command(cmd, w.now),
+                    Input::Restart => {
+                        restart = true;
+                        vec![]
+                    }
+                    Input::Change(cmd) => {
+                        if let crate::control::Command::Capture(toggle) = &cmd {
+                            mic.capture_toggle = *toggle
+                        }
+                        ctrl.command(cmd, w.now)
+                    }
                     Input::Mic(choice) => {
                         mic.request(choice, ctrl.listening());
                         vec![]
                     }
                     Input::Recover => {
                         mic.reset(ctrl);
+                        mic.log.emit(Ui::Status("error", "ASR panic".into()));
                         return Ok(true);
                     }
                     Input::Quit => unreachable!(),
@@ -398,12 +486,12 @@ pub fn run_with(c: Cli, base: &Path, connect: impl FnOnce(Sender<Input>)) -> Res
             break;
         }
     }
-    drop(hook);
     if mic.active.is_some() {
         let _ = mic.stop();
     }
     drop(mic);
     let joined = worker.join();
+    drop(hook);
     std::panic::set_hook(previous);
     unsafe {
         SetConsoleCtrlHandler(Some(interrupt), 0);
@@ -449,6 +537,7 @@ mod tests {
             file: &file,
             updates,
             verbose: false,
+            capture_toggle: false,
             epoch: Instant::now(),
             pressed_at: 0.,
         };

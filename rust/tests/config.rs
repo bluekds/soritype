@@ -135,15 +135,16 @@ fn merge_and_atomic_replace() -> anyhow::Result<()> {
 
 #[test]
 fn rejected_modes_and_recovery() -> anyhow::Result<()> {
+    for args in ["--list-devices --console", "--console --autostart off"] {
+        assert!(parse(args)?.validate_mode().is_err())
+    }
     for args in [
         "",
         "--verbose",
         "--autostart on",
-        "--console --autostart off",
+        "--console",
+        "--list-devices",
     ] {
-        assert!(parse(args)?.validate_mode().is_err())
-    }
-    for args in ["--console", "--list-devices"] {
         parse(args)?.validate_mode()?
     }
     let s = Settings::parse(r#"{"space":false,"mic":"\ud800\ud83d\ude00\udfff\\ud800"}"#);
@@ -164,5 +165,13 @@ fn rejected_modes_and_recovery() -> anyhow::Result<()> {
         chord_name(&vec![vec![162], vec![93], vec![44], vec![249]]),
         "왼쪽 Ctrl + 메뉴 키 + Print Screen + 키 0xF9"
     );
+    Ok(())
+}
+#[test]
+fn manual_install() -> anyhow::Result<()> {
+    assert!(!parse("")?.show_settings);
+    let c = parse("--show-settings")?;
+    assert!(c.show_settings && !c.attach());
+    assert!(parse("--console --show-settings")?.validate_mode().is_err());
     Ok(())
 }

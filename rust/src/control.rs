@@ -141,6 +141,7 @@ pub enum Effect {
     Stop,
     Submit(f64, Focus),
     Tap(u8),
+    Rejected(&'static str, String),
     Status(&'static str),
     Listen(Option<String>),
     Save(Field),
@@ -163,6 +164,7 @@ pub enum Command {
     Typing(bool),
     Clean(bool),
     Space(bool),
+    Updates(bool),
 }
 #[derive(Default)]
 pub struct Control {
@@ -236,7 +238,11 @@ impl Control {
         out.push(Status("busy"));
         out.push(Submit(t, target));
         if self.gpu {
-            self.trim = Some(t + 60.)
+            #[cfg(feature = "measure")]
+            let delay = crate::measure::trim_delay();
+            #[cfg(not(feature = "measure"))]
+            let delay = 60.;
+            self.trim = Some(t + delay)
         }
     }
     fn release(&mut self, w: &World, out: &mut Vec<Effect>) {
@@ -274,6 +280,10 @@ impl Control {
             Command::Clean(v) => {
                 self.settings.clean = v;
                 Some(Field::Clean)
+            }
+            Command::Updates(v) => {
+                self.settings.update_check = v;
+                Some(Field::Updates)
             }
             Command::Space(v) => {
                 self.settings.space = v;
@@ -320,12 +330,12 @@ impl Control {
                 return;
             }
             if !hotkey(k) {
-                out.push(Status("capturebad"));
+                out.push(Rejected("capturebad", chord_name(&vec![vec![k]])));
                 return;
             }
             if !self.toggle_capture {
                 if self.settings.toggle.len() == 1 && self.settings.toggle[0].contains(&k) {
-                    out.push(Status("capturesame"));
+                    out.push(Rejected("capturesame", chord_name(&vec![vec![k]])));
                     return;
                 }
                 self.settings.keys = vec![k];
@@ -348,7 +358,7 @@ impl Control {
                 }
             }
             if chord.len() == 1 && chord[0].iter().any(|k| self.settings.keys.contains(k)) {
-                out.push(Status("capturesame"));
+                out.push(Rejected("capturesame", chord_name(&chord)));
                 return;
             }
             self.settings.toggle = chord;

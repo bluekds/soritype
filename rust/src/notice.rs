@@ -10,6 +10,7 @@ use std::{
 
 #[derive(Clone)]
 pub(crate) struct Reporter {
+    pub ui: Option<crate::ui::Bus>,
     tx: Sender<(bool, String)>,
     lost: Arc<AtomicUsize>,
 }
@@ -18,6 +19,7 @@ impl Reporter {
         let (tx, rx) = bounded(128);
         (
             Self {
+                ui: None,
                 tx,
                 lost: Arc::default(),
             },
@@ -43,6 +45,11 @@ impl Reporter {
                 }
             })?;
         Ok(log)
+    }
+    pub fn emit(&self, event: crate::ui::UiEvent) {
+        if let Some(bus) = &self.ui {
+            bus.post(event)
+        }
     }
     pub fn send(&self, error: bool, line: String) {
         if self.tx.try_send((error, line)).is_err() {

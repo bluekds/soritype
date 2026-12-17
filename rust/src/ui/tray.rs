@@ -1,0 +1,206 @@
+use super::*;
+use crate::config::chord_name;
+use windows_sys::Win32::UI::Shell::*;
+pub const SETTINGS: u16 = 201;
+pub const QUIT: u16 = 202;
+pub const UPDATE: u16 = 203;
+const IMAGES: [&[u8]; 3] = [
+    include_bytes!("../../../assets/tray_idle.png"),
+    include_bytes!("../../../assets/tray_rec.png"),
+    include_bytes!("../../../assets/tray_busy.png"),
+];
+pub fn copy(dst: &mut [u16], s: &str) {
+    dst.fill(0);
+    let mut pos = 0;
+    for c in s.chars() {
+        if pos + c.len_utf16() >= dst.len() {
+            break;
+        }
+        pos += c.encode_utf16(&mut dst[pos..]).len();
+    }
+}
+#[derive(Default, Clone, PartialEq, Eq)]
+pub struct Menu {
+    pub hold: String,
+    pub toggle: String,
+    pub version: Option<String>,
+    pub device: String,
+}
+impl Menu {
+    pub fn from(m: &SettingsModel) -> Self {
+        Self {
+            hold: hold_name(&m.values),
+            toggle: if m.values.toggle.is_empty() {
+                String::new()
+            } else {
+                chord_name(&m.values.toggle)
+            },
+            version: m.version.clone(),
+            device: m.device().into(),
+        }
+    }
+    pub fn tip(&self) -> String {
+        self.ready().replacen(" 길게 누르고 말하기", " 길게", 1)
+    }
+    pub fn ready(&self) -> String {
+        let mut t = format!("{} 길게 누르고 말하기", self.hold);
+        if !self.toggle.is_empty() {
+            t += &format!(" · {} 켜고 끄기", self.toggle)
+        }
+        t
+    }
+    pub fn entries(&self) -> Vec<(u16, String)> {
+        let mut v = vec![];
+        if let Some(ver) = &self.version {
+            v.push((UPDATE, format!("새 버전 {ver} 업데이트…")))
+        }
+        v.push((
+            0,
+            format!("{} 길게 누르고 말하기 ({})", self.hold, self.device),
+        ));
+        if !self.toggle.is_empty() {
+            v.push((
+                0,
+                format!("{} 한 번 누르면 시작, 다시 누르면 끝", self.toggle),
+            ))
+        }
+        v.extend([
+            (0, "".into()),
+            (SETTINGS, "설정…".into()),
+            (DICT, "바꾸기 사전 열기".into()),
+            (0, "".into()),
+            (QUIT, "종료".into()),
+        ]);
+        v
+    }
+}
+pub(super) struct Tray {
+    data: NOTIFYICONDATAW,
+    icons: [HICON; 3],
+    old: Option<(Menu, usize)>,
+    pub(super) registered: bool,
+    retry: Option<Instant>,
+}
+impl Tray {
+    pub(super) fn new(h: HWND, id: u32) -> Result<Self> {
+        let mut t = Self {
+            data: NOTIFYICONDATAW {
+                cbSize: size_of::<NOTIFYICONDATAW>() as _,
+                hWnd: h,
+                uID: id,
+                uCallbackMessage: TRAY,
+                ..Default::default()
+            },
+            icons: [null_mut(); 3],
+            old: None,
+            registered: false,
+            retry: None,
+        };
+        for (slot, img) in t.icons.iter_mut().zip(IMAGES) {
+            *slot = unsafe {
+                CreateIconFromResourceEx(
+                    img.as_ptr(),
+                    img.len() as _,
+                    1,
+                    0x30000,
+                    0,
+                    0,
+                    LR_DEFAULTSIZE,
+                )
+            };
+            ensure!(!slot.is_null(), "트레이 아이콘 오류")
+        }
+        Ok(t)
+    }
+    pub fn update(&mut self, menu: Menu, icon: usize, reset: bool) -> Result<()> {
+        if !reset && self.retry.is_some_and(|at| at.elapsed().as_secs() < 1) {
+            return Ok(());
+        }
+        if reset || self.retry.is_some() {
+            if self.registered || self.retry.is_some() {
+                unsafe {
+                    Shell_NotifyIconW(NIM_DELETE, &self.data);
+                }
+            }
+            self.registered = false;
+        }
+        if self.registered
+            && self
+                .old
+                .as_ref()
+                .is_some_and(|(m, i)| m == &menu && icon == *i)
+        {
+            return Ok(());
+        }
+        self.data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+        self.data.hIcon = self.icons[icon];
+        copy(
+            &mut self.data.szTip,
+            &format!("soritype {VERSION} — {}", menu.tip()),
+        );
+        let op = if self.registered { NIM_MODIFY } else { NIM_ADD };
+        if unsafe { Shell_NotifyIconW(op, &self.data) } == 0 {
+            self.registered = false;
+            self.retry = Some(Instant::now());
+            self.old = None;
+            return Ok(());
+        }
+        self.retry = None;
+        self.registered = true;
+        self.old = Some((menu, icon));
+        Ok(())
+    }
+    pub fn balloon(&mut self, s: &str) {
+        self.data.uFlags = NIF_INFO;
+        self.data.dwInfoFlags = NIIF_INFO;
+        copy(&mut self.data.szInfoTitle, "soritype");
+        copy(&mut self.data.szInfo, s);
+        unsafe {
+            Shell_NotifyIconW(NIM_MODIFY, &self.data);
+        }
+    }
+}
+pub(super) fn popup(h: HWND, menu: Menu) -> u16 {
+    unsafe {
+        let m = CreatePopupMenu();
+        if m.is_null() {
+            return 0;
+        }
+        for (id, s) in menu.entries() {
+            AppendMenuW(
+                m,
+                if s.is_empty() {
+                    MF_SEPARATOR
+                } else if id == 0 {
+                    MF_GRAYED
+                } else {
+                    MF_STRING
+                },
+                id as _,
+                wide(&s).as_ptr(),
+            );
+        }
+        SetMenuDefaultItem(m, SETTINGS.into(), 0);
+        let mut pt = POINT::default();
+        GetCursorPos(&mut pt);
+        SetForegroundWindow(h);
+        let id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, null());
+        PostMessageW(h, WM_NULL, 0, 0);
+        DestroyMenu(m);
+        id as u16
+    }
+}
+impl Drop for Tray {
+    fn drop(&mut self) {
+        unsafe {
+            if self.registered || self.retry.is_some() {
+                Shell_NotifyIconW(NIM_DELETE, &self.data);
+            }
+            for i in self.icons {
+                if !i.is_null() {
+                    DestroyIcon(i);
+                }
+            }
+        }
+    }
+}

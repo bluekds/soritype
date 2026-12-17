@@ -192,6 +192,7 @@ pub enum Field {
     Clean,
     Space,
     Mic,
+    Updates,
 }
 impl Settings {
     /// Commit only an explicitly edited field. CLI overrides stay session-local.
@@ -203,6 +204,7 @@ impl Settings {
             Field::Typing => self.typing = current.typing,
             Field::Clean => self.clean = current.clean,
             Field::Space => self.space = current.space,
+            Field::Updates => self.update_check = current.update_check,
             Field::Mic => self.mic = current.mic.clone(),
         }
     }
@@ -300,15 +302,16 @@ impl Settings {
     }
 }
 pub const HELP: &str =
-    "soritype --console [--device cpu|cuda|dml] [--model DIR] [--threads N] [--mic N]
+    "soritype [--console | --show-settings] [--device cpu|cuda|dml] [--model DIR] [--threads N] [--mic N]
   [--hold 0.3] [--key A3,19] [--toggle A3,19+5B,5C|off] [--type] [--no-clean]
   [--no-space] [--restore-delay 0.45] [--replacements FILE] [--log FILE]
   [--verbose] [--settings FILE] [--runtime DIR] [--models DIR]
-  --list-devices | --help | --version
+  --autostart on|off | --list-devices | --help | --version
   --self-test --device cpu|cuda --runtime DIR --models DIR";
 #[derive(Debug, Default)]
 pub struct Cli {
     pub console: bool,
+    pub show_settings: bool,
     pub verbose: bool,
     pub list: bool,
     pub autostart: Option<bool>,
@@ -342,12 +345,16 @@ fn hex(s: &str) -> Result<Vec<u8>> {
 impl Cli {
     pub fn validate_mode(&self) -> Result<()> {
         ensure!(
-            self.autostart.is_none(),
-            "이 개발판에서는 --autostart를 지원하지 않습니다"
+            self.autostart.is_none() || !(self.console || self.list),
+            "--autostart는 단독으로 사용하세요"
         );
         ensure!(
-            self.console || self.list,
-            "개발판은 --console 옵션이 필요합니다"
+            !(self.console && self.list),
+            "--console과 --list-devices는 함께 사용할 수 없습니다"
+        );
+        ensure!(
+            !self.show_settings || (!self.console && !self.list && self.autostart.is_none()),
+            "--show-settings는 GUI 실행 전용입니다"
         );
         Ok(())
     }
@@ -389,7 +396,10 @@ impl Cli {
                     .with_context(|| format!("missing {name}"))
             };
             match name {
+                "--show-settings" if inline.is_none() => c.show_settings = true,
                 "--console" if inline.is_none() => c.console = true,
+                #[cfg(feature = "measure")]
+                "--fake-mic" if inline.is_none() && crate::measure::active() => {}
                 "--verbose" if inline.is_none() => c.verbose = true,
                 "--list-devices" if inline.is_none() => c.list = true,
                 "--type" if inline.is_none() => c.typing = true,

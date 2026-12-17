@@ -21,6 +21,7 @@ pub enum Input {
     Change(crate::control::Command),
     Mic(crate::audio::Choice),
     Recover,
+    Restart,
     Quit,
 }
 struct Local {

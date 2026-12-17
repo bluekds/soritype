@@ -73,7 +73,11 @@ impl Job {
             return Ok(result);
         };
         let t = desk.now();
+        #[cfg(feature = "measure")]
+        crate::measure::mark("asr", x.len());
         let raw = transcribe(x)?;
+        #[cfg(feature = "measure")]
+        crate::measure::mark("decoded", 0);
         let elapsed = desk.now() - t;
         let text = cleaner.clean(&raw, self.clean);
         if text.is_empty() {
@@ -84,6 +88,8 @@ impl Job {
             out.push(' ')
         }
         let (how, sent) = output::deliver(desk, &out, self.target, self.typing, delay);
+        #[cfg(feature = "measure")]
+        crate::measure::mark("result", format!("{how} {}", sent - self.released));
         result.text = text;
         result.raw = raw;
         result.how = how;
@@ -159,14 +165,18 @@ pub(crate) struct Feedback {
     pub events: crossbeam_channel::Sender<win::hook::Input>,
 }
 impl Feedback {
-    fn guarded(&self, task: impl FnOnce() -> Result<()>) -> bool {
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(task)) {
+    fn guarded(&self, submitted: bool, task: impl FnOnce() -> Result<()>) -> bool {
+        let reason = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(task)) {
             Ok(Ok(())) => return true,
-            Ok(Err(e)) => self.log.send(true, format!("jobfail: {e:#}")),
+            Ok(Err(e)) => format!("{e:#}"),
             Err(_) => {
-                self.log.send(true, "jobfail: panic, 녹음 초기화".into());
                 let _ = self.events.send(win::hook::Input::Recover);
+                "panic, 녹음 초기화".to_string()
             }
+        };
+        self.log.send(true, format!("jobfail: {reason}"));
+        if submitted {
+            self.log.emit(crate::ui::UiEvent::Status("jobfail", reason));
         }
         false
     }
@@ -189,9 +199,13 @@ pub(crate) fn worker(
                 Ok(w) => w,
                 Err(RecvTimeoutError::Disconnected) => break,
                 Err(RecvTimeoutError::Timeout) => {
-                    if !feedback.guarded(|| engine.keep_warm().map(|_| ())) {
+                    #[cfg(feature = "measure")]
+                    let begin = Instant::now();
+                    if !feedback.guarded(false, || engine.keep_warm().map(|_| ())) {
                         listening.store(false, Ordering::Release)
                     }
+                    #[cfg(feature = "measure")]
+                    crate::measure::mark("warm", begin.elapsed().as_secs_f64());
                     std::thread::sleep(Duration::from_millis(10));
                     continue;
                 }
@@ -200,7 +214,8 @@ pub(crate) fn worker(
             let Ok(w) = rx.recv() else { break };
             w
         };
-        if !feedback.guarded(|| match work {
+        let submitted = matches!(work, Work::Submit(_));
+        if !feedback.guarded(submitted, || match work {
             Work::Wake => Ok(()),
             Work::Trim => engine.transcribe(&[0.; 16000]).map(|_| ()),
             Work::Submit(job) => job
@@ -211,10 +226,17 @@ pub(crate) fn worker(
                     |x| vad.probabilities(x),
                     |x| engine.transcribe(x),
                 )
-                .and_then(|item| {
-                    let r = item.report(&settings, &feedback.log);
+                .map(|item| {
+                    feedback
+                        .log
+                        .emit(crate::ui::UiEvent::Status(item.how, String::new()));
+                    if let Err(e) = item.report(&settings, &feedback.log) {
+                        feedback
+                            .log
+                            .emit(crate::ui::UiEvent::Warning(e.to_string()));
+                        feedback.log.send(true, e.to_string());
+                    }
                     history.push(item);
-                    r
                 }),
         }) {
             desk.close();
@@ -227,8 +249,8 @@ fn worker_recovers_after_panic() {
     let (log, lines) = Reporter::channel();
     let (events, rx) = crossbeam_channel::unbounded();
     let feedback = Feedback { events, log };
-    assert!(!feedback.guarded(|| panic!("fake ASR")));
+    assert!(!feedback.guarded(false, || panic!("fake ASR")));
     assert!(matches!(rx.try_recv(), Ok(win::hook::Input::Recover)));
     assert!(lines.try_recv().unwrap().1.contains("jobfail"));
-    assert!(feedback.guarded(|| Ok(())));
+    assert!(feedback.guarded(false, || Ok(())));
 }

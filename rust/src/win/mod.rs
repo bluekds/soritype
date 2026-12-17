@@ -53,18 +53,17 @@ pub fn trim() {
 pub struct Instance(HANDLE);
 impl Instance {
     pub fn acquire() -> Result<Self> {
-        // Use the old mutex only as a guard. Do not signal the Python settings window.
+        Self::claim(r"Local\voice_asr_dictate")?
+            .ok_or_else(|| anyhow::anyhow!("이미 실행 중입니다. 기존 soritype를 종료하세요."))
+    }
+    pub fn claim(name: &str) -> Result<Option<Self>> {
         unsafe {
-            let name = wide(r"Local\voice_asr_dictate");
+            let name = wide(name);
             let h = CreateMutexW(null(), 0, name.as_ptr());
             let error = GetLastError();
             ensure!(!h.is_null(), "mutex: {error}");
             let guard = Self(h);
-            ensure!(
-                error != ERROR_ALREADY_EXISTS,
-                "이미 실행 중입니다. 기존 soritype를 종료하세요."
-            );
-            Ok(guard)
+            Ok((error != ERROR_ALREADY_EXISTS).then_some(guard))
         }
     }
 }

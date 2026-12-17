@@ -11,8 +11,11 @@ pub mod control;
 pub mod dsp;
 pub mod engine;
 pub mod job;
+#[cfg(feature = "measure")]
+mod measure;
 mod notice;
 pub mod output;
 pub mod runtime;
+pub mod ui;
 pub mod vad;
 pub mod win;

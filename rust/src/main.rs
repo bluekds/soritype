@@ -86,7 +86,26 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
             attach_console()
         }
         *stage = 1;
-        return soritype::console::run(cli, base);
+        if let Some(on) = cli.autostart {
+            use soritype::ui::startup::{Registry, Run};
+            let enabled = soritype::ui::startup::autostart(Some(on))?;
+            let _ = writeln!(
+                std::io::stdout(),
+                "자동 실행: {}",
+                if enabled {
+                    "켬"
+                } else if Run.read()?.is_some() {
+                    "다른 앱 항목이 있음"
+                } else {
+                    "끔"
+                }
+            );
+            return Ok(());
+        }
+        if cli.console || cli.list {
+            return soritype::console::run(cli, base);
+        }
+        return soritype::ui::run(cli, base);
     }
     let opts = parse(args)?;
     *stage = 3;
@@ -131,6 +150,16 @@ fn main() -> ExitCode {
         Err(e) => {
             if stage == 2 {
                 attach_console()
+            }
+            if stage == 1
+                && !args.iter().any(|s| {
+                    s == "--console"
+                        || s == "--list-devices"
+                        || s == "--autostart"
+                        || s.to_string_lossy().starts_with("--autostart=")
+                })
+            {
+                soritype::ui::error(&format!("{e:#}"));
             }
             let _ = writeln!(std::io::stderr(), "{e:#}");
             ExitCode::from(stage)

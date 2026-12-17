@@ -258,9 +258,15 @@ fn hold_toggle_capture() {
     id!(9, r.count() == 3);
     r.cmd(Command::Capture(true));
     r.tap(163, 0.);
-    id!(10, r.state() == Capture && r.has(Status("capturesame")));
+    id!(
+        10,
+        r.state() == Capture && r.has(Rejected("capturesame", "오른쪽 Ctrl".into()))
+    );
     r.tap(65, 0.);
-    id!(11, r.state() == Capture && r.has(Status("capturebad")));
+    id!(
+        11,
+        r.state() == Capture && r.has(Rejected("capturebad", "키 0x41".into()))
+    );
     r.tap(19, 0.);
     id!(
         12,
@@ -283,7 +289,10 @@ fn hold_toggle_capture() {
     r.cmd(Command::Capture(false));
     r.log.clear();
     r.tap(19, 0.);
-    id!(16, r.state() == Capture && r.has(Status("capturesame")));
+    id!(
+        16,
+        r.state() == Capture && r.has(Rejected("capturesame", "Pause".into()))
+    );
     r.tap(27, 0.);
     r.cmd(Command::Chord(vec![]));
     r.chord(163, 91, 0);
@@ -782,6 +791,18 @@ fn deadlines_and_only_ime_suppression() {
 
 #[test]
 fn repeated_chord_and_capture_masks() {
+    let mut r = Rig::new();
+    r.cmd(Command::Keyboard(Keyboard::NoUp));
+    r.cmd(Command::Capture(true));
+    r.nd(25);
+    r.tap(65, 0.);
+    r.wait(1.5);
+    assert!(r.has(Rejected("capturebad", "키 0x41".into())));
+    assert!(
+        r.has(Rejected("capturesame", "오른쪽 Ctrl".into())),
+        "{:?}",
+        r.log
+    );
     let mut r = Rig::new();
     r.cmd(Command::Chord(vec![group(165)]));
     r.dn(165);
