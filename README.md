@@ -2,7 +2,7 @@
 
 <img src="assets/tray_idle.png" width="72" alt="soritype 아이콘">
 
-# soritype
+# SoriType (소리타이프)
 
 **말하면, 커서 자리에 글이 들어갑니다.**
 
