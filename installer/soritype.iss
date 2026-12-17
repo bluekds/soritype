@@ -159,6 +159,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   rc: Integer;
   args: String;
+  ok: Boolean;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -171,11 +172,18 @@ begin
       args := args + ' -Desktop';
 #endif
     WizardForm.StatusLabel.Caption := 'Python과 패키지를 확인·설치하는 중입니다. 처음 설치는 몇 분 걸립니다…';
-    if not Exec(PowerShellExe, args, ExpandConstant('{app}'), SW_SHOW, ewWaitUntilTerminated, rc) or (rc <> 0) then
+    ok := Exec(PowerShellExe, args, ExpandConstant('{app}'), SW_SHOW, ewWaitUntilTerminated, rc) and (rc = 0);
+    if not ok then
       SuppressibleMsgBox('설치 마무리(Python·패키지 설치)에 실패했습니다. 오류 코드 ' + IntToStr(rc) + '.' + #13#10 +
         '인터넷 연결을 확인한 뒤 설치 폴더의 setup.cmd 를 다시 실행하세요. 기록: setup.log' + #13#10 +
         ExpandConstant('{app}'),
         mbError, MB_OK, IDOK);
+    { started by soritype's own 업데이트 button (it quit for this): start it again, also after a failed step
+      above (the code is in place; the packages it had are usually still there) }
+    if ExpandConstant('{param:relaunch|0}') = '1' then
+      if not ShellExec('', ExpandConstant('{app}\soritype 받아쓰기.lnk'), '', '', SW_SHOWNORMAL, ewNoWait, rc) then
+        SuppressibleMsgBox('soritype 을 다시 켜지 못했습니다. 시작 메뉴의 soritype 받아쓰기로 켜세요.',
+          mbError, MB_OK, IDOK);
   end;
 end;
 

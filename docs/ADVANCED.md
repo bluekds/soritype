@@ -19,6 +19,7 @@
 | `transcribe.py` | 음성·영상 파일 → `.txt` + `.srt` |
 | `live.py` | 마이크 준실시간 받아쓰기 (Silero VAD, 0.7초마다 다시 인식, 0.6초 쉬면 확정) |
 | `win_input.py`, `textclean.py` | dictate.py 부품: 키보드 훅·클립보드·입력 / 군말 정리·바꾸기 사전 |
+| `updater.py` | 새 버전 확인(하루 한 번 GitHub 릴리스 목록)과 업데이트 |
 | `replacements.txt` | 바꾸기 사전 (용어 표기, 말버릇 지우기) |
 | `asr_engine.py` | 엔진 (mel 계산, ONNX 인코더/디코더, 30초 넘는 음성 자르기) |
 | `vad.py` | Silero VAD v5 |
@@ -195,3 +196,5 @@ python dictate.py --device cpu    # GPU 를 쓰지 않음
 - 버전은 `dictate.py` 의 `__version__` 을 따릅니다(설정 창 아래쪽·아이콘 툴팁에 표시).
 - 업데이트용만 만들려면 `-UpdateOnly`.
 - 업데이트용 설치 파일은 모델 없이 코드만 넣고, soritype 이 설치되지 않은 PC 에서는 실행을 거절합니다.
+- 앱의 **업데이트** 버튼은 GitHub 릴리스에서 가장 높은 앱 버전(초안·사전 공개 제외, `models-v*` 제외)의 `soritype-update-<버전>.exe` 를 받아, 릴리스가 알려 주는 SHA-256 과 맞으면 `/SILENT /relaunch=1` 로 실행합니다. 그래서 새 릴리스에는 이 이름의 업데이트 파일이 꼭 있어야 하고, 태그는 `v1.2.3` 꼴이어야 합니다.
+- 저장소에서 받아 쓰는 경우(설치 프로그램으로 설치하지 않음)에는 새 버전 알림만 뜨고, 업데이트는 `git pull` 로 합니다.

@@ -17,6 +17,7 @@ field that had the focus when the key was released:
   * if the focus moved meanwhile, or the target refuses input (an administrator window), nothing is typed: the text is
     left on the clipboard and the overlay says so.
 Audio and text stay on this PC. Nothing is written anywhere unless --log FILE (text) or --verbose (console) is given.
+Once a day the version number of the latest release is fetched from GitHub (updater.py; off in the settings window).
 """
 import argparse
 import collections
@@ -52,9 +53,10 @@ import numpy as np  # noqa: E402
 from asr_engine import ASR, SR, open_default  # noqa: E402
 from textclean import Cleaner  # noqa: E402
 from vad import FRAME, SileroVAD, regions_from_probs, speech_regions  # noqa: E402
+import updater  # noqa: E402
 import win_input as wi  # noqa: E402
 
-__version__ = "1.4.0"  # installer/build.ps1 reads this: bump it here for every release
+__version__ = "1.5.0"  # installer/build.ps1 reads this: bump it here for every release
 MAX_SECONDS = 120.0
 TICK = 0.1
 CAPTURE_SECONDS = 10.0
@@ -938,10 +940,10 @@ class Overlay:
                     self._result("단축키 변경 취소", "#8b8b8b", 1.2)
                 elif state == "keyset":
                     self._result(f"단축키: {info} 길게 누르고 말하기", "#4cc38a", 2.5)
-                elif state == "settings":
+                elif state == "settings":  # info: the tab to show, or None
                     if self.on_settings:
                         try:
-                            self.on_settings()
+                            self.on_settings(info)
                         except Exception as e:  # never stop this loop
                             print(f"설정 창 오류: {e}", file=sys.stderr, flush=True)
                 elif state == "quit":
@@ -956,7 +958,7 @@ class Overlay:
         self.root.after(30, self._poll)
 
 
-def tray_icon(app, overlay, replacements, device_name):
+def tray_icon(app, overlay, replacements, device_name, upd=None):
     try:
         import pystray
         from PIL import Image
@@ -974,7 +976,13 @@ def tray_icon(app, overlay, replacements, device_name):
         except OSError as e:
             overlay("error", e)
 
+    def new_version():  # (kept while a re-check runs or fails: only a check that finds none clears it)
+        s = upd.status() if upd else None
+        return s["info"]["version"] if s and s["info"] else None
+
     menu = pystray.Menu(
+        pystray.MenuItem(lambda item: f"새 버전 {new_version()} 업데이트…", lambda i, it: overlay("settings", "update"),
+                         visible=lambda item: new_version() is not None),
         pystray.MenuItem(lambda item: f"{keys_name(app.keys)} 길게 누르고 말하기 ({device_name})", None,
                          enabled=False),
         pystray.MenuItem(lambda item: f"{chord_name(app.chord)} 한 번 누르면 시작, 다시 누르면 끝", None,
@@ -989,7 +997,7 @@ def tray_icon(app, overlay, replacements, device_name):
         (f" · {chord_name(app.chord)} 켜고 끄기" if app.chord else "")
     icon = pystray.Icon("voice_dictate", imgs["idle"], tip(), menu)
     threading.Thread(target=icon.run, daemon=True, name="tray").start()
-    cur = {"s": "idle", "menu": (frozenset(app.keys), tuple(app.chord))}
+    cur = {"s": "idle", "menu": (frozenset(app.keys), tuple(app.chord), new_version())}
 
     def set_state(s):  # called on the Tk thread only (Overlay._poll), so updates never race
         title = tip()
@@ -998,8 +1006,8 @@ def tray_icon(app, overlay, replacements, device_name):
                 icon.title = title
             except Exception:
                 pass
-        menu = (frozenset(app.keys), tuple(app.chord))
-        if menu != cur["menu"]:  # keys set in the settings window: pystray rebuilds its menu only after a click
+        menu = (frozenset(app.keys), tuple(app.chord), new_version())
+        if menu != cur["menu"]:  # keys set in the settings window, a new version: pystray rebuilds it only on a click
             try:
                 icon.update_menu()
                 cur["menu"] = menu
@@ -1011,6 +1019,12 @@ def tray_icon(app, overlay, replacements, device_name):
                 cur["s"] = s
             except Exception:
                 pass
+    def notify(version):  # any thread
+        try:
+            icon.notify(f"새 버전 {version} 이 나왔습니다. 트레이 아이콘을 눌러 업데이트하세요.", "soritype")
+        except Exception as e:
+            print(f"알림 실패: {e}", file=sys.stderr, flush=True)
+    icon.soritype_notify = notify
     return icon, set_state
 
 
@@ -1057,12 +1071,12 @@ class SettingsWindow:
     picked by pressing it, the tray, the keyboard)."""
     WRAP = 580  # width of the notes at 96 DPI
 
-    def __init__(self, root, app, mics, replacements, about, save, overlay):
+    def __init__(self, root, app, mics, replacements, about, save, overlay, upd=None):
         self.root, self.app, self.mics, self.replacements = root, app, mics, replacements
-        self.about, self.save, self.overlay = about, save, overlay
-        self.win, self.w, self.vals, self.job, self.picked = None, {}, {}, None, {}
+        self.about, self.save, self.overlay, self.upd = about, save, overlay, upd
+        self.win, self.w, self.vals, self.job, self.picked, self.tabs = None, {}, {}, None, {}, None
 
-    def show(self):
+    def show(self, tab=None):
         if self.win is None or not self.win.winfo_exists():
             try:
                 self._build()
@@ -1074,6 +1088,8 @@ class SettingsWindow:
         w.lift()
         w.attributes("-topmost", True)  # in front of the window the tray menu was opened over, then normal again
         self.root.after(400, lambda: w.winfo_exists() and w.attributes("-topmost", False))
+        if tab in self.w and self.tabs is not None:
+            self.tabs.select(self.w[tab])
         w.focus_force()
 
     def close(self):
@@ -1153,6 +1169,35 @@ class SettingsWindow:
         except OSError as e:
             self.overlay("error", e)
 
+    def _open_page(self):
+        info = self.upd.status()["info"] if self.upd else None
+        if info:
+            import webbrowser
+            webbrowser.open(info["page"])
+
+    @staticmethod
+    def _update_text(s):
+        info, err = s["info"], s["error"]
+        try:
+            t = time.localtime(s["checked"]) if s["checked"] else None
+        except (OverflowError, OSError, ValueError):
+            t = None
+        when = f"{t.tm_mon}월 {t.tm_mday}일 {t.tm_hour}:{t.tm_min:02d}" if t else ""
+        st = s["state"]
+        if st == "checking":
+            return "확인하는 중…"
+        if st == "downloading":
+            return f"{info['version']} 을 받는 중… {int(s['progress'] * 100)}%"
+        if st == "installing":
+            return f"{info['version']} 설치를 시작했습니다. soritype 이 잠깐 꺼졌다가 다시 켜집니다."
+        if st == "available":
+            return f"{info['version']} 이 나왔습니다." + (f"\n{err}" if err else "")
+        if st == "latest":
+            return "없습니다. 지금 버전이 최신입니다" + (f"({when} 확인)." if when else ".")
+        if st == "error":
+            return f"확인하지 못했습니다: {err}"
+        return f"마지막 확인: {when}" if when else "아직 확인하지 않았습니다."
+
     def _build(self):
         import tkinter as tk
         from tkinter import ttk
@@ -1179,7 +1224,7 @@ class SettingsWindow:
         win.option_add("*TCombobox*Listbox.font", (fam, 10))
         body = ttk.Frame(win, padding=(px(14), px(12), px(14), px(12)))
         body.pack(fill="both", expand=True)
-        tabs = ttk.Notebook(body)
+        tabs = self.tabs = ttk.Notebook(body)
         tabs.pack(fill="both", expand=True)
         self.w, self.vals = {}, {}
 
@@ -1254,6 +1299,32 @@ class SettingsWindow:
             row=3, column=0, columnspan=3, sticky="w")
         note(f, 4, "로그인하면 트레이에서 바로 받아쓰기를 기다립니다.")
 
+        u = self.upd
+        if u is not None:
+            f = self.w["update"] = section("업데이트")
+            v = self.w["upd_on"] = tk.BooleanVar(win, value=u.status()["enabled"])
+            ttk.Checkbutton(f, text="새 버전이 나오면 알려 주기", variable=v,
+                            command=lambda: u.set_enabled(self.w["upd_on"].get())).grid(
+                row=0, column=0, columnspan=3, sticky="w")
+            note(f, 1, "하루 한 번 GitHub 에 최신 버전 번호만 물어봅니다. 음성이나 받아쓴 글은 보내지 않습니다.")
+            ttk.Separator(f).grid(row=2, column=0, columnspan=3, sticky="we", pady=(px(4), px(12)))
+            ttk.Label(f, text="지금 버전").grid(row=3, column=0, sticky="w", padx=(0, px(12)))
+            ttk.Label(f, text=__version__).grid(row=3, column=1, sticky="w")
+            ttk.Label(f, text="새 버전").grid(row=4, column=0, sticky="nw", padx=(0, px(12)), pady=(px(6), 0))
+            self.w["upd_status"] = ttk.Label(f, text="", wraplength=px(420), justify="left")
+            self.w["upd_status"].grid(row=4, column=1, columnspan=2, sticky="w", pady=(px(6), 0))
+            bf = ttk.Frame(f)
+            bf.grid(row=5, column=1, columnspan=2, sticky="w", pady=(px(10), 0))
+            for name, text, cmd in (("upd_check", "지금 확인", u.check_now), ("upd_install", "업데이트", u.install),
+                                    ("upd_page", "바뀐 점 보기", self._open_page)):
+                self.w[name] = ttk.Button(bf, text=text, command=cmd)
+                self.w[name].pack(side="left", padx=(0, px(8)))
+            note(f, 6, "업데이트를 누르면 설치 파일(약 4 MB)을 받아 GitHub 에 올라온 파일과 같은지 확인한 뒤 "
+                       "설치합니다. soritype 이 잠깐 꺼졌다가 다시 켜지고, 설정·바꾸기 사전·음성 인식 모델은 "
+                       "그대로입니다." if u.status()["installed"] else
+                       "설치 프로그램으로 설치한 soritype 만 여기서 업데이트합니다. 저장소에서 받아 쓰고 있다면 "
+                       "git pull 로 업데이트하세요.")
+
         foot = ttk.Frame(body)
         foot.pack(fill="x", pady=(px(10), 0))
         ttk.Label(foot, text=self.about, style="Note.TLabel").pack(side="left")
@@ -1292,6 +1363,18 @@ class SettingsWindow:
         for attr in ("clean", "space", "typing"):
             if self.w[attr].get() != getattr(a, attr):
                 self.w[attr].set(getattr(a, attr))
+        if self.upd is not None:
+            s = self.upd.status()
+            if self.w["upd_on"].get() != s["enabled"]:
+                self.w["upd_on"].set(s["enabled"])
+            text = self._update_text(s)
+            if self.w["upd_status"].cget("text") != text:
+                self.w["upd_status"].configure(text=text)
+            busy = s["state"] in ("checking", "downloading", "installing")
+            for name, on in (("upd_check", not busy), ("upd_install", s["state"] == "available" and s["installed"]),
+                             ("upd_page", s["info"] is not None)):
+                if self.w[name].instate(["disabled"]) == on:  # (instate gives a bool)
+                    self.w[name].state(["!disabled" if on else "disabled"])
         if again:
             self.job = self.root.after(250, self._sync)
 
@@ -1363,6 +1446,12 @@ def load_settings(path):
         out["keyboard"] = d["keyboard"]
     if isinstance(d.get("mic"), str) and d["mic"]:  # a name: device numbers change when one is added
         out["mic"] = d["mic"]
+    if isinstance(d.get("update_check"), bool):
+        out["update_check"] = d["update_check"]
+    if type(d.get("update_checked")) in (int, float) and 0 <= d["update_checked"] < 4e9:  # (not NaN / inf)
+        out["update_checked"] = float(d["update_checked"])
+    if isinstance(d.get("update_notified"), str) and len(d["update_notified"]) < 32:
+        out["update_notified"] = d["update_notified"]
     return out
 
 
@@ -1467,18 +1556,39 @@ def main():
               keep_warm=gpu, keyboard=st.get("keyboard", "auto"))
 
     app.mic_name, app.mic_used = mic_name, mic_name if mic is not None else None
-    save_lock = threading.Lock()  # the control thread (a key picked) and the Tk thread (settings window) both save
+    save_lock = threading.Lock()  # the control, Tk and update threads all save
+    upd = updater.Updater(__version__, HERE, enabled=st.get("update_check", True),
+                          checked=st.get("update_checked", 0.0), notified=st.get("update_notified", ""))
 
     def save():
-        with save_lock:
+        with save_lock:  # (each value read inside: a save that waited here never writes an older one)
+            u = upd.status()
             save_settings(args.settings, {"keys": sorted(app.keys), "toggle": [sorted(g) for g in app.chord],
                                           "typing": app.typing, "clean": app.clean, "space": app.space,
-                                          "keyboard": app.kbd, "mic": app.mic_name})
+                                          "keyboard": app.kbd, "mic": app.mic_name, "update_check": u["enabled"],
+                                          "update_checked": u["checked"], "update_notified": u["notified"]})
     app.on_change = save
     hook = wi.KeyHook(app.on_key, scan=True).start()
     overlay.on_settings = SettingsWindow(root, app, mics, args.replacements,
-                                         f"soritype {__version__} · 음성 인식: {device_name}", save, overlay).show
-    icon, overlay.tray_set = tray_icon(app, overlay, args.replacements, device_name)
+                                         f"soritype {__version__} · 음성 인식: {device_name}", save, overlay, upd).show
+    icon, overlay.tray_set = tray_icon(app, overlay, args.replacements, device_name, upd)
+
+    def upd_changed():  # only the update values: a check must not save --no-clean and such for good
+        with save_lock:
+            u = upd.status()
+            try:
+                with open(args.settings, encoding="utf-8-sig") as f:
+                    d = json.load(f)
+            except (OSError, ValueError):
+                d = {}
+            d = d if isinstance(d, dict) else {}
+            d.update(update_check=u["enabled"], update_checked=u["checked"], update_notified=u["notified"])
+            save_settings(args.settings, d)
+        overlay("update", None)  # (no such state: only the tray follows, its menu gets the new-version item)
+    upd.on_change = upd_changed
+    upd.notify = getattr(icon, "soritype_notify", None)
+    upd.quit_app = lambda: overlay("quit", None)  # the installer started: it starts soritype again when done
+    upd.start()
 
     def wait_show():
         while wi.wait_event(show):
