@@ -1,0 +1,234 @@
+use crate::{
+    clean::Cleaner,
+    config::Cli,
+    control::Focus,
+    engine::Engine,
+    notice::Reporter,
+    output::{self, Desktop},
+    vad::{self, Vad},
+    win,
+};
+use anyhow::Result;
+use crossbeam_channel::{Receiver, RecvTimeoutError};
+use std::{
+    collections::VecDeque,
+    fs::OpenOptions,
+    io::Write,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+
+pub struct Job {
+    pub audio: Vec<f32>,
+    pub probs: Option<Vec<f32>>,
+    pub target: Focus,
+    pub released: f64,
+    pub typing: bool,
+    pub clean: bool,
+    pub space: bool,
+}
+impl Job {
+    pub fn speech(
+        &self,
+        offline: impl FnOnce(&[f32]) -> Result<Vec<f32>>,
+    ) -> Result<Option<&[f32]>> {
+        if self.audio.len() < 3200 {
+            return Ok(None);
+        }
+        let fallback;
+        let p = if let Some(p) = self
+            .probs
+            .as_ref()
+            .filter(|p| p.len() == self.audio.len() / 512)
+        {
+            p
+        } else {
+            fallback = offline(&self.audio)?;
+            &fallback
+        };
+        let idx = vad::indices(&vad::regions(p, self.audio.len()));
+        Ok(idx
+            .first()
+            .zip(idx.last())
+            .map(|(a, b)| &self.audio[a[0]..b[1]]))
+    }
+    pub fn finish(
+        &self,
+        desk: &mut impl Desktop,
+        cleaner: &mut Cleaner,
+        delay: f64,
+        offline: impl FnOnce(&[f32]) -> Result<Vec<f32>>,
+        transcribe: impl FnOnce(&[f32]) -> Result<String>,
+    ) -> Result<Record> {
+        let mut result = Record {
+            audio_s: seconds(self.audio.len()),
+            how: "nospeech",
+            ..Record::default()
+        };
+        let Some(x) = self.speech(offline)? else {
+            return Ok(result);
+        };
+        let t = desk.now();
+        let raw = transcribe(x)?;
+        let elapsed = desk.now() - t;
+        let text = cleaner.clean(&raw, self.clean);
+        if text.is_empty() {
+            return Ok(result);
+        }
+        let mut out = text.clone();
+        if self.space {
+            out.push(' ')
+        }
+        let (how, sent) = output::deliver(desk, &out, self.target, self.typing, delay);
+        result.text = text;
+        result.raw = raw;
+        result.how = how;
+        result.speech_s = seconds(x.len());
+        result.asr_ms = (elapsed * 1000.).round_ties_even() as u64;
+        result.release_ms = ((sent - self.released) * 1000.).round_ties_even() as u64;
+        Ok(result)
+    }
+}
+fn seconds(n: usize) -> f64 {
+    (n as f64 / 160.).round_ties_even() / 100.
+}
+#[derive(Default, Debug)]
+pub struct Record {
+    pub text: String,
+    pub raw: String,
+    pub how: &'static str,
+    pub audio_s: f64,
+    pub speech_s: f64,
+    pub asr_ms: u64,
+    pub release_ms: u64,
+}
+impl Record {
+    pub fn line(&self, verbose: bool) -> String {
+        let mut s = format!(
+            "{}: {:.1}s 음성, 인식 {}ms, 뗀 뒤 {}ms",
+            self.how, self.speech_s, self.asr_ms, self.release_ms
+        );
+        if verbose {
+            s += &format!("  | {}", self.text);
+            if self.raw != self.text {
+                s += &format!("  (원문: {})", self.raw)
+            }
+        }
+        s
+    }
+    fn report(&self, c: &Cli, log: &Reporter) -> Result<()> {
+        if self.text.is_empty() {
+            log.send(false, "nospeech".into());
+            return Ok(());
+        }
+        log.send(false, self.line(c.verbose));
+        if let Some(path) = &c.log {
+            let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+            let mut t = Default::default();
+            unsafe { GetLocalTime(&mut t) }
+            writeln!(
+                file,
+                "{:04}-{:02}-{:02} {:02}:{:02}:{:02}\t{}",
+                t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, self.text
+            )?;
+        }
+        Ok(())
+    }
+}
+#[derive(Default)]
+pub struct History(pub VecDeque<Record>);
+impl History {
+    pub fn push(&mut self, item: Record) {
+        if self.0.len() == 50 {
+            self.0.pop_front();
+        }
+        self.0.push_back(item)
+    }
+}
+pub enum Work {
+    Submit(Job),
+    Wake,
+    Trim,
+}
+pub(crate) struct Feedback {
+    pub log: Reporter,
+    pub events: crossbeam_channel::Sender<win::hook::Input>,
+}
+impl Feedback {
+    fn guarded(&self, task: impl FnOnce() -> Result<()>) -> bool {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(task)) {
+            Ok(Ok(())) => return true,
+            Ok(Err(e)) => self.log.send(true, format!("jobfail: {e:#}")),
+            Err(_) => {
+                self.log.send(true, "jobfail: panic, 녹음 초기화".into());
+                let _ = self.events.send(win::hook::Input::Recover);
+            }
+        }
+        false
+    }
+}
+pub(crate) fn worker(
+    feedback: Feedback,
+    mut engine: Engine,
+    mut vad: Vad,
+    settings: Arc<Cli>,
+    start: Instant,
+    rx: Receiver<Work>,
+    listening: Arc<AtomicBool>,
+) {
+    let mut desk = win::Windows::new(start);
+    let mut cleaner = Cleaner::new(&settings.replacements);
+    let mut history = History::default();
+    loop {
+        let work = if listening.load(Ordering::Acquire) {
+            match rx.recv_timeout(Duration::ZERO) {
+                Ok(w) => w,
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => {
+                    if !feedback.guarded(|| engine.keep_warm().map(|_| ())) {
+                        listening.store(false, Ordering::Release)
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+            }
+        } else {
+            let Ok(w) = rx.recv() else { break };
+            w
+        };
+        if !feedback.guarded(|| match work {
+            Work::Wake => Ok(()),
+            Work::Trim => engine.transcribe(&[0.; 16000]).map(|_| ()),
+            Work::Submit(job) => job
+                .finish(
+                    &mut desk,
+                    &mut cleaner,
+                    settings.restore,
+                    |x| vad.probabilities(x),
+                    |x| engine.transcribe(x),
+                )
+                .and_then(|item| {
+                    let r = item.report(&settings, &feedback.log);
+                    history.push(item);
+                    r
+                }),
+        }) {
+            desk.close();
+        }
+    }
+}
+
+#[test]
+fn worker_recovers_after_panic() {
+    let (log, lines) = Reporter::channel();
+    let (events, rx) = crossbeam_channel::unbounded();
+    let feedback = Feedback { events, log };
+    assert!(!feedback.guarded(|| panic!("fake ASR")));
+    assert!(matches!(rx.try_recv(), Ok(win::hook::Input::Recover)));
+    assert!(lines.try_recv().unwrap().1.contains("jobfail"));
+    assert!(feedback.guarded(|| Ok(())));
+}

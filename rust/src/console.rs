@@ -1,0 +1,536 @@
+//! Development control loop and command channel shared with future UI.
+use crate::{
+    audio::{self, Choice, PortAudio, Recording, Selection, Stream},
+    config::{Cli, Field, Settings},
+    control::{Control, Effect, World},
+    engine::Engine,
+    job::{self, Job, Work},
+    output::Stroke,
+    runtime::{self, Device},
+    vad::Vad,
+    win::{
+        self,
+        hook::{Hook, Input},
+    },
+};
+use anyhow::{Context, Result, ensure};
+use crossbeam_channel::{RecvTimeoutError, Sender, unbounded};
+use std::{
+    io::Write,
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use windows_sys::Win32::System::Console::*;
+static STOP: AtomicBool = AtomicBool::new(false);
+unsafe extern "system" fn interrupt(kind: u32) -> i32 {
+    if kind == CTRL_C_EVENT || kind == CTRL_BREAK_EVENT {
+        STOP.store(true, Ordering::Release);
+        1
+    } else {
+        0
+    }
+}
+use crate::{audio::Ring, notice::Reporter};
+macro_rules! status {($log:expr,$($arg:tt)*)=>{ $log.send(true,format!($($arg)*)) }}
+trait Capture {
+    fn ring(&self) -> &Ring;
+    fn stop(&mut self) -> Result<()>;
+}
+impl Capture for Stream<'_> {
+    fn ring(&self) -> &Ring {
+        self.ring()
+    }
+    fn stop(&mut self) -> Result<()> {
+        self.stop()
+    }
+}
+struct Mic<'a, S> {
+    log: Reporter,
+    probe: Box<dyn Fn(Option<i32>) -> Result<()> + 'a>,
+    open: Box<dyn Fn(Option<i32>) -> Result<S> + 'a>,
+    selection: Selection,
+    active: Option<(S, Recording)>,
+    vad: Option<Vad>,
+    listening: Arc<AtomicBool>,
+    gpu: bool,
+    tx: Sender<Work>,
+    saved: Settings,
+    file: &'a Path,
+    updates: Sender<Settings>,
+    verbose: bool,
+    epoch: Instant,
+    pressed_at: f64,
+}
+impl<S: Capture> Mic<'_, S> {
+    fn request(&mut self, choice: Choice, recording: bool) {
+        if let Err(e) = self.selection.request(choice, recording, &self.probe) {
+            status!(self.log, "마이크를 못 열어요: {e}")
+        }
+        self.save_mic();
+    }
+    fn reset(&mut self, ctrl: &mut Control) {
+        self.listening.store(false, Ordering::Release);
+        self.active.take();
+        *ctrl = Control::new(ctrl.settings.clone(), ctrl.hold, ctrl.gpu);
+    }
+    fn iteration(
+        &mut self,
+        ctrl: &mut Control,
+        f: impl FnOnce(&mut Control, &mut Self) -> Result<bool>,
+    ) -> bool {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(ctrl, self))) {
+            Ok(Ok(more)) => return more,
+            Ok(Err(e)) => {
+                self.listening.store(false, Ordering::Release);
+                self.active.take();
+                ctrl.state = crate::control::State::Combo;
+                status!(self.log, "error: {e:#}");
+            }
+            Err(_) => {
+                self.reset(ctrl);
+                status!(self.log, "error: panic, 녹음 초기화");
+            }
+        }
+        true
+    }
+    fn persist(&self, field: Field) {
+        if let Err(e) = self.saved.save_edit(self.file, field) {
+            status!(self.log, "설정 저장 실패: {e}")
+        }
+    }
+    fn save_mic(&mut self) {
+        self.saved.mic = self.selection.shown.name.clone();
+        self.persist(Field::Mic)
+    }
+    fn drain(&mut self) -> f64 {
+        if let Some((s, rec)) = self.active.as_mut() {
+            rec.drain(s.ring(), self.vad.as_mut());
+            s.ring().seconds()
+        } else {
+            0.
+        }
+    }
+    fn stop(&mut self) -> Result<(Vec<f32>, Option<Vec<f32>>)> {
+        self.listening.store(false, Ordering::Release);
+        let (mut stream, rec) = self.active.take().context("not recording")?;
+        if let Err(e) = stream.stop() {
+            status!(self.log, "마이크 중지 오류: {e}");
+        }
+        if self.verbose
+            && let Some(first) = stream.ring().first_us()
+        {
+            let elapsed = stream.ring().start.duration_since(self.epoch).as_secs_f64()
+                + first as f64 / 1e6
+                - self.pressed_at;
+            status!(self.log, "첫 샘플 {:.1}ms", elapsed * 1000.);
+        }
+        let (n, lost) = stream.ring().loss();
+        if n > 0 {
+            status!(self.log, "입력 넘침 {n}회, 링버퍼 손실 {lost} 샘플")
+        }
+        Ok(rec.finish(stream.ring(), self.vad.as_mut()))
+    }
+    fn apply(&mut self, effects: Vec<Effect>, settings: &Settings) -> Result<()> {
+        for effect in effects {
+            match effect {
+                Effect::Start => {
+                    let before = self.selection.shown.clone();
+                    let opened = self
+                        .selection
+                        .start(&self.probe, &self.open, |msg| status!(self.log, "{msg}"));
+                    if self.selection.shown != before {
+                        self.save_mic()
+                    }
+                    let s = opened?;
+                    if let Some(v) = &mut self.vad {
+                        v.reset();
+                    }
+                    let rate = s.ring().rate;
+                    self.active = Some((s, Recording::new(rate)));
+                    if self.gpu && win::ac() {
+                        self.listening.store(true, Ordering::Release);
+                        self.tx.send(Work::Wake)?;
+                    }
+                }
+                Effect::Stop => {
+                    if self.active.is_some() {
+                        self.stop()?;
+                    }
+                }
+                Effect::Submit(released, target) => {
+                    let (audio, probs) = self.stop()?;
+                    self.tx.send(Work::Submit(Job {
+                        audio,
+                        probs,
+                        released,
+                        target,
+                        typing: settings.typing,
+                        clean: settings.clean,
+                        space: settings.space,
+                    }))?;
+                }
+                Effect::Tap(k) => {
+                    win::send(&[Stroke::Down(k.into()), Stroke::Up(k.into())]);
+                }
+                Effect::Trim => {
+                    win::trim();
+                    self.tx.send(Work::Trim)?;
+                }
+                Effect::Status(s) => status!(self.log, "{s}"),
+                Effect::Listen(chord) => {
+                    if let Some((s, rec)) = &self.active {
+                        status!(
+                            self.log,
+                            "listen {:.1}s RMS {:.3} {}",
+                            s.ring().seconds(),
+                            rec.level,
+                            chord.unwrap_or_default()
+                        )
+                    }
+                }
+                Effect::Save(field) => {
+                    self.saved.edit(field, settings);
+                    let _ = self.updates.send(settings.clone());
+                    self.persist(field)
+                }
+            }
+        }
+        Ok(())
+    }
+}
+fn model_path(c: &Cli, dev: Device) -> std::path::PathBuf {
+    c.model.clone().unwrap_or_else(|| {
+        let p = c.models.join(dev.folder());
+        if dev == Device::Cuda && !p.is_dir() {
+            c.models.join("fp16")
+        } else {
+            p
+        }
+    })
+}
+fn prepare(c: &Cli, dir: &Path, log: &Reporter) -> Result<(ort::environment::Environment, Engine)> {
+    let gpu = !matches!(c.device.as_deref(), Some("cpu" | "dml"));
+    if c.device.as_deref() == Some("dml") {
+        status!(log, "DirectML 지원 안 함, CPU 사용")
+    }
+    let (env, device) = if gpu {
+        match runtime::load(dir, Device::Cuda) {
+            Ok(env) => (env, Device::Cuda),
+            Err(e) if c.model.is_some() => return Err(e).context("--model CUDA 로드 실패"),
+            Err(e) => {
+                status!(log, "GPU 준비 안 됨, CPU 사용: {e}");
+                (runtime::load(dir, Device::Cpu)?, Device::Cpu)
+            }
+        }
+    } else {
+        (runtime::load(dir, Device::Cpu)?, Device::Cpu)
+    };
+    let open = |dev: Device| -> Result<Engine> {
+        let model = model_path(c, dev);
+        let mut e = Engine::new(&env, &model, dev, c.threads)?;
+        for _ in 0..2 {
+            e.transcribe(&[0.; 16000])?;
+        }
+        if dev == Device::Cuda {
+            win::trim();
+            e.transcribe(&[0.; 16000])?;
+        }
+        Ok(e)
+    };
+    let engine = match open(device) {
+        Err(e) if device == Device::Cuda && c.model.is_some() => {
+            return Err(e).context("--model CUDA 준비 실패");
+        }
+        Err(e) if device == Device::Cuda => {
+            status!(log, "CUDA 사용 불가, CPU 사용: {e}");
+            open(Device::Cpu)?
+        }
+        result => result?,
+    };
+    Ok((env, engine))
+}
+pub fn run(c: Cli, base: &Path) -> Result<()> {
+    run_with(c, base, |_| {})
+}
+pub fn run_with(c: Cli, base: &Path, connect: impl FnOnce(Sender<Input>)) -> Result<()> {
+    STOP.store(false, Ordering::Release);
+    c.validate_mode()?;
+    let dir = c.runtime.clone().unwrap_or_else(|| base.join("runtime"));
+    if c.list {
+        let pa = PortAudio::load(&dir)?;
+        for d in pa.devices() {
+            let _ = writeln!(
+                std::io::stdout(),
+                "{} {} (host {}, {} in, {} Hz)",
+                d.index,
+                d.name,
+                d.host,
+                d.inputs,
+                d.rate
+            );
+        }
+        return Ok(());
+    }
+    let log = Reporter::start()?;
+    let _instance = win::Instance::acquire()?;
+    let start = Instant::now();
+    let saved = Settings::load(&c.settings);
+    let settings = c.effective(&saved);
+    let (env, engine) = prepare(&c, &dir, &log)?;
+    let gpu = engine.device() == Device::Cuda;
+    let vad = Vad::new(&env, &c.models)?;
+    let stream_vad = Vad::new(&env, &c.models)?;
+    let pa = PortAudio::load(&dir)?;
+    let default = pa.default_index();
+    let devices = pa.devices();
+    let names = audio::names(&devices, default);
+    let choice = Choice::resolve(&names, c.mic, settings.mic.clone());
+    if default < 0 || !devices.iter().any(|d| d.index == default && d.inputs > 0) {
+        status!(log, "마이크가 없습니다. 연결 후 다시 시작하세요.")
+    } else if choice.name.is_some() && choice.index.is_none() {
+        status!(log, "저장된 마이크가 없어 기본 장치를 사용합니다.")
+    }
+    let c = Arc::new(c);
+    let (tx, rx) = unbounded();
+    let listening = Arc::new(AtomicBool::new(false));
+    let (keys, events) = unbounded();
+    let hook = Hook::start(start, settings.clone(), keys.clone())?;
+    let feedback = job::Feedback {
+        events: keys.clone(),
+        log: log.clone(),
+    };
+    connect(keys);
+    let mut mic = Mic {
+        saved,
+        file: &c.settings,
+        updates: hook.updates.clone(),
+        verbose: c.verbose,
+        epoch: start,
+        pressed_at: 0.,
+        probe: Box::new(|i| pa.probe(i)),
+        open: Box::new(|i| pa.start(i)),
+        log: log.clone(),
+        selection: Selection::new(choice),
+        active: None,
+        vad: Some(stream_vad),
+        listening: listening.clone(),
+        gpu,
+        tx,
+    };
+    let mut ctrl = Control::new(settings.clone(), c.hold, gpu);
+
+    let opts = c.clone();
+    let worker = std::thread::Builder::new()
+        .name("asr-output".into())
+        .spawn(move || job::worker(feedback, engine, vad, opts, start, rx, listening))?;
+    unsafe {
+        SetConsoleCtrlHandler(Some(interrupt), 1);
+    }
+    status!(
+        log,
+        "준비됨 {} (종료 Ctrl+C)",
+        if gpu { "CUDA" } else { "CPU" }
+    );
+    // The default panic hook writes synchronously even for caught panics.
+    let previous = std::panic::take_hook();
+    let errors = log.clone();
+    std::panic::set_hook(Box::new(move |p| errors.send(true, p.to_string())));
+    while !STOP.load(Ordering::Acquire) && !worker.is_finished() {
+        if !mic.iteration(&mut ctrl, |ctrl, mic| {
+            let now = start.elapsed().as_secs_f64();
+            let timeout = (ctrl.deadline(now).unwrap_or(now + 0.25) - now)
+                .clamp(0., if ctrl.listening() { 0.1 } else { 0.25 });
+            let key = match events.recv_timeout(Duration::from_secs_f64(timeout)) {
+                Ok(k) => Some(k),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return Ok(false),
+            };
+            if matches!(key, Some(Input::Quit)) {
+                return Ok(false);
+            }
+            let world = |ctrl: &Control, seconds| World {
+                now: start.elapsed().as_secs_f64(),
+                focus: win::focus(),
+                pressed: ctrl.tracked().filter(|&k| win::pressed(k)).collect(),
+                queued: !events.is_empty(),
+                seconds,
+            };
+
+            if let Some(k) = key {
+                let w = world(ctrl, 0.);
+                let effects = match k {
+                    Input::Key(k) => {
+                        let effects = ctrl.event(k, &w);
+                        if effects.contains(&Effect::Start) {
+                            mic.pressed_at = if ctrl.state == crate::control::State::Pending {
+                                ctrl.start
+                            } else {
+                                k.t
+                            }
+                        }
+                        effects
+                    }
+                    Input::Change(cmd) => ctrl.command(cmd, w.now),
+                    Input::Mic(choice) => {
+                        mic.request(choice, ctrl.listening());
+                        vec![]
+                    }
+                    Input::Recover => {
+                        mic.reset(ctrl);
+                        return Ok(true);
+                    }
+                    Input::Quit => unreachable!(),
+                };
+                mic.apply(effects, &ctrl.settings)?;
+            }
+            let w = world(ctrl, mic.drain());
+            let effects = ctrl.tick(&w);
+            if effects.contains(&Effect::Start) {
+                mic.pressed_at = ctrl.start
+            }
+            mic.apply(effects, &ctrl.settings)?;
+            Ok(true)
+        }) {
+            break;
+        }
+    }
+    drop(hook);
+    if mic.active.is_some() {
+        let _ = mic.stop();
+    }
+    drop(mic);
+    let joined = worker.join();
+    std::panic::set_hook(previous);
+    unsafe {
+        SetConsoleCtrlHandler(Some(interrupt), 0);
+    }
+    ensure!(joined.is_ok(), "ASR worker stopped");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::control::{Effect::*, State};
+    struct Fake(Ring);
+    impl Capture for Fake {
+        fn ring(&self) -> &Ring {
+            &self.0
+        }
+        fn stop(&mut self) -> Result<()> {
+            anyhow::bail!("stop failure")
+        }
+    }
+    #[test]
+    fn recover_and_persist() -> Result<()> {
+        let file = std::env::temp_dir().join(format!("mic-{}.json", std::process::id()));
+        let (tx, rx) = unbounded();
+        let (updates, changes) = unbounded();
+        let (log, lines) = Reporter::channel();
+        let mut mic = Mic {
+            log,
+            probe: Box::new(|_| Ok(())),
+            open: Box::new(|_| {
+                let ring = Ring::new(16000)?;
+                ring.push(&[0.1; 4096], false, 0);
+                Ok(Fake(ring))
+            }),
+            selection: Selection::default(),
+            active: None,
+            vad: None,
+            listening: Arc::default(),
+            gpu: false,
+            tx,
+            saved: Settings::default(),
+            file: &file,
+            updates,
+            verbose: false,
+            epoch: Instant::now(),
+            pressed_at: 0.,
+        };
+        let mut ctrl = Control::new(
+            Settings {
+                space: false,
+                ..Settings::default()
+            },
+            0.3,
+            false,
+        );
+        Settings {
+            update_checked: 123.,
+            ..Settings::default()
+        }
+        .save(&file)?;
+        let choice = |i| Choice {
+            index: Some(i),
+            name: Some(format!("mic {i}")),
+        };
+        mic.request(choice(7), false);
+        assert_eq!(Settings::load(&file).mic, choice(7).name);
+        mic.apply(vec![Start], &ctrl.settings)?;
+        ctrl.state = State::Recording;
+        mic.request(choice(8), ctrl.listening());
+        assert_eq!(mic.selection.current, choice(7));
+        assert_eq!(Settings::load(&file).mic, choice(8).name);
+        assert!(mic.active.is_some());
+        mic.apply(vec![Stop, Start], &ctrl.settings)?;
+        assert_eq!(mic.selection.current, choice(8));
+        mic.apply(vec![Status("busy"), Submit(1., (1, 2))], &ctrl.settings)?;
+        let Work::Submit(job) = rx.try_recv()? else {
+            panic!()
+        };
+        assert_eq!(job.audio, vec![0.1; 4096]);
+        assert_eq!(
+            lines
+                .try_iter()
+                .filter(|(_, s)| s.contains("stop failure"))
+                .count(),
+            2
+        );
+        ctrl.settings.typing = true;
+        mic.apply(vec![Save(Field::Typing)], &ctrl.settings)?;
+        assert_eq!(changes.try_recv()?, ctrl.settings);
+        let saved = Settings::load(&file);
+        assert!(
+            saved.space
+                && saved.typing
+                && saved.update_checked == 123.
+                && saved.mic == choice(8).name
+        );
+        std::fs::remove_file(&file)?;
+        let start = |c: &mut Control, m: &mut Mic<'_, Fake>| {
+            m.apply(vec![Start], &c.settings)?;
+            Ok(true)
+        };
+        let good = std::mem::replace(&mut mic.open, Box::new(|_| anyhow::bail!("open failure")));
+        assert!(mic.iteration(&mut ctrl, start));
+        assert_eq!(ctrl.state, State::Combo);
+        mic.open = good;
+        assert!(mic.iteration(&mut ctrl, start));
+        mic.listening.store(true, Ordering::Release);
+        ctrl.state = State::Recording;
+        mic.probe = Box::new(|_| panic!("adapter panic"));
+        assert!(mic.iteration(&mut ctrl, |_, m| {
+            m.request(choice(9), false);
+            Ok(true)
+        }));
+        assert!(mic.active.is_none() && !mic.listening.load(Ordering::Acquire));
+        assert_eq!(ctrl.state, State::Idle);
+        assert!(lines.try_iter().any(|(_, s)| s.contains("panic")));
+        mic.probe = Box::new(|_| Ok(()));
+        assert!(mic.iteration(&mut ctrl, start) && mic.active.is_some());
+        Ok(())
+    }
+    #[test]
+    fn model_selection() -> Result<()> {
+        let mut c = Cli::parse([], Path::new("missing-test-root"))?;
+        assert_eq!(model_path(&c, Device::Cuda), c.models.join("fp16"));
+        c.model = Some("custom".into());
+        assert_eq!(model_path(&c, Device::Cuda), Path::new("custom"));
+        Ok(())
+    }
+}

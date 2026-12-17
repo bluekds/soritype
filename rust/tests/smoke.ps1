@@ -8,6 +8,7 @@ $models = (Resolve-Path "$PSScriptRoot\..\..\models").Path
 $profile = if ($DebugBuild) { 'debug' } else { 'release' }
 $bin = "$env:CARGO_TARGET_DIR\$profile"
 $app = "$bin\soritype.exe"
+if (!$DebugBuild) { & "$PSScriptRoot\check-paths.ps1" -Exe $app -Workspace $root }
 New-Item -ItemType Directory -Force $out | Out-Null
 foreach ($dll in $app,"$rt\cuda\onnxruntime.dll","$rt\cuda\onnxruntime_providers_cuda.dll","$rt\cuda\libportaudio64bit.dll") {
     $log = & $Dumpbin /dependents "$dll"

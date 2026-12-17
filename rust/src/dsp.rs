@@ -48,6 +48,17 @@ pub fn resample(x: &[f32], rate: usize) -> Vec<f32> {
         return x.to_vec();
     }
     assert!(rate > 0);
+    let mut output = vec![];
+    convert(x, rate, &mut output, true);
+    output
+}
+
+/// Append only samples whose entire filter and interpolation support is known.
+/// Keep absolute indices so a block boundary cannot change floating-point phase.
+pub(crate) fn convert(x: &[f32], rate: usize, out: &mut Vec<f32>, finish: bool) {
+    if x.is_empty() || (!finish && x.len() < 97) {
+        return;
+    }
     let fc = 0.45 * SR as f64 / rate as f64;
     let mut h = [0.; 97];
     for (k, v) in h.iter_mut().enumerate() {
@@ -66,18 +77,22 @@ pub fn resample(x: &[f32], rate: usize) -> Vec<f32> {
             .map(|j| x[j] as f64 * h[t - j])
             .sum::<f64>()
     };
-    if rate.is_multiple_of(SR) {
-        return (0..len).step_by(rate / SR).map(|i| at(i) as f32).collect();
-    }
-    let y: Vec<_> = (0..len).map(at).collect();
     let step = rate as f64 / SR as f64;
-    (0..(len as f64 / step).ceil() as usize)
-        .map(|k| {
-            let p = k as f64 * step;
-            let i = (p as usize).min(len - 1);
-            (y[i] + (y[(i + 1).min(len - 1)] - y[i]) * (p - i as f64)) as f32
-        })
-        .collect()
+    let count = (len as f64 / step).ceil() as usize;
+    for k in out.len()..count {
+        let p = k as f64 * step;
+        let i = (p as usize).min(len - 1);
+        if !finish && i + 49 >= len {
+            break;
+        }
+        let a = at(i);
+        let v = if rate.is_multiple_of(SR) {
+            a
+        } else {
+            a + (at((i + 1).min(len - 1)) - a) * (p - i as f64)
+        };
+        out.push(v as f32);
+    }
 }
 
 pub struct Mel {

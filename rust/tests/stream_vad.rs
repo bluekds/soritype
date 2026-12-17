@@ -1,6 +1,8 @@
 //! With fixtures ready: cargo test --test stream_vad -- --ignored
 use anyhow::Result;
 use soritype::{
+    audio::{Recording, Ring},
+    job::Job,
     runtime::{self, Device},
     vad::{FRAME, Vad, regions},
 };
@@ -24,6 +26,9 @@ fn irregular_callback_sizes() -> Result<()> {
             .collect();
         let offline = vad.probabilities(&x)?;
         vad.reset();
+        let mut rec = Recording::new(16000);
+        let ring = Ring::new(16000)?;
+        let mut live = Vad::new(&env, &root.join("dist/soritype/models"))?;
         let mut pending = vec![];
         let mut streaming = vec![];
         let mut left = &x[..];
@@ -33,6 +38,10 @@ fn irregular_callback_sizes() -> Result<()> {
             }
             let (new, rest) = left.split_at(size.min(left.len()));
             left = rest;
+            ring.push(new, false, 0);
+            if !rest.is_empty() {
+                rec.drain(&ring, Some(&mut live))
+            }
             pending.extend_from_slice(new);
             let (frames, tail) = pending.as_chunks::<FRAME>();
             for f in frames {
@@ -42,6 +51,22 @@ fn irregular_callback_sizes() -> Result<()> {
         }
         assert_eq!(pending.len(), x.len() % FRAME);
         assert_eq!(offline, streaming);
+        let (audio, probs) = rec.finish(&ring, Some(&mut live));
+        assert_eq!(probs.as_deref(), Some(offline.as_slice()));
+        let mut job = Job {
+            audio,
+            probs,
+            released: 0.,
+            target: (1, 2),
+            typing: false,
+            clean: true,
+            space: true,
+        };
+        let slice = job
+            .speech(|_| panic!("unexpected offline fallback"))?
+            .map(<[f32]>::to_vec);
+        job.probs = None;
+        assert_eq!(slice.as_deref(), job.speech(|x| vad.probabilities(x))?);
         assert_eq!(regions(&offline, x.len()), regions(&streaming, x.len()));
     }
     Ok(())

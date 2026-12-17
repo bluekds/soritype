@@ -70,12 +70,23 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
         let _ = writeln!(std::io::stdout(), "soritype {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    if args.len() == 1 && args[0] == "--help" {
-        let _ = writeln!(
-            std::io::stdout(),
-            "soritype --self-test --device cpu|cuda --runtime DIR --models DIR"
-        );
+    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+        let _ = writeln!(std::io::stdout(), "{}", soritype::config::HELP);
         return Ok(());
+    }
+    if !args.iter().any(|a| a == "--self-test") {
+        let exe = std::env::current_exe()?;
+        let base = exe.parent().context("missing executable directory")?;
+        let cli = soritype::config::Cli::parse(
+            args.iter().map(|x| x.to_string_lossy().into_owned()),
+            base,
+        )?;
+        cli.validate_mode()?;
+        if cli.attach() {
+            attach_console()
+        }
+        *stage = 1;
+        return soritype::console::run(cli, base);
     }
     let opts = parse(args)?;
     *stage = 3;
@@ -107,15 +118,20 @@ fn main() -> ExitCode {
     if runtime::secure_search().is_err() {
         return ExitCode::from(3);
     }
-    // At this stage the only entry points are CLI diagnostics and argument errors.
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if !args.is_empty() {
+    if args
+        .iter()
+        .any(|a| a == "--self-test" || a == "--version" || a == "--help" || a == "-h")
+    {
         attach_console();
     }
     let mut stage = 2;
     match run(&args, &mut stage) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
+            if stage == 2 {
+                attach_console()
+            }
             let _ = writeln!(std::io::stderr(), "{e:#}");
             ExitCode::from(stage)
         }

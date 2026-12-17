@@ -63,7 +63,7 @@ $exe = "$env:CARGO_TARGET_DIR\release"
 $tests = "$pwd\tests"
 New-Item -ItemType Directory -Force $q | Out-Null
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/runtime.ps1
-& $c build --release --locked
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build-release.ps1
 & $c test --locked
 & $c clippy --locked --all-targets -- -D warnings
 & $c fmt --check

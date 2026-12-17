@@ -1,0 +1,27 @@
+param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Workspace)
+$ErrorActionPreference = 'Stop'
+$bytes = [IO.File]::ReadAllBytes($Exe)
+$needles = [ordered]@{
+    username=$env:USERNAME
+    computer=$env:COMPUTERNAME
+    workspace=$Workspace
+    slashWorkspace=$Workspace.Replace('\','/')
+    profile=$env:USERPROFILE
+}
+# Latin-1 keeps the byte offsets intact. UTF-16LE strings may start on either parity.
+$latin = [Text.Encoding]::GetEncoding(28591)
+$raw = $latin.GetString($bytes)
+foreach ($key in $needles.Keys) {
+    $s = $needles[$key]
+    if (!$s) { throw "Missing value for $key" }
+    foreach ($enc in [Text.Encoding]::UTF8,[Text.Encoding]::Unicode) {
+        foreach ($variant in $s,$s.ToLowerInvariant(),$s.ToUpperInvariant()) {
+            $pattern = $latin.GetString($enc.GetBytes($variant))
+            if ($raw.IndexOf($pattern,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                throw "Private build identifier in binary: $key ($($enc.WebName))"
+            }
+        }
+    }
+}
+if ($raw -match '(?is)RSDS.{20}(?:[A-Z]:[\\/]|\\\\)') { throw 'Absolute CodeView path' }
+Write-Host 'PASS release binary path check (UTF-8, UTF-16LE)'
