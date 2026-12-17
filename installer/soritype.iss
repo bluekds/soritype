@@ -1,7 +1,7 @@
 ﻿; soritype installer (Inno Setup 6). Build with installer\build.ps1 - it passes AppVersion, ModelsDir, OutDir.
 ; Per-user install (no admin): %LOCALAPPDATA%\Programs\soritype. The models are inside the installer;
 ; Python and the packages are downloaded at the end of the install by setup.ps1 (internet needed, a few minutes).
-; /DUpdate builds the update installer instead: code only (no models, ~1 MB), refuses to run unless soritype is
+; /DUpdate builds the update installer instead: code only (no models, ~4 MB), refuses to run unless soritype is
 ; already installed, updates that folder in place and leaves the user's choices (autostart, shortcuts) alone.
 
 #ifndef AppVersion

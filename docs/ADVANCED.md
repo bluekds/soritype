@@ -36,13 +36,15 @@
    - 모델은 커서 git 에 넣지 않았습니다. [Release models-v2](https://github.com/bluekds/soritype/releases/tag/models-v2) 에 zip 으로 있습니다(NVIDIA GPU PC: `gpu_int8.zip` 495 MB, GPU 없는 PC: `int8.zip` 560 MB).
    - `setup.cmd` 가 PC 에 맞는 zip 을 받아 SHA256 을 확인하고 풉니다.
    - 이미 받은 zip 이나 `models` 폴더가 있으면: `setup.cmd "그 경로"`
+   - NVIDIA GPU PC 에는 `gpu_int8` 만 받습니다. CPU 로도 돌리려면(`--device cpu`, CUDA 를 못 불러올 때의 자동 전환) `int8.zip` 도 받아 `setup.cmd "int8.zip 경로"` 로 넣으세요. 설치 프로그램에는 둘 다 들어 있습니다.
    - Python 3.12, 패키지, 설치 도구(uv)를 **모두 이 폴더 안**(`.tools`, `.python`, `.venv`, `.cache`)에 받습니다. 시스템 설정과 PATH 는 건드리지 않습니다.
    - NVIDIA GPU 가 있으면 `onnxruntime-gpu`(CUDA 라이브러리 약 1.5 GB 포함), 없으면 `onnxruntime` 을 고릅니다.
    - 끝에 모델을 불러 시험 실행하고 `OK: CUDAExecutionProvider`(또는 `CPUExecutionProvider`)를 보여 줍니다.
 3. `run_dictate.cmd` 를 실행하면 작업 표시줄에 마이크 아이콘이 뜹니다.
    - 파일 받아쓰기: `run.cmd transcribe.py 녹음.mp4`
    - 마이크 받아쓰기: `run.cmd live.py`
-   - Windows 시작 시 자동 실행: 트레이 메뉴에서 켜거나, `setup.cmd -Autostart` 로 설치합니다. `setup.ps1 -StartMenu` 는 시작 메뉴 바로 가기를 만듭니다.
+   - PowerShell 에서는 앞에 `.\` 를 붙입니다: `.\setup.cmd`, `.\run.cmd live.py`
+   - Windows 시작 시 자동 실행: 설정 창에서 켜거나, `setup.cmd -Autostart` 로 설치합니다. `setup.cmd -StartMenu` 는 시작 메뉴 바로 가기를 만듭니다.
 - 폴더를 옮기면 `setup.cmd` 를 한 번 더 실행하세요 (가상환경이 Python 경로를 기억합니다).
 - 지우려면 폴더째 지우면 됩니다.
 
@@ -79,11 +81,13 @@ pip install onnxruntime numpy soundfile sounddevice pystray pillow
 pip install onnxruntime numpy soundfile sounddevice pystray pillow
 ```
 
-- wav, flac, mp3, ogg 는 그대로 읽습니다(16 kHz 가 아니면 알아서 바꿈). 영상(mp4 등)이나 m4a·aac·wma 를 넣으려면 `ffmpeg` 이 PATH 에 있어야 합니다. 경로를 직접 지정하려면 `set FFMPEG=C:\도구\ffmpeg.exe` 처럼 설정합니다.
+- wav, flac, mp3, ogg 는 그대로 읽습니다(16 kHz 가 아니면 알아서 바꿈). 영상(mp4 등)이나 m4a·aac·wma 를 넣으려면 `ffmpeg` 이 PATH 에 있어야 합니다. 경로를 직접 지정하려면 `set FFMPEG=C:\도구\ffmpeg.exe`(명령 프롬프트) 또는 `$env:FFMPEG = 'C:\도구\ffmpeg.exe'`(PowerShell) 처럼 설정합니다.
 - NVIDIA 드라이버가 CUDA 13 을 지원해야 합니다. CUDA 를 불러오지 못하면 자동으로 CPU int8 로 바뀌고, 그 사실을 화면에 알립니다.
 - Snapdragon(ARM64)은 아직 확인하지 못했습니다. `sounddevice` 가 마이크를 못 열면 x64 Python(에뮬레이션)으로 실행해 보세요.
 
 ## 파일·마이크 받아쓰기
+
+설치 프로그램이나 `setup.cmd` 로 설치했다면 아래 `python` 대신 설치 폴더의 `.\run.cmd` 를 씁니다(예: `.\run.cmd transcribe.py 녹음.mp4`).
 
 ```powershell
 python transcribe.py 녹음.mp4                     # 자동: NVIDIA GPU 가 있으면 gpu_int8, 없으면 CPU int8
@@ -105,7 +109,7 @@ python live.py --list-devices                     # 마이크 목록; --mic 번�
 
 ```powershell
 python dictate.py                 # 트레이 아이콘이 생기면 준비 완료
-pythonw dictate.py                # 콘솔 창 없이 실행
+pythonw dictate.py                # 콘솔 창 없이 실행 (설치한 앱은 run_dictate.cmd)
 python dictate.py --device cpu    # GPU 를 쓰지 않음
 ```
 
@@ -123,13 +127,14 @@ python dictate.py --device cpu    # GPU 를 쓰지 않음
 | `--log 받아쓰기.txt` | 받아쓴 글을 파일에 남김 |
 | `--version` | 버전 표시 |
 
-트레이에서 고른 단축키와 메뉴 설정은 `settings.json` 에 저장됩니다. 명령줄 옵션이 있으면 그것이 우선합니다.
+설정 창(트레이 아이콘 클릭)에서 고른 단축키·마이크 등은 `settings.json` 에 저장됩니다. 명령줄 옵션이 있으면 그것이 우선합니다.
 
 ## 동작 세부
 
 - 키 입력은 어떤 경우든 그대로 Windows 에 전달됩니다. 오른쪽 Ctrl 을 짧게 누르거나 Ctrl+C 처럼 다른 키와 함께 쓰면 받아쓰기를 시작하지 않습니다. Shift 등을 먼저 누른 상태에서 오른쪽 Ctrl 을 눌러도 마찬가지입니다.
 - 기본 단축키는 오른쪽 Ctrl 과 한자 키를 둘 다 받습니다. 일부 한국어 키보드 배열은 오른쪽 Ctrl 자리 키를 한자 키로 보내기 때문입니다.
 - 오른쪽 Alt·Win 을 쓰면 뗄 때 메뉴나 시작 메뉴가 열리지 않게 막습니다. 한/영 키를 길게 눌러 받아쓰면 언어 전환을 되돌립니다.
+- 한국어 103/106키 키보드의 한/영·한자 키는 뗄 때 신호를 보내지 않습니다. 이런 키는 키 반복이 멈추는 것을 보고 뗀 것으로 알아채고, 짧게 누르면(연타 포함) 평소대로 동작합니다. Windows 의 키 반복 속도를 아주 느리게(초당 약 7회 미만) 바꿔 두면 이 두 키로는 길게 누르기를 할 수 없습니다. 짧게 누르는 연타와 구분할 수 없어서입니다. 어느 쪽인지 잘못 알아채면 설정 창의 **키보드 종류**에서 직접 고릅니다.
 - 말소리가 없으면(Silero VAD) 아무것도 입력하지 않습니다.
 - 받아쓴 글은 **키를 뗄 때 커서가 있던 창**에만 들어갑니다.
   - 인식하는 사이 다른 창을 누르면, 입력하지 않고 클립보드에 넣은 뒤 화면 아래에 알립니다.
@@ -163,9 +168,9 @@ python dictate.py --device cpu    # GPU 를 쓰지 않음
 | i7-13700KF CPU, ONNX int8, 8스레드 (**GPU 없을 때**) | 4.46% | 105 ms | – |
 | (참고) RTX 4090, PyTorch bf16 원본 | 4.41% | 193 ms | 1.75 GB |
 
-- **받아쓰기 앱 체감 속도:** 키를 뗀 뒤 글이 들어가기까지(무음 자르기, 인식, 정리 포함), 실시간으로 녹음한 3~12초 발화에서 RTX 4090 0.08~0.17초입니다(2026-12-16, 아래 최적화 전 0.16~0.42초).
+- **받아쓰기 앱 체감 속도:** 키를 뗀 뒤 글이 들어가기까지(무음 자르기, 인식, 정리 포함), 실시간으로 녹음한 3\~12초 발화에서 RTX 4090 0.08\~0.17초입니다(2026-12-16, 아래 최적화 전 0.16\~0.42초).
 - **속도를 좌우한 것과 한 일** (RTX 4090):
-  - 처음 보는 길이: 말할 때마다 길이가 달라서, cuDNN 이 인코더의 1×1 합성곱 50개를 매번 새로 준비했습니다(약 80 ms). 같은 계산의 행렬곱으로 바꿨습니다(models-v2). 인코더 96~111 → 20~34 ms.
+  - 처음 보는 길이: 말할 때마다 길이가 달라서, cuDNN 이 인코더의 1×1 합성곱 50개를 매번 새로 준비했습니다(약 80 ms). 같은 계산의 행렬곱으로 바꿨습니다(models-v2). 인코더 96\~111 → 20\~34 ms.
   - GPU 절전: 말하는 몇 초 사이 GPU 클럭이 내려가 인식이 2배 넘게 느려졌습니다. 녹음 중에 GPU 를 깨워 둡니다(위 "동작 세부").
   - 디코더: 인코더 결과와 KV 캐시를 GPU 에 둔 채 디코딩합니다(15초 발화 197 → 167 ms, 결과 동일).
   - 말소리 감지를 녹음하는 동안 미리 합니다(15초 발화에서 키를 뗀 뒤 약 33 ms 단축).
@@ -178,7 +183,7 @@ python dictate.py --device cpu    # GPU 를 쓰지 않음
 
 | PC | 설치 | 실행 | 예상 |
 |---|---|---|---|
-| NVIDIA GPU 데스크톱 | `onnxruntime-gpu[cuda,cudnn]` | 기본(자동 → gpu_int8) | 5초 발화 ~50~80 ms, VRAM ~1 GB |
+| NVIDIA GPU 데스크톱 | `onnxruntime-gpu[cuda,cudnn]` | 기본(자동 → gpu_int8) | 5초 발화 약 50\~80 ms, VRAM 약 1 GB |
 | NVIDIA GPU 를 다른 작업에 쓰는 중 | 같음 | `--device cpu` | CPU 8스레드 ~100 ms |
 | 일반 노트북 (Intel/AMD, GPU 없음 또는 내장) | `onnxruntime` | 기본(자동 → CPU int8) | 코어 수에 따라 수백 ms, 실시간 가능 |
 | Snapdragon X Elite | ARM64 Python + `onnxruntime` | 기본(CPU int8) | 아직 측정하지 못함 |
@@ -187,6 +192,6 @@ python dictate.py --device cpu    # GPU 를 쓰지 않음
 
 `powershell -ExecutionPolicy Bypass -File installer\build.ps1` → `installer\out\` 에 전체용·업데이트용 둘 다 만듭니다.
 - Inno Setup 6 이 필요합니다. 전체용은 `models\` 에 두 모델이 있어야 합니다.
-- 버전은 `dictate.py` 의 `__version__` 을 따릅니다(트레이 메뉴 아래쪽·아이콘 툴팁에 표시).
+- 버전은 `dictate.py` 의 `__version__` 을 따릅니다(설정 창 아래쪽·아이콘 툴팁에 표시).
 - 업데이트용만 만들려면 `-UpdateOnly`.
 - 업데이트용 설치 파일은 모델 없이 코드만 넣고, soritype 이 설치되지 않은 PC 에서는 실행을 거절합니다.

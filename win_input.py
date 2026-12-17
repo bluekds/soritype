@@ -49,12 +49,14 @@ _sig(kernel32, "CloseHandle", [W.HANDLE], W.BOOL)
 
 class KeyHook:
     """Calls on_event(kind, vk, t) with kind 'down' / 'up' for every key, except the ones we send ourselves
-    (marked OWN_INPUT; so our own Ctrl+V never re-triggers anything). ignore_injected=False keeps those too. Keys are always passed on to Windows unchanged.
+    (marked OWN_INPUT; so our own Ctrl+V never re-triggers anything). ignore_injected=False keeps those too. Keys are
+    passed on to Windows unchanged, unless on_event returns True: then Windows never sees that key event.
+    scan=True: on_event(kind, vk, t, scan_code).
     The callback runs on the hook thread and must return fast (Windows silently removes hooks that take longer
     than LowLevelHooksTimeout): just queue the event. The hook thread runs at high priority for the same reason."""
 
-    def __init__(self, on_event, ignore_injected=True):
-        self.on_event, self.ignore_injected = on_event, ignore_injected
+    def __init__(self, on_event, ignore_injected=True, scan=False):
+        self.on_event, self.ignore_injected, self.scan = on_event, ignore_injected, scan
         self._proc = HOOKPROC(self._hook)  # keep a reference: the C side only holds a raw pointer
         self._tid = None
         self._thread = None
@@ -67,7 +69,8 @@ class KeyHook:
             if not (self.ignore_injected and k.flags & LLKHF_INJECTED and k.dwExtraInfo == OWN_INPUT):
                 kind = "down" if wparam in (WM_KEYDOWN, WM_SYSKEYDOWN) else "up"
                 try:
-                    self.on_event(kind, k.vkCode, time.perf_counter())
+                    if self.on_event(kind, k.vkCode, time.perf_counter(), *((k.scanCode,) if self.scan else ())):
+                        return 1  # kept from Windows
                 except Exception:
                     pass
         return user32.CallNextHookEx(None, code, wparam, lparam)
@@ -137,6 +140,19 @@ def modifiers_down(exclude=()):
 
 
 VK_HANGUL, VK_HANJA = 0x15, 0x19
+# On Korean 103/106-key keyboards the keys of their own for these two (scan codes 0xF2 / 0xF1) send no key-up at all:
+# only downs, auto-repeating while held, and the async key state stays "down" for good.
+NO_UP_KEYS = (VK_HANGUL, VK_HANJA)
+NO_UP_SCANS = (0xF2, 0xF1)
+
+
+def key_repeat():
+    """Keyboard auto-repeat from the Windows settings: (delay before the first repeat, time between repeats), s."""
+    d, s = W.UINT(1), W.DWORD(31)
+    user32.SystemParametersInfoW(0x0016, 0, ctypes.byref(d), 0)  # SPI_GETKEYBOARDDELAY: 0..3 = 250..1000 ms
+    user32.SystemParametersInfoW(0x000A, 0, ctypes.byref(s), 0)  # SPI_GETKEYBOARDSPEED: 0..31 = ~2.5..30 per s
+    return 0.25 * (min(d.value, 3) + 1), 1.0 / (2.5 + min(s.value, 31) * 27.5 / 31)
+
 # keys whose lone press+release does something (menu bar, Start menu): mask the release when we used them
 MENU_KEYS = (0x12, 0xA4, 0xA5, 0x5B, 0x5C)
 _NAMES = {0xA3: "오른쪽 Ctrl", 0xA2: "왼쪽 Ctrl", 0xA5: "오른쪽 Alt", 0xA4: "왼쪽 Alt", 0xA1: "오른쪽 Shift",
@@ -511,6 +527,35 @@ def single_instance(name):
         kernel32.CloseHandle(h)
         return None
     return h
+
+
+_sig(kernel32, "CreateEventW", [W.LPVOID, W.BOOL, W.BOOL, W.LPCWSTR], W.HANDLE)
+_sig(kernel32, "OpenEventW", [W.DWORD, W.BOOL, W.LPCWSTR], W.HANDLE)
+_sig(kernel32, "SetEvent", [W.HANDLE], W.BOOL)
+_sig(kernel32, "WaitForSingleObject", [W.HANDLE, W.DWORD], W.DWORD)
+_sig(user32, "AllowSetForegroundWindow", [W.DWORD], W.BOOL)
+
+
+def named_event(name):
+    """An auto-reset event another process can set with signal_event(name); wait on it with wait_event."""
+    return kernel32.CreateEventW(None, False, False, name)
+
+
+def signal_event(name):
+    """Set the named event another process made (and let it come to the front); False if there is none."""
+    h = kernel32.OpenEventW(0x2, False, name)  # EVENT_MODIFY_STATE
+    if not h:
+        return False
+    try:
+        user32.AllowSetForegroundWindow(0xFFFFFFFF)  # ASFW_ANY: its window may take the focus from us
+        return bool(kernel32.SetEvent(h))
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def wait_event(h, ms=0xFFFFFFFF):
+    """True when the event is set (it resets itself), False on time-out or error."""
+    return kernel32.WaitForSingleObject(h, ms) == 0
 
 
 # overlay window styles: never take focus, let clicks through, no taskbar button
