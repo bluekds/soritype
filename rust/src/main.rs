@@ -1,0 +1,140 @@
+#![windows_subsystem = "windows"]
+use anyhow::{Context, Result, ensure};
+use soritype::{
+    engine::Engine,
+    runtime::{self, Device},
+    vad::Vad,
+};
+use std::io::Write;
+use std::{ffi::OsString, path::PathBuf, process::ExitCode};
+use windows_sys::Win32::{
+    Storage::FileSystem::{FILE_TYPE_UNKNOWN, GetFileType},
+    System::Console::*,
+};
+
+fn attach_console() {
+    // SAFETY: only query inherited handles. Keep valid pipe/file redirects even if
+    // attaching initializes new console handles. Never close caller-owned handles.
+    unsafe {
+        let saved = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|id| {
+            let h = GetStdHandle(id);
+            (id, h, !h.is_null() && GetFileType(h) != FILE_TYPE_UNKNOWN)
+        });
+        if (!saved[1].2 || !saved[2].2) && AttachConsole(ATTACH_PARENT_PROCESS) != 0 {
+            for (id, h, valid) in saved {
+                if valid {
+                    SetStdHandle(id, h);
+                }
+            }
+        }
+    }
+}
+
+struct Options {
+    device: Device,
+    runtime: PathBuf,
+    models: PathBuf,
+}
+fn parse(args: &[OsString]) -> Result<Options> {
+    let mut device = None;
+    let mut runtime = None;
+    let mut models = None;
+    let mut test = false;
+    let mut iter = args.iter();
+    while let Some(a) = iter.next() {
+        let mut value = || {
+            iter.next()
+                .filter(|v| !v.is_empty() && !v.to_string_lossy().starts_with("--"))
+                .context("missing value")
+        };
+        match a.to_str() {
+            Some("--self-test") if !test => test = true,
+            Some("--device") if device.is_none() => {
+                device = Some(Device::parse(value()?.to_str().context("bad device")?)?)
+            }
+            Some("--models") if models.is_none() => models = Some(PathBuf::from(value()?)),
+            Some("--runtime") if runtime.is_none() => runtime = Some(PathBuf::from(value()?)),
+            _ => anyhow::bail!("unknown or duplicated argument: {a:?}"),
+        }
+    }
+    ensure!(test, "expected --self-test");
+    Ok(Options {
+        device: device.context("--device")?,
+        runtime: runtime.context("--runtime")?,
+        models: models.context("--models")?,
+    })
+}
+
+fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
+    if args.len() == 1 && args[0] == "--version" {
+        let _ = writeln!(std::io::stdout(), "soritype {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if args.len() == 1 && args[0] == "--help" {
+        let _ = writeln!(
+            std::io::stdout(),
+            "soritype --self-test --device cpu|cuda --runtime DIR --models DIR"
+        );
+        return Ok(());
+    }
+    let opts = parse(args)?;
+    *stage = 3;
+    let env = runtime::load(&opts.runtime, opts.device)?;
+    *stage = 4;
+    let mut vad = Vad::new(&env, &opts.models)?;
+    let mut engine = Engine::new(
+        &env,
+        &opts.models.join(opts.device.folder()),
+        opts.device,
+        0,
+    )
+    .inspect_err(|e| {
+        if e.is::<soritype::engine::ProviderError>() {
+            *stage = 3;
+        }
+    })?;
+    *stage = 5;
+    engine.transcribe(&[0.; 16000])?;
+    let p = vad.step(&[0.; 512])?;
+    let _ = writeln!(
+        std::io::stdout(),
+        "OK: {:?}, 1 s silence, Silero {p}",
+        opts.device
+    );
+    Ok(())
+}
+fn main() -> ExitCode {
+    if runtime::secure_search().is_err() {
+        return ExitCode::from(3);
+    }
+    // At this stage the only entry points are CLI diagnostics and argument errors.
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if !args.is_empty() {
+        attach_console();
+    }
+    let mut stage = 2;
+    match run(&args, &mut stage) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "{e:#}");
+            ExitCode::from(stage)
+        }
+    }
+}
+
+#[test]
+fn strict_options() {
+    let mut a = vec![
+        "--device",
+        "cuda",
+        "--models",
+        "a b",
+        "--self-test",
+        "--runtime",
+        "한글",
+    ];
+    let parse_args = |v: &[&str]| parse(&v.iter().map(OsString::from).collect::<Vec<_>>());
+    assert!(parse_args(&a).is_ok());
+    a.push("--device");
+    assert!(parse_args(&a).is_err());
+}

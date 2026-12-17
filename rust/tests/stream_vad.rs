@@ -1,0 +1,48 @@
+//! With fixtures ready: cargo test --test stream_vad -- --ignored
+use anyhow::Result;
+use soritype::{
+    runtime::{self, Device},
+    vad::{FRAME, Vad, regions},
+};
+use std::path::Path;
+
+#[test]
+#[ignore = "requires local ORT and public FLEURS fixtures"]
+fn irregular_callback_sizes() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .canonicalize()?;
+    let env = runtime::load(&root.join(".cache/soritype-runtime/cpu"), Device::Cpu)?;
+    let mut vad = Vad::new(&env, &root.join("dist/soritype/models"))?;
+    for i in (0..10).chain(300..302) {
+        let pcm = std::fs::read(root.join(format!(".cache/tmp/parity/{i}.pcm")))?;
+        let x: Vec<_> = pcm
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&b| f32::from_le_bytes(b))
+            .collect();
+        let offline = vad.probabilities(&x)?;
+        vad.reset();
+        let mut pending = vec![];
+        let mut streaming = vec![];
+        let mut left = &x[..];
+        for size in [160, 77, 2048, 13, 513, 4096].into_iter().cycle() {
+            if left.is_empty() {
+                break;
+            }
+            let (new, rest) = left.split_at(size.min(left.len()));
+            left = rest;
+            pending.extend_from_slice(new);
+            let (frames, tail) = pending.as_chunks::<FRAME>();
+            for f in frames {
+                streaming.push(vad.step(f)?);
+            }
+            pending = tail.to_vec();
+        }
+        assert_eq!(pending.len(), x.len() % FRAME);
+        assert_eq!(offline, streaming);
+        assert_eq!(regions(&offline, x.len()), regions(&streaming, x.len()));
+    }
+    Ok(())
+}

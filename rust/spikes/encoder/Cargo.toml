@@ -1,0 +1,7 @@
+[package]
+name="encoder"
+version="0.0.0"
+edition="2024"
+[dependencies]
+ort={version="=2.0.0-rc.15",default-features=false,features=["std","load-dynamic","cuda","half","api-31"]}
+half="2"

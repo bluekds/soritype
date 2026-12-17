@@ -1,0 +1,320 @@
+use crate::{
+    dsp::{Mel, split},
+    runtime::Device,
+};
+use anyhow::{Context, Result, ensure};
+use half::f16;
+use ort::{
+    environment::Environment,
+    ep,
+    memory::{AllocationDevice, Allocator, AllocatorType, MemoryInfo, MemoryType},
+    session::{Session, builder::GraphOptimizationLevel},
+    value::{DynValue, Tensor, TensorElementType},
+};
+use std::path::Path;
+
+pub const PROMPT: [i64; 6] = [13764, 7, 4, 5, 221, 110];
+pub struct Engine {
+    enc: Session,
+    dec: Session,
+    device: Device,
+    half: bool,
+    cross: Vec<String>,
+    past: Vec<String>,
+    outputs: Vec<String>,
+    kv: [usize; 4],
+    pub mel: Mel,
+    vocab: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct ProviderError;
+impl std::fmt::Display for ProviderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CUDA EP")
+    }
+}
+
+fn session(env: &Environment, path: &Path, device: Device, threads: usize) -> Result<Session> {
+    std::fs::File::open(path).with_context(|| path.display().to_string())?;
+    let builder = || -> Result<_> {
+        Session::builder(env)?
+            .with_optimization_level(GraphOptimizationLevel::All)
+            .map_err(|e| anyhow::anyhow!("{e}"))?
+            .with_intra_threads(threads)
+            .map_err(|e| anyhow::anyhow!("{e}"))
+    };
+    let mut b = if device == Device::Cuda {
+        builder().context(ProviderError)?
+    } else {
+        builder()?
+    };
+    if device == Device::Cuda {
+        b = b
+            .with_execution_providers([ep::CUDA::default().build().error_on_failure()])
+            .map_err(|e| anyhow::anyhow!("{e}"))
+            .context(ProviderError)?;
+    }
+    match b.commit_from_file(path) {
+        Err(e)
+            if device == Device::Cuda
+                && !matches!(
+                    e.code(),
+                    ort::error::ErrorCode::NoSuchFile
+                        | ort::error::ErrorCode::InvalidProtobuf
+                        | ort::error::ErrorCode::InvalidGraph
+                ) =>
+        {
+            Err(e).context(ProviderError)
+        }
+        result => Ok(result?),
+    }
+}
+
+fn detok(pieces: &[String], ids: &[usize]) -> Result<String> {
+    let mut bytes = vec![];
+    for &id in ids {
+        if id <= 254 {
+            continue;
+        }
+        let p = pieces.get(id).context("token outside vocab")?;
+        if p.len() == 6 && p.starts_with("<0x") && p.ends_with('>') {
+            bytes.push(u8::from_str_radix(&p[3..5], 16)?)
+        } else {
+            bytes.extend(p.replace('▁', " ").as_bytes())
+        }
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    Ok(text.strip_prefix(' ').unwrap_or(&text).to_owned())
+}
+
+fn argmax<T: PartialOrd>(v: &[T]) -> Result<usize> {
+    ensure!(!v.is_empty(), "no logits");
+    let mut best = 0;
+    for i in 1..v.len() {
+        if v[i] > v[best] {
+            best = i
+        }
+    }
+    Ok(best)
+}
+impl Engine {
+    /// Try the GPU sessions and warm-up against an already loaded GPU runtime.
+    /// The caller surfaces the fallback reason. Strict self-tests call new directly.
+    pub fn open_auto(
+        env: &Environment,
+        models: &Path,
+        threads: usize,
+    ) -> Result<(Self, Option<anyhow::Error>)> {
+        let open = |device: Device| -> Result<Self> {
+            let mut engine = Self::new(env, &models.join(device.folder()), device, threads)?;
+            engine.transcribe(&[0.; 16000])?;
+            Ok(engine)
+        };
+        match open(Device::Cuda) {
+            Ok(gpu) => Ok((gpu, None)),
+            Err(reason) => Ok((
+                open(Device::Cpu).with_context(|| format!("CPU fallback after {reason:#}"))?,
+                Some(reason),
+            )),
+        }
+    }
+
+    pub fn device(&self) -> Device {
+        self.device
+    }
+
+    pub fn new(env: &Environment, model: &Path, device: Device, threads: usize) -> Result<Self> {
+        let threads = if threads == 0 {
+            (std::thread::available_parallelism().map_or(2, usize::from) / 2).clamp(1, 8)
+        } else {
+            threads
+        };
+        let mel = Mel::load(&model.join("mel_filters.npy"))?;
+        let vocab: Vec<String> = serde_json::from_slice(&std::fs::read(model.join("vocab.json"))?)?;
+        ensure!(vocab.len() > 13764, "invalid vocab");
+        let enc = session(env, &model.join("encoder.onnx"), device, threads)?;
+        let dec = session(env, &model.join("decoder.onnx"), device, threads)?;
+        let input = enc.inputs().first().context("missing encoder input")?;
+        let half = match input.dtype().tensor_type() {
+            Some(TensorElementType::Float16) => true,
+            Some(TensorElementType::Float32) => false,
+            _ => anyhow::bail!("unsupported model dtype"),
+        };
+        let cross: Vec<_> = enc.outputs().iter().map(|o| o.name().to_owned()).collect();
+        let past: Vec<_> = dec
+            .inputs()
+            .iter()
+            .filter(|i| i.name().starts_with("past_"))
+            .collect();
+        let shape = past
+            .first()
+            .context("no KV cache")?
+            .dtype()
+            .tensor_shape()
+            .context("invalid KV cache")?;
+        ensure!(
+            shape.len() == 4 && shape[1] > 0 && shape[3] > 0,
+            "invalid KV shape"
+        );
+        let kv = [1, shape[1] as usize, 0, shape[3] as usize];
+        let past: Vec<_> = past.iter().map(|i| i.name().to_owned()).collect();
+        let outputs: Vec<_> = dec.outputs().iter().map(|o| o.name().to_owned()).collect();
+        ensure!(
+            !cross.is_empty()
+                && outputs.len() == 1 + past.len()
+                && outputs[0] == "logits"
+                && past
+                    .iter()
+                    .zip(&outputs[1..])
+                    .all(|(p, o)| p.strip_prefix("past_") == o.strip_prefix("present_")),
+            "incompatible decoder layout"
+        );
+        Ok(Self {
+            enc,
+            dec,
+            device,
+            half,
+            cross,
+            past,
+            outputs,
+            kv,
+            mel,
+            vocab,
+        })
+    }
+    pub fn decode(&mut self, features: &[f32], limit: usize) -> Result<Vec<usize>> {
+        ensure!(
+            !features.is_empty() && features.len().is_multiple_of(128),
+            "invalid mel"
+        );
+        let shape = [1, features.len() / 128, 128];
+        let feats = if self.half {
+            Tensor::from_array((
+                shape,
+                features
+                    .iter()
+                    .copied()
+                    .map(f16::from_f32)
+                    .collect::<Vec<_>>(),
+            ))?
+            .into_dyn()
+        } else {
+            Tensor::from_array((shape, features.to_vec()))?.into_dyn()
+        };
+        let gpu = self.device == Device::Cuda;
+        let cpu = MemoryInfo::new(
+            AllocationDevice::CPU,
+            0,
+            AllocatorType::Arena,
+            MemoryType::Default,
+        )?;
+        let mem = if gpu {
+            MemoryInfo::new(
+                AllocationDevice::CUDA,
+                0,
+                AllocatorType::Device,
+                MemoryType::Default,
+            )?
+        } else {
+            cpu.to_owned()
+        };
+        let mut eio = self.enc.create_binding()?;
+        eio.bind_input("input_features", &feats)?;
+        for n in &self.cross {
+            eio.bind_output_to_device(n, &mem)?
+        }
+        let cross = self.enc.run_binding(&eio)?;
+        let allocator = Allocator::new(&self.dec, mem.to_owned())?;
+        // The initial zero-length past is opaque; do not construct a slice from it.
+        let mut past: Vec<DynValue> = Vec::new();
+        for _ in &self.past {
+            past.push(if self.half {
+                Tensor::<f16>::new(&allocator, self.kv)?.into_dyn()
+            } else {
+                Tensor::<f32>::new(&allocator, self.kv)?.into_dyn()
+            });
+        }
+        let mut io = self.dec.create_binding()?;
+        let mut tokens = vec![];
+        let mut ids = PROMPT.to_vec();
+        for _ in 0..limit {
+            io.clear();
+            let input = Tensor::from_array(([1, ids.len()], ids))?;
+            io.bind_input("input_ids", &input)?;
+            for n in &self.cross {
+                io.bind_input(n, &cross[n.as_str()])?;
+            }
+            for (n, v) in self.past.iter().zip(&past) {
+                io.bind_input(n, v)?;
+            }
+            for (i, n) in self.outputs.iter().enumerate() {
+                io.bind_output_to_device(n, if i == 0 { &cpu } else { &mem })?;
+            }
+            let mut out = self.dec.run_binding(&io)?;
+            let logits = &out["logits"];
+            ensure!(
+                logits
+                    .dtype()
+                    .tensor_shape()
+                    .is_some_and(|s| s.len() == 2 && s[0] == 1 && s[1] == self.vocab.len() as i64),
+                "unexpected logits shape: {:?}",
+                logits.dtype()
+            );
+            let next = if logits.dtype().tensor_type() == Some(TensorElementType::Float16) {
+                argmax(logits.try_extract_tensor::<f16>()?.1)?
+            } else {
+                argmax(logits.try_extract_tensor::<f32>()?.1)?
+            };
+            if next == 3 {
+                break;
+            }
+            tokens.push(next);
+            for (v, n) in past.iter_mut().zip(&self.outputs[1..]) {
+                *v = out.remove(n).context("missing present")?;
+            }
+            ids = vec![next as i64];
+        }
+        Ok(tokens)
+    }
+    pub fn token_ids(&mut self, x: &[f32]) -> Result<Vec<usize>> {
+        self.decode(&self.mel.features(x), Self::limit(x.len()))
+    }
+    pub fn limit(n: usize) -> usize {
+        (n as f64 / 16000. * 12.) as usize + 16
+    }
+    pub fn text(&self, parts: &[Vec<usize>]) -> Result<String> {
+        let strings = parts
+            .iter()
+            .map(|v| detok(&self.vocab, v))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(strings
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "))
+    }
+    pub fn transcribe(&mut self, x: &[f32]) -> Result<String> {
+        let ids = split(x)
+            .iter()
+            .map(|c| self.token_ids(c))
+            .collect::<Result<Vec<_>>>()?;
+        self.text(&ids)
+    }
+    pub fn keep_warm(&mut self) -> Result<()> {
+        self.decode(&self.mel.features(&[0.; 1600]), 4)?;
+        Ok(())
+    }
+}
+
+#[test]
+fn ties_and_bytes() {
+    assert_eq!(argmax(&[1, 2, 2]).unwrap(), 1);
+    let mut p = vec![String::new(); 259];
+    p[255] = "▁가".into();
+    p[256] = "<0xEB>".into();
+    p[257] = "<0x82>".into();
+    p[258] = "<0x98>".into();
+    assert_eq!(detok(&p, &[3, 255, 256, 257, 258]).unwrap(), "가나");
+}
