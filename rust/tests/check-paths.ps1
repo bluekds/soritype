@@ -16,13 +16,17 @@ foreach ($marker in 'SORITYPE_BENCH','--fake-mic','clip.pcm') {
         throw 'Measurement build is not distributable'
     }
 }
+# A Windows login can be a substring of the public GitHub owner. Only exempt
+# the exact immutable HTTPS release prefixes, never a bare name or a path.
+$public = $raw.Replace('https://api.github.com/repos/bluekds/soritype/releases?', '').Replace('https://github.com/bluekds/soritype/releases/', '')
 foreach ($key in $needles.Keys) {
+    $haystack = if ($key -eq 'username') { $public } else { $raw }
     $s = $needles[$key]
     if (!$s) { throw "Missing value for $key" }
     foreach ($enc in [Text.Encoding]::UTF8,[Text.Encoding]::Unicode) {
         foreach ($variant in $s,$s.ToLowerInvariant(),$s.ToUpperInvariant()) {
             $pattern = $latin.GetString($enc.GetBytes($variant))
-            if ($raw.IndexOf($pattern,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            if ($haystack.IndexOf($pattern,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
                 throw "Private build identifier in binary: $key ($($enc.WebName))"
             }
         }

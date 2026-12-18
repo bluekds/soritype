@@ -1,0 +1,378 @@
+use super::{
+    archive::*,
+    http::{self, Cancel, Http, Progress},
+};
+use crate::runtime::Device;
+use anyhow::{Context, Result, ensure};
+use std::{
+    fs,
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::Command,
+    time::{Duration, Instant},
+};
+
+pub fn target(base: &Path) -> PathBuf {
+    base.join("runtime")
+        .join(env!("CARGO_PKG_VERSION"))
+        .join("win-x64-gpu")
+}
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Driver {
+    pub version: i32,
+    pub sm: i32,
+    pub build: u64,
+}
+impl Driver {
+    pub fn check(&self) -> Result<()> {
+        let m = manifest();
+        ensure!(self.version > 0, "NVIDIA 드라이버를 찾을 수 없습니다");
+        ensure!(
+            self.version >= m.driver_min,
+            "CUDA 13 지원 드라이버가 필요합니다 ({})",
+            self.version
+        );
+        ensure!(
+            (m.sm_min..=m.sm_max).contains(&self.sm),
+            "지원하지 않는 GPU입니다 (SM {})",
+            self.sm
+        );
+        Ok(())
+    }
+}
+// CUDA's API version can stay unchanged across a Windows driver patch.
+fn file_version() -> Option<u64> {
+    use windows_sys::Win32::{
+        Storage::FileSystem::*,
+        System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW},
+    };
+    unsafe {
+        let module = GetModuleHandleW(crate::win::wide("nvcuda.dll").as_ptr());
+        if module.is_null() {
+            return None;
+        }
+        let mut path = vec![0u16; 32768];
+        let n = GetModuleFileNameW(module, path.as_mut_ptr(), path.len() as u32);
+        if n == 0 || n as usize >= path.len() {
+            return None;
+        }
+        let size = GetFileVersionInfoSizeW(path.as_ptr(), std::ptr::null_mut());
+        if size == 0 {
+            return None;
+        }
+        let mut bytes = vec![0u8; size as usize];
+        if GetFileVersionInfoW(path.as_ptr(), 0, size, bytes.as_mut_ptr().cast()) == 0 {
+            return None;
+        }
+        let mut info = std::ptr::null_mut();
+        let mut len = 0;
+        if VerQueryValueW(
+            bytes.as_ptr().cast(),
+            crate::win::wide("\\").as_ptr(),
+            &mut info,
+            &mut len,
+        ) == 0
+            || info.is_null()
+            || (len as usize) < std::mem::size_of::<VS_FIXEDFILEINFO>()
+        {
+            return None;
+        }
+        let v = info.cast::<VS_FIXEDFILEINFO>().read_unaligned();
+        Some(((v.dwFileVersionMS as u64) << 32) | v.dwFileVersionLS as u64)
+    }
+}
+/// Only called inside the short-lived probe process.
+pub fn probe() -> Result<Driver> {
+    unsafe {
+        use libloading::os::windows::Library;
+        use windows_sys::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_SYSTEM32;
+        let lib = Library::load_with_flags("nvcuda.dll", LOAD_LIBRARY_SEARCH_SYSTEM32)?;
+        type Init = unsafe extern "system" fn(u32) -> i32;
+        type Value = unsafe extern "system" fn(*mut i32) -> i32;
+        type DeviceGet = unsafe extern "system" fn(*mut i32, i32) -> i32;
+        type Attr = unsafe extern "system" fn(*mut i32, i32, i32) -> i32;
+        let (mut version, mut count, mut device, mut major, mut minor) = (0, 0, 0, 0, 0);
+        ensure!(lib.get::<Value>(b"cuDriverGetVersion\0")?(&mut version) == 0);
+        let build = file_version().unwrap_or_default();
+        let attr = lib.get::<Attr>(b"cuDeviceGetAttribute\0")?;
+        if lib.get::<Init>(b"cuInit\0")?(0) == 0
+            && lib.get::<Value>(b"cuDeviceGetCount\0")?(&mut count) == 0
+            && count > 0
+            && lib.get::<DeviceGet>(b"cuDeviceGet\0")?(&mut device, 0) == 0
+            && attr(&mut major, 75, device) == 0
+            && attr(&mut minor, 76, device) == 0
+        {
+            return Ok(Driver {
+                version,
+                sm: major * 10 + minor,
+                build,
+            });
+        }
+        Ok(Driver {
+            version,
+            sm: 0,
+            build,
+        })
+    }
+}
+pub fn available() -> Driver {
+    fn child() -> Result<Driver> {
+        use std::io::Read;
+        let mut child = Command::new(std::env::current_exe()?)
+            .env_remove("HF_TOKEN")
+            .creation_flags(0x08000000)
+            .arg("--gpu-probe")
+            .stdout(std::process::Stdio::piped())
+            .spawn()?;
+        let start = Instant::now();
+        while child.try_wait()?.is_none() {
+            if start.elapsed() > Duration::from_secs(8) {
+                let _ = child.kill();
+                let _ = child.wait();
+                anyhow::bail!("GPU 응답 시간 초과");
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let mut bytes = vec![];
+        child
+            .stdout
+            .take()
+            .context("GPU 정보")?
+            .read_to_end(&mut bytes)?;
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+    child().unwrap_or_default()
+}
+fn failure(base: &Path) -> PathBuf {
+    target(base).with_file_name("gpu-failed")
+}
+pub fn blocked(base: &Path, d: &Driver) -> bool {
+    let Ok(bytes) = fs::read(failure(base)) else {
+        return false;
+    };
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return false;
+    };
+    v["build"] == d.build
+        && v["driver"] == d.version
+        && v["sm"] == d.sm
+        && v["manifest"] == super::verify::revision()
+}
+pub fn record(base: &Path, d: &Driver, status: Option<i32>) -> Result<()> {
+    let path = failure(base);
+    if let Some(code) = status {
+        let stage = Stage::new(path.parent().unwrap())?;
+        let tmp = stage.0.join("failure");
+        fs::write(
+            &tmp,
+            serde_json::to_vec(
+                &serde_json::json!({"build":d.build,"driver":d.version,"sm":d.sm,"manifest":super::verify::revision(),"code":code,"time":std::time::UNIX_EPOCH.elapsed()?.as_secs()}),
+            )?,
+        )?;
+        fs::rename(tmp, path)?;
+    } else if path.try_exists()? {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+#[derive(Debug)]
+pub struct Download(pub u64);
+impl std::fmt::Display for Download {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "GPU 준비 · 최대 {} MB 받기", self.0.div_ceil(1_000_000))
+    }
+}
+impl std::error::Error for Download {}
+pub fn self_test(runtime: &Path, models: &Path, device: Device, cancel: &Cancel) -> Result<()> {
+    let mut child = Command::new(std::env::current_exe()?)
+        .env_remove("HF_TOKEN")
+        .creation_flags(0x08000000)
+        .args([
+            "--self-test",
+            "--device",
+            if device == Device::Cuda {
+                "cuda"
+            } else {
+                "cpu"
+            },
+            "--runtime",
+        ])
+        .arg(runtime)
+        .arg("--models")
+        .arg(models)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            ensure!(
+                status.success(),
+                super::models::Failure::Test(status.code().unwrap_or(-1))
+            );
+            return Ok(());
+        }
+        if cancel.check().is_err() || start.elapsed() > Duration::from_secs(120) {
+            let _ = child.kill();
+            let _ = child.wait();
+            cancel.check()?;
+            anyhow::bail!(super::models::Failure::Test(-2));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+pub fn reuse(src: &Path, dest: &Path, m: &Member, link: bool) -> Result<bool> {
+    if !http::matches(src, m.size, &m.sha) {
+        return Ok(false);
+    }
+    directory(dest.parent().context("경로 오류")?)?;
+    if !link || fs::hard_link(src, dest).is_err() {
+        let mut out = fs::File::create_new(dest)?;
+        std::io::copy(&mut fs::File::open(src)?, &mut out)?;
+        out.sync_all()?;
+    }
+    ensure!(
+        http::matches(dest, m.size, &m.sha),
+        "복사한 파일이 다릅니다"
+    );
+    Ok(true)
+}
+pub fn ready(path: &Path, m: &Manifest) -> bool {
+    verify(path, &m.core) && m.wheels.iter().all(|p| verify(path, &p.members))
+}
+pub struct Preparation<'a> {
+    pub base: &'a Path,
+    pub core: &'a Path,
+    pub target: &'a Path,
+    pub manifest: &'a Manifest,
+}
+impl Preparation<'_> {
+    pub async fn prepare(
+        &self,
+        net: &Http,
+        allow_download: bool,
+        progress: &mut Progress<'_>,
+        test: impl FnOnce(&Path) -> Result<()>,
+    ) -> Result<()> {
+        let parent = self.target.parent().context("runtime 경로")?;
+        recover(parent, &["win-x64-gpu"])?;
+        let stage = Stage::new(parent)?;
+        let dir = stage.0.join("win-x64-gpu.staging");
+        directory(&dir)?;
+        for m in &self.manifest.core {
+            net.cancel.check()?;
+            ensure!(
+                reuse(&self.core.join(&m.name), &dir.join(&m.to), m, true)?,
+                "기본 runtime 파일 오류: {}",
+                m.name
+            );
+        }
+        let pending = self.target.with_extension("pending");
+        directory(&pending)?;
+        let cache = self.base.join(".cache/wheels");
+        directory(&cache)?;
+        let mut needed = 0;
+        let mut sources = vec![
+            pending.clone(),
+            self.target.to_owned(),
+            self.core.to_owned(),
+        ];
+        // Earlier application versions keep the same win-x64-gpu layout.
+        for entry in fs::read_dir(self.core)?.flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_dir())
+                && entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(|c: char| c.is_ascii_digit())
+            {
+                let prev = entry.path().join("win-x64-gpu");
+                if prev.is_dir() && directory(&prev).is_ok() && prev != self.target {
+                    sources.push(prev);
+                }
+            }
+        }
+        for pack in &self.manifest.wheels {
+            let mut missing = false;
+            for m in &pack.members {
+                net.cancel.check()?;
+                let dst = dir.join(&m.to);
+                let mut found = false;
+                for src in sources.iter().map(|s| s.join(&m.to)).chain(std::iter::once(
+                    self.base.join(".venv/Lib/site-packages").join(&m.name),
+                )) {
+                    if reuse(&src, &dst, m, true)? {
+                        found = true;
+                        break;
+                    }
+                }
+                missing |= !found;
+            }
+            if missing {
+                let path = if allow_download {
+                    net.fetch(&pack.file, &cache, None, false, progress).await?
+                } else {
+                    let path = pack.file.cached(&cache);
+                    if !http::matches(&path, pack.file.size, &pack.file.sha) {
+                        needed += pack.file.size;
+                        continue;
+                    }
+                    path
+                };
+                unpack(&path, &dir, pack, true, false, &net.cancel)
+                    .context(super::models::Failure::Invalid)?;
+                for m in &pack.members {
+                    let dst = pending.join(&m.to);
+                    directory(dst.parent().unwrap())?;
+                    if !http::matches(&dst, m.size, &m.sha) {
+                        if dst.try_exists()? {
+                            regular(&dst)?;
+                            fs::remove_file(&dst)?;
+                        }
+                        ensure!(reuse(&dir.join(&m.to), &dst, m, true)?);
+                    }
+                }
+            }
+        }
+        ensure!(needed == 0, Download(needed));
+        ensure!(ready(&dir, self.manifest), "GPU runtime 검증 실패");
+        test(&dir)?;
+        net.cancel.check()?;
+        ensure!(ready(&dir, self.manifest), "GPU runtime 변경 감지");
+        stage.publish(&dir, self.target)?;
+        let _ = fs::remove_dir_all(pending);
+        for p in &self.manifest.wheels {
+            let _ = fs::remove_file(p.file.cached(&cache));
+        }
+        Ok(())
+    }
+}
+pub fn prepare(
+    base: &Path,
+    models: &Path,
+    allow_download: bool,
+    cancel: Cancel,
+    progress: &mut Progress<'_>,
+) -> Result<PathBuf> {
+    let dest = target(base);
+    if ready(&dest, manifest()) {
+        self_test(&dest, models, Device::Cuda, &cancel)?;
+        return Ok(dest);
+    }
+    let job = Preparation {
+        base,
+        core: &base.join("runtime"),
+        target: &dest,
+        manifest: manifest(),
+    };
+    http::run(async {
+        job.prepare(
+            &Http::new(60, cancel.clone())?,
+            allow_download,
+            progress,
+            |rt| self_test(rt, models, Device::Cuda, &cancel),
+        )
+        .await
+    })?;
+    Ok(dest)
+}

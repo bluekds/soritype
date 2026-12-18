@@ -1,0 +1,347 @@
+{
+  "models": [
+    {
+      "file": {
+        "id": "gpu_int8",
+        "url": "https://github.com/bluekds/soritype/releases/download/models-v2/gpu_int8.zip",
+        "size": 495289830,
+        "sha": "b9af517b5aff2d7fb53ce13b9892b1d91593ea6000386644c7ae788878e6985c"
+      },
+      "members": [
+        {
+          "name": "gpu_int8/decoder.onnx",
+          "to": "decoder.onnx",
+          "size": 113960562,
+          "sha": "fd7c8868b790107c159fc7dba30dbb5837f18e87af6cd61fb058f0731e5f275c"
+        },
+        {
+          "name": "gpu_int8/encoder.onnx",
+          "to": "encoder.onnx",
+          "size": 431802417,
+          "sha": "396588394cceb3f2f5dd68092f1ff84f1f95e3cf2ebb20160d790b9622ec68bc"
+        },
+        {
+          "name": "gpu_int8/LICENSE.txt",
+          "to": "LICENSE.txt",
+          "size": 11357,
+          "sha": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        },
+        {
+          "name": "gpu_int8/mel_filters.npy",
+          "to": "mel_filters.npy",
+          "size": 131712,
+          "sha": "ce607f7ae1ce68fd01c02e1177fb1d11ee209c6176d35e47011917ca7d9cd4f2"
+        },
+        {
+          "name": "gpu_int8/NOTICE.txt",
+          "to": "NOTICE.txt",
+          "size": 607,
+          "sha": "701894b42b6bc635627fac8fc4d64ebb70ea5e92653866ed16d00728dedd1443"
+        },
+        {
+          "name": "gpu_int8/vocab.json",
+          "to": "vocab.json",
+          "size": 169399,
+          "sha": "a2aee187518d09407f2ee09c01adbda6d0318226a6dd369894dac6c4bc5ce64d"
+        }
+      ]
+    },
+    {
+      "file": {
+        "id": "int8",
+        "url": "https://github.com/bluekds/soritype/releases/download/models-v2/int8.zip",
+        "size": 559952572,
+        "sha": "f2aab2fa23adf93bf670fe1fc7819a05aab0445389e2bb4833d93e4edcd572f5"
+      },
+      "members": [
+        {
+          "name": "int8/decoder.onnx",
+          "to": "decoder.onnx",
+          "size": 143179821,
+          "sha": "8f627b6cd39a88a6cabb5979383633b4540633d9a27b23a36294fbbfe59ed591"
+        },
+        {
+          "name": "int8/encoder.onnx",
+          "to": "encoder.onnx",
+          "size": 754479955,
+          "sha": "58d94490578afefb41d78aa78646c3a8bf527d60fd974c4256fed89ff60b04bc"
+        },
+        {
+          "name": "int8/LICENSE.txt",
+          "to": "LICENSE.txt",
+          "size": 11357,
+          "sha": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        },
+        {
+          "name": "int8/mel_filters.npy",
+          "to": "mel_filters.npy",
+          "size": 131712,
+          "sha": "ce607f7ae1ce68fd01c02e1177fb1d11ee209c6176d35e47011917ca7d9cd4f2"
+        },
+        {
+          "name": "int8/NOTICE.txt",
+          "to": "NOTICE.txt",
+          "size": 494,
+          "sha": "54b2060d6ee6282f80bae5d236103a2582b90de3a2b431a349fd7e41d5d3e7d1"
+        },
+        {
+          "name": "int8/vocab.json",
+          "to": "vocab.json",
+          "size": 169399,
+          "sha": "a2aee187518d09407f2ee09c01adbda6d0318226a6dd369894dac6c4bc5ce64d"
+        }
+      ]
+    }
+  ],
+  "wheels": [
+    {
+      "file": {
+        "id": "onnxruntime_gpu-1.32.0-cp312-cp312-win_amd64.whl",
+        "url": "https://files.pythonhosted.org/packages/ee/3b/6ce3c2548db5f8f3e639373640fa7f7fcdbcbce7b754971c0b293ab105b5/onnxruntime_gpu-1.32.0-cp312-cp312-win_amd64.whl",
+        "size": 157765830,
+        "sha": "d8bc5d7668872889d605c1e7253581e021db7dea41a142ad2ab78d6d96f3f289"
+      },
+      "members": [
+        {
+          "name": "onnxruntime/LICENSE",
+          "to": "licenses/onnxruntime_gpu/LICENSE",
+          "size": 1094,
+          "sha": "c250d6278f0b47a6439fb7592b08b58a55eb9f535aa49a1db63211c3f982b674"
+        },
+        {
+          "name": "onnxruntime/ThirdPartyNotices.txt",
+          "to": "licenses/onnxruntime_gpu/ThirdPartyNotices.txt",
+          "size": 341120,
+          "sha": "bf8073fd6a112ac2a656bb60799652127e881689e51d37ad20df446cd5188b2d"
+        },
+        {
+          "name": "onnxruntime/capi/onnxruntime_providers_cuda.dll",
+          "to": "onnxruntime_providers_cuda.dll",
+          "size": 186557240,
+          "sha": "91e707393f8aa2ebbcce1a92da0447956d6c1c026e47f0d228c74c0ccef0c998"
+        }
+      ]
+    },
+    {
+      "file": {
+        "id": "nvidia_cuda_runtime-13.5.76-py3-none-win_amd64.whl",
+        "url": "https://files.pythonhosted.org/packages/37/8c/a1a67a5279c74ee8c81645b7525f20fe9a7470015d5af6c6a0146a9b6977/nvidia_cuda_runtime-13.5.76-py3-none-win_amd64.whl",
+        "size": 2799982,
+        "sha": "424d690b162ede9cfca058fb9f48a195d34cd67a424040a75fceb467b5caf9c8"
+      },
+      "members": [
+        {
+          "name": "nvidia/cu13/bin/x86_64/cudart64_13.dll",
+          "to": "cudart64_13.dll",
+          "size": 551024,
+          "sha": "c159ce7fddfbcbdc87b91502c8c1d85a882204ed898300eccdff3d5e1093a773"
+        },
+        {
+          "name": "nvidia_cuda_runtime-13.5.76.dist-info/licenses/LICENSE",
+          "to": "licenses/nvidia_cuda_runtime/LICENSE",
+          "size": 84470,
+          "sha": "47168f0a8dbfbbbfb80faab15d6dcfbb3d0deeed8f9b15b0f8c4635bd778bd6a"
+        }
+      ]
+    },
+    {
+      "file": {
+        "id": "nvidia_cublas-13.11.0.59-py3-none-win_amd64.whl",
+        "url": "https://files.pythonhosted.org/packages/a9/c8/1cffcc871945b15f841dc38b0667cc9c47581e355765f6a334e5718bdf5f/nvidia_cublas-13.11.0.59-py3-none-win_amd64.whl",
+        "size": 382714188,
+        "sha": "d588500dea1bbb55139862456cfb9d869c984ffd408a28f04351a47f19eec3b0"
+      },
+      "members": [
+        {
+          "name": "nvidia/cu13/bin/x86_64/cublas64_13.dll",
+          "to": "cublas64_13.dll",
+          "size": 45290096,
+          "sha": "5add17ca3a604bc2ab87dae529bfeee92d03ff02d080356a8a063c8cda59d935"
+        },
+        {
+          "name": "nvidia/cu13/bin/x86_64/cublasLt64_13.dll",
+          "to": "cublasLt64_13.dll",
+          "size": 462043760,
+          "sha": "b956f770feb0005a087a7c8f7becf0c2f51496997dc4bbc3080f4a4feee16a03"
+        },
+        {
+          "name": "nvidia_cublas-13.11.0.59.dist-info/licenses/LICENSE",
+          "to": "licenses/nvidia_cublas/LICENSE",
+          "size": 84470,
+          "sha": "47168f0a8dbfbbbfb80faab15d6dcfbb3d0deeed8f9b15b0f8c4635bd778bd6a"
+        }
+      ]
+    },
+    {
+      "file": {
+        "id": "nvidia_cudnn_cu13-9.29.0.40-py3-none-win_amd64.whl",
+        "url": "https://files.pythonhosted.org/packages/72/1f/be49a32a69014d8fb1d11542928deb9bb23c187c8164a3b4d091d33986a4/nvidia_cudnn_cu13-9.29.0.40-py3-none-win_amd64.whl",
+        "size": 408467699,
+        "sha": "62d58751d449331dd064c94935a8c89b39c8812b27c10b793e1c457f7a87b0c5"
+      },
+      "members": [
+        {
+          "name": "nvidia/cudnn/bin/cudnn64_9.dll",
+          "to": "cudnn64_9.dll",
+          "size": 275056,
+          "sha": "c93a4c275f9dde5dbdae66b37e43f89efcd4da6371d3377c4435e4cd24728a21"
+        },
+        {
+          "name": "nvidia/cudnn/bin/cudnn_adv64_9.dll",
+          "to": "cudnn_adv64_9.dll",
+          "size": 89197168,
+          "sha": "a944375b8fcc683f40024c3d8607d3583e01f2efed3b49294dd69d337628238b"
+        },
+        {
+          "name": "nvidia/cudnn/bin/cudnn_cnn64_9.dll",
+          "to": "cudnn_cnn64_9.dll",
+          "size": 1462384,
+          "sha": "59ea2320668de5903d9c7649b80fc0e5171da3c9ca4a15f2c6d95824f55e4561"
+        },
+        {
+          "name": "nvidia/cudnn/bin/cudnn_engines_precompiled64_9.dll",
+          "to": "cudnn_engines_precompiled64_9.dll",
+          "size": 220987504,
+          "sha": "8251b559404daaf0dff2d03834069c528325c297ce697d1447899bd7196dae43"
+        },
+        {
+          "name": "nvidia/cudnn/bin/cudnn_engines_runtime_compiled64_9.dll",
+          "to": "cudnn_engines_runtime_compiled64_9.dll",
+          "size": 35322992,
+          "sha": "490c3d017f176b63b1e8286281085dd49fb5ff5c92677f838caec59c6a5ae03e"
+        },
+        {
+          "name": "nvidia/cudnn/bin/cudnn_engines_tensor_ir64_9.dll",
+          "to": "cudnn_engines_tensor_ir64_9.dll",
+          "size": 156784,
+          "sha": "03c2bc97bcc89e6a313c6383d8b253fb3a8eea3aba51b73e70174dc6ce15c7a8"
+        },
+        {
+          "name": "nvidia/cudnn/bin/cudnn_ext64_9.dll",
+          "to": "cudnn_ext64_9.dll",
+          "size": 130672,
+          "sha": "1d84c7495fd3e698fd27a10c2ba741ca6063d2f3a7ace201c131a2ee2e2d89a8"
+        },
+        {
+          "name": "nvidia/cudnn/bin/cudnn_graph64_9.dll",
+          "to": "cudnn_graph64_9.dll",
+          "size": 126057584,
+          "sha": "7137a840d3c699b044ac2cf9e2842e8c7bde538b78d4b55b95cbcde81cac934e"
+        },
+        {
+          "name": "nvidia/cudnn/bin/cudnn_heuristic64_9.dll",
+          "to": "cudnn_heuristic64_9.dll",
+          "size": 97306224,
+          "sha": "0a89d20332dd317298f3a0d17e8c35b67f987ac02fe578e85c6066c0fd1aa7b3"
+        },
+        {
+          "name": "nvidia/cudnn/bin/cudnn_ops64_9.dll",
+          "to": "cudnn_ops64_9.dll",
+          "size": 33081968,
+          "sha": "460f5c5d2d00d25eb25c381cb43da4aa6870c76b454de3a5413b65fbd394be78"
+        },
+        {
+          "name": "nvidia_cudnn_cu13-9.29.0.40.dist-info/licenses/LICENSE",
+          "to": "licenses/nvidia_cudnn_cu13/LICENSE",
+          "size": 29574,
+          "sha": "295a1b7118d3417f5d6a943e5f87b59e2a0631fb277129c3b15dee6248adc7cf"
+        }
+      ]
+    }
+  ],
+  "core": [
+    {
+      "name": "libportaudio64bit.dll",
+      "to": "libportaudio64bit.dll",
+      "size": 307712,
+      "sha": "ec080194f01e4095c7fb43dbd7ed05af922c5b34295056a9ff56782741d65481"
+    },
+    {
+      "name": "msvcp140.dll",
+      "to": "msvcp140.dll",
+      "size": 557648,
+      "sha": "8f141b4454fa78db34bc1f28c571b4da0e00cd2c43f7ad0e282f313036826aae"
+    },
+    {
+      "name": "msvcp140_1.dll",
+      "to": "msvcp140_1.dll",
+      "size": 35952,
+      "sha": "4d547db5eb3aabfb1bbe25604c37fe1c253fba3bf25fae654d78d7cd44b7dd3d"
+    },
+    {
+      "name": "onnxruntime.dll",
+      "to": "onnxruntime.dll",
+      "size": 22056760,
+      "sha": "bf15aef3dbb3bf486596731c59d870f0f0f38fb2ae2a4071f4fd0755ca0b32cf"
+    },
+    {
+      "name": "onnxruntime_providers_shared.dll",
+      "to": "onnxruntime_providers_shared.dll",
+      "size": 21816,
+      "sha": "26531e1788db4652dd47e8c4bf85f47a52c169fadb9c18ca25131f71b455c00b"
+    },
+    {
+      "name": "vcruntime140.dll",
+      "to": "vcruntime140.dll",
+      "size": 124496,
+      "sha": "0205071c36c17f1efbd70178c852cb7d49985c484202752b8704b7ac6b184e60"
+    },
+    {
+      "name": "vcruntime140_1.dll",
+      "to": "vcruntime140_1.dll",
+      "size": 49744,
+      "sha": "963e45edd064545962e216c12d68071ced94dc8e11862a18f07f14eb2690a57c"
+    }
+  ],
+  "legacy": [
+    {
+      "file": {
+        "id": "gpu_int8",
+        "url": "https://github.com/bluekds/soritype/releases/download/models-v1/gpu_int8.zip",
+        "size": 495279767,
+        "sha": "b9a56fd7193825bf7ecda2356a1dfd62a851ec9d3a62a34ddd6bd180cb08f233"
+      },
+      "members": [
+        {
+          "name": "gpu_int8/decoder.onnx",
+          "to": "decoder.onnx",
+          "size": 113960562,
+          "sha": "fd7c8868b790107c159fc7dba30dbb5837f18e87af6cd61fb058f0731e5f275c"
+        },
+        {
+          "name": "gpu_int8/encoder.onnx",
+          "to": "encoder.onnx",
+          "size": 431797203,
+          "sha": "abcba31b8e6e8fa596be4381d5de641c5c3bddacc4123d307fe2eb9567168ccd"
+        },
+        {
+          "name": "gpu_int8/LICENSE.txt",
+          "to": "LICENSE.txt",
+          "size": 11357,
+          "sha": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        },
+        {
+          "name": "gpu_int8/mel_filters.npy",
+          "to": "mel_filters.npy",
+          "size": 131712,
+          "sha": "ce607f7ae1ce68fd01c02e1177fb1d11ee209c6176d35e47011917ca7d9cd4f2"
+        },
+        {
+          "name": "gpu_int8/NOTICE.txt",
+          "to": "NOTICE.txt",
+          "size": 494,
+          "sha": "17cc8f84a68abd34a52b3986a1721cdee87d38c4065696fc8995d9eba86ddd5c"
+        },
+        {
+          "name": "gpu_int8/vocab.json",
+          "to": "vocab.json",
+          "size": 169399,
+          "sha": "a2aee187518d09407f2ee09c01adbda6d0318226a6dd369894dac6c4bc5ce64d"
+        }
+      ]
+    }
+  ],
+  "driver_min": 13000,
+  "sm_min": 75,
+  "sm_max": 121
+}

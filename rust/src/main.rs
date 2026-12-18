@@ -74,6 +74,14 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
         let _ = writeln!(std::io::stdout(), "{}", soritype::config::HELP);
         return Ok(());
     }
+    if args.len() == 1 && args[0] == "--gpu-probe" {
+        let d = soritype::update::gpu::probe().unwrap_or_default();
+        let _ = writeln!(std::io::stdout(), "{}", serde_json::to_string(&d)?);
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--fetch") {
+        return soritype::update::models::cli(args, stage);
+    }
     if !args.iter().any(|a| a == "--self-test") {
         let exe = std::env::current_exe()?;
         let base = exe.parent().context("missing executable directory")?;
@@ -138,9 +146,11 @@ fn main() -> ExitCode {
         return ExitCode::from(3);
     }
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if args
-        .iter()
-        .any(|a| a == "--self-test" || a == "--version" || a == "--help" || a == "-h")
+    let fetch = args.iter().any(|a| a == "--fetch");
+    if !fetch
+        && args
+            .iter()
+            .any(|a| a == "--self-test" || a == "--version" || a == "--help" || a == "-h")
     {
         attach_console();
     }
@@ -148,6 +158,15 @@ fn main() -> ExitCode {
     match run(&args, &mut stage) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
+            if fetch {
+                let (code, kind) = soritype::update::models::classify(&e, stage);
+                let _ = writeln!(
+                    std::io::stdout(),
+                    "{}",
+                    serde_json::json!({"event":"error","kind":kind,"code":code})
+                );
+                return ExitCode::from(code);
+            }
             if stage == 2 {
                 attach_console()
             }

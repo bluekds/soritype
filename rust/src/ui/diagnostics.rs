@@ -149,7 +149,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
             vec![HOLD, CAP_HOLD, TOGGLE, CAP_TOGGLE, KEYBOARD, CLOSE],
             vec![CLEAN, SPACE, TYPE, DICT, CLOSE],
             vec![MIC, DEVICE, AUTO, CLOSE],
-            vec![UPDATES, CLOSE],
+            vec![UPDATES, 120, CLOSE],
         ]
         .iter()
         .enumerate()

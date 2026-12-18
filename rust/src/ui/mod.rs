@@ -2,6 +2,8 @@
 mod instance;
 pub mod model;
 mod overlay;
+mod provision;
+use crate::runtime::Device;
 pub mod startup;
 pub mod tray;
 mod view;
@@ -157,6 +159,11 @@ pub(crate) enum UiEvent {
     Listen(f64, f32, Option<String>),
     Status(&'static str, String),
     Warning(String),
+    Planned(provision::Plan),
+    Provisioning(String),
+    Prepared(Device, Result<()>),
+    Update(crate::update::state::State),
+    Installed,
     End(Result<()>),
 }
 #[derive(Clone)]
@@ -178,6 +185,14 @@ const READY: &str = r"Local\soritype_ready";
 
 const MENU: u32 = WM_APP + 5;
 struct App {
+    resume: Sender<Option<Device>>,
+    stop: crate::update::http::Cancel,
+    plan: provision::Plan,
+    updater: Option<crate::update::state::Updater>,
+    page: Option<String>,
+    base: std::path::PathBuf,
+    settings: std::path::PathBuf,
+    bus: Bus,
     owner: HWND,
     rx: Receiver<UiEvent>,
     tx: Option<Sender<Input>>,
@@ -231,11 +246,11 @@ impl App {
         self.epoch.elapsed().as_millis() as _
     }
     fn show(&mut self, tab: Option<usize>) -> Result<()> {
-        if self.tx.is_none() {
-            self.queued = true;
-            return Ok(());
-        }
-        self.model.show(tab);
+        self.model.show(if self.tx.is_none() && !self.queued {
+            Some(2)
+        } else {
+            tab
+        });
         self.model.auto = startup::autostart(None).unwrap_or(false);
         if self.view.is_none() {
             self.view = Some(view::View::create(&self.model, primary()?.1, false)?);
@@ -250,11 +265,101 @@ impl App {
         self.model.close();
         self.view.take();
     }
+    fn prepare_device(&mut self, device: Device, button: bool) {
+        if let Some(cancel) = &self.plan.cancel {
+            cancel.stop();
+            return;
+        }
+        if matches!(
+            self.model.update,
+            UpdateState::Downloading(_) | UpdateState::Installing
+        ) {
+            self.tray.balloon("업데이트가 끝난 뒤 변경하세요.");
+            return;
+        }
+        self.model.gpu_task = "준비 중 · 취소".into();
+        if let Some(v) = self.view.as_mut() {
+            v.sync(&self.model, self.epoch.elapsed().as_millis() as u64);
+        }
+        self.plan
+            .begin(self.base.clone(), self.bus.clone(), device, button);
+    }
     fn action(&mut self, id: u16, i: usize) -> Result<()> {
+        if self.tx.is_none() && !matches!(id, CLOSE | tray::SETTINGS | tray::QUIT) {
+            if !self.plan.recovery {
+                return Ok(());
+            }
+            if id == DEVICE {
+                if self.plan.cancel.is_none() {
+                    self.model.gpu = i == 1;
+                    self.prepare_device(if i == 0 { Device::Cpu } else { Device::Cuda }, false);
+                }
+                return Ok(());
+            }
+            if id != 123 {
+                return Ok(());
+            }
+        }
         match id {
+            123 => {
+                if self.plan.cancel.is_none()
+                    && (self.plan.consent || self.plan.upgrade)
+                    && !self
+                        .view
+                        .as_ref()
+                        .is_some_and(|v| v.task_matches(&self.model.gpu_task))
+                {
+                    return Ok(());
+                }
+                self.prepare_device(
+                    if self.plan.cpu {
+                        Device::Cpu
+                    } else {
+                        Device::Cuda
+                    },
+                    true,
+                );
+                return Ok(());
+            }
+            120 => {
+                if let Some(u) = &self.updater {
+                    u.check();
+                }
+                return Ok(());
+            }
+            121 => {
+                ensure!(
+                    self.plan.cancel.is_none() && self.model.restarting.is_none(),
+                    "장치 전환이 끝난 뒤 업데이트하세요."
+                );
+                if let Some(u) = &self.updater {
+                    u.install();
+                }
+                return Ok(());
+            }
+            122 => {
+                if let Some(s) = &self.page {
+                    unsafe {
+                        ensure!(
+                            windows_sys::Win32::UI::Shell::ShellExecuteW(
+                                self.owner,
+                                null(),
+                                wide(s).as_ptr(),
+                                null(),
+                                null(),
+                                SW_SHOWNORMAL
+                            ) as usize
+                                > 32,
+                            "릴리스 페이지 열기 실패"
+                        );
+                    }
+                }
+                return Ok(());
+            }
             tray::SETTINGS => return self.show(None),
             tray::UPDATE => return self.show(Some(3)),
             tray::QUIT => {
+                self.plan.quitting = true;
                 self.model.restarting = None;
                 self.send(Input::Quit)?;
                 return Ok(());
@@ -277,7 +382,15 @@ impl App {
                     }
                     anyhow::bail!("--model 지정 중에는 장치를 바꿀 수 없어요")
                 }
-                Action::Restart(_) => {
+                Action::Restart(on) => {
+                    if self.plan.managed {
+                        self.model.restarting = None;
+                        if self.plan.cancel.is_none() {
+                            self.plan.upgrade = false;
+                            self.prepare_device(if on { Device::Cuda } else { Device::Cpu }, false);
+                        }
+                        return Ok(());
+                    }
                     self.send(Input::Restart)?;
                     self.tray
                         .balloon("녹음과 글 입력이 끝나면 다시 시작합니다.");
@@ -287,6 +400,16 @@ impl App {
         Ok(())
     }
     fn send(&self, e: Input) -> Result<()> {
+        if matches!(e, Input::Quit) {
+            self.stop.stop();
+            if let Some(token) = &self.plan.cancel {
+                token.stop();
+            }
+            let _ = self.resume.send(None);
+            if self.tx.is_none() {
+                return Ok(());
+            }
+        }
         self.tx
             .as_ref()
             .context("준비 중")?
@@ -312,9 +435,13 @@ impl App {
                 }
                 self.retrying = false;
             }
-            if !self.marked {
+            if !self.marked && self.tx.is_some() {
                 self.wait.mark()?;
                 self.marked = true;
+                if self.plan.auto && !self.model.gpu {
+                    self.plan.auto = false;
+                    self.prepare_device(Device::Cuda, false);
+                }
                 #[cfg(feature = "measure")]
                 crate::measure::mark("ready", if self.model.gpu { "cuda" } else { "cpu" });
             }
@@ -334,11 +461,56 @@ impl App {
         while let Ok(event) = self.rx.try_recv() {
             let now = self.now();
             match event {
+                UiEvent::Planned(plan) => {
+                    self.plan = plan;
+                    self.model.recovering = self.plan.recovery;
+                    if self.plan.recovery && !self.plan.quitting {
+                        self.model.gpu = !self.plan.cpu;
+                        self.model.gpu_task = self.plan.label.clone();
+                        self.tray.balloon(&format!(
+                            "모델 복구 필요 · 설정 → 마이크·시작에서 {}",
+                            self.plan.label
+                        ));
+                        if let Some(v) = &self.view {
+                            self.model.tab = 2;
+                            v.select(2);
+                        }
+                    } else {
+                        self.model.gpu_task = "엔진 준비 중".into();
+                    }
+                }
                 UiEvent::Ready(keys, s, mics, gpu) => {
+                    if self.stop.check().is_err() {
+                        let _ = keys.send(Input::Quit);
+                        continue;
+                    }
+                    self.model.loading = false;
+                    if self.plan.using_gpu && !gpu {
+                        if let Some(driver) = &self.plan.driver {
+                            let _ = crate::update::gpu::record(&self.base, driver, Some(5));
+                        }
+                        self.plan.label = provision::RETRY.into();
+                        self.plan.upgrade = false;
+                    }
                     self.tx = Some(keys);
+                    let update = crate::update::state::State::new(&s, self.model.installed);
+                    self.model.update = update.phase.clone();
+                    self.updater = Some(crate::update::state::Updater::start(
+                        update,
+                        self.base.clone(),
+                        self.settings.clone(),
+                        self.bus.clone(),
+                    ));
                     self.model.values = s;
                     self.model.mics = mics;
                     self.model.gpu = gpu;
+                    self.model.gpu_task = self.plan.label.clone();
+                    if self.plan.managed && !gpu && self.plan.auto {
+                        self.model.gpu_task = "GPU 준비 대기 중".into();
+                    } else if !self.model.gpu_task.is_empty() {
+                        self.warnings
+                            .push(format!("설정 → 마이크·시작에서 {}", self.model.gpu_task));
+                    }
                     self.display
                         .status("ready", &tray::Menu::from(&self.model).ready(), now);
                     self.render(false)?;
@@ -347,7 +519,60 @@ impl App {
                     }
                 }
                 UiEvent::Mic(name) => self.model.values.mic = name,
-                UiEvent::Edit(f, s) => self.model.values.edit(f, &s),
+                UiEvent::Edit(f, s) => {
+                    if matches!(f, crate::config::Field::Updates)
+                        && let Some(u) = &self.updater
+                    {
+                        u.enabled(s.update_check);
+                    }
+                    self.model.values.edit(f, &s)
+                }
+                UiEvent::Provisioning(s) => self.model.gpu_task = s,
+                UiEvent::Prepared(device, r) => {
+                    self.plan.cancel = None;
+                    if !self.plan.quitting {
+                        match r {
+                            Ok(()) => {
+                                self.model.gpu_task.clear();
+                                if self.plan.recovery {
+                                    self.plan.recovery = false;
+                                    self.model.recovering = false;
+                                    let _ = self.resume.send(Some(device));
+                                    continue;
+                                }
+                                self.model.restarting = Some(device == Device::Cuda);
+                                self.send(Input::Restart)?;
+                                self.tray.balloon(
+                                    "준비 완료 · 녹음과 글 입력이 끝나면 다시 시작합니다.",
+                                );
+                            }
+                            Err(e) => {
+                                self.plan.consent = e.is::<provision::Offer>()
+                                    || e.is::<crate::update::gpu::Download>();
+                                self.model.gpu_task = if self.plan.consent {
+                                    e.to_string()
+                                } else if device == Device::Cuda {
+                                    provision::RETRY.into()
+                                } else {
+                                    "CPU 준비 안 됨 · 다시 시도".into()
+                                };
+                                self.tray.balloon(&e.to_string());
+                            }
+                        }
+                    }
+                }
+                UiEvent::Update(s) => {
+                    self.model.installed = s.installed;
+                    self.model.update = s.phase;
+                    self.model.update_bytes = s.info.as_ref().map(|v| v.file.size);
+                    self.model.version = s.info.as_ref().map(|i| i.version.clone());
+                    self.page = s.info.map(|i| i.page);
+                }
+                UiEvent::Installed => {
+                    self.plan.quitting = true;
+                    self.model.restarting = None;
+                    self.send(Input::Quit)?;
+                }
                 UiEvent::Listen(t, v, c) => self.display.listen(t, v, c),
                 UiEvent::Status(k, info) => {
                     match k {
@@ -373,9 +598,7 @@ impl App {
                 }
             }
         }
-        if self.tx.is_some() {
-            self.render(false)?
-        }
+        self.render(false)?;
         Ok(())
     }
     fn handle(&mut self, h: HWND, msg: u32, w: usize, l: isize) -> Result<Option<isize>> {
@@ -407,6 +630,7 @@ impl App {
                     }
                 }
                 WM_CLOSE if h == self.owner => {
+                    self.plan.quitting = true;
                     self.model.restarting = None;
                     self.send(Input::Quit)?;
                 }
@@ -417,9 +641,7 @@ impl App {
                         self.render(false)?
                     }
                 }
-                _ if msg == self.created && h == self.owner && self.tx.is_some() => {
-                    self.render(true)?
-                }
+                _ if msg == self.created && h == self.owner => self.render(true)?,
                 _ => {
                     let Some(v) = self.view.as_mut().filter(|v| v.win.0 == h) else {
                         return Ok(None);
@@ -518,7 +740,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, w: usize, l: isize) -> isiz
         _ => unsafe { DefWindowProcW(h, msg, w, l) },
     }
 }
-pub fn run(c: Cli, base: &Path) -> Result<()> {
+pub fn run(mut c: Cli, base: &Path) -> Result<()> {
     let Some(lock) = crate::win::Instance::claim(r"Local\voice_asr_dictate")? else {
         ensure!(
             (0..10).any(|n| {
@@ -532,6 +754,8 @@ pub fn run(c: Cli, base: &Path) -> Result<()> {
         );
         return Ok(());
     };
+    let (resume, start) = unbounded();
+    let stop = crate::update::http::Cancel::default();
     init()?;
     let owner = window("", WS_POPUP, WS_EX_TOOLWINDOW, 0, 0)?;
     let wait = instance::Wait::register(owner.0, REQUEST, READY)?;
@@ -540,12 +764,22 @@ pub fn run(c: Cli, base: &Path) -> Result<()> {
         tx,
         hwnd: owner.0 as usize,
     };
-    let state = App {
+    let mut state = App {
+        resume,
+        stop: stop.clone(),
+        plan: Default::default(),
+        updater: None,
+        page: None,
+        base: base.into(),
+        settings: c.settings.clone(),
+        bus: bus.clone(),
         owner: owner.0,
         rx,
         tx: None,
         model: SettingsModel {
-            installed: startup::installed(base),
+            loading: true,
+            gpu_task: "모델 확인 중".into(),
+            installed: crate::update::install::installed(base),
             explicit_model: c.model.is_some(),
             ..Default::default()
         },
@@ -563,12 +797,49 @@ pub fn run(c: Cli, base: &Path) -> Result<()> {
         warnings: vec![],
         end: None,
     };
+    state.render(false)?;
+    if state.queued {
+        state.show(None)?;
+        state.queued = false;
+    }
     let base = base.to_owned();
     let worker = std::thread::Builder::new()
         .name("control".into())
         .spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                crate::console::drive(c, &base, |_| {}, Some(bus.clone()))
+                let mut requested = c.device.clone();
+                let driver = loop {
+                    c.device = requested.clone();
+                    let plan = provision::Plan::startup(&mut c, &base, &bus, &stop);
+                    if stop.check().is_err() {
+                        return Ok(());
+                    }
+                    let plan = plan?;
+                    let recover = plan.recovery;
+                    let driver = if plan.using_gpu {
+                        plan.driver.clone()
+                    } else {
+                        None
+                    };
+                    bus.post(UiEvent::Planned(plan));
+                    if !recover {
+                        break driver;
+                    }
+                    let Some(dev) = start.recv()? else {
+                        return Ok(());
+                    };
+                    requested = Some(if dev == Device::Cuda { "cuda" } else { "cpu" }.into());
+                    if stop.check().is_err() {
+                        return Ok(());
+                    }
+                };
+                let result = crate::console::drive(c, &base, |_| {}, Some(bus.clone()));
+                if result.is_err()
+                    && let Some(d) = driver
+                {
+                    let _ = crate::update::gpu::record(&base, &d, Some(5));
+                }
+                result
             }))
             .unwrap_or_else(|_| Err(anyhow::anyhow!("제어 스레드 오류")));
             bus.post(UiEvent::End(result))

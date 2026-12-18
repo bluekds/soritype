@@ -262,6 +262,19 @@ impl Settings {
         current.edit(field, self);
         current.write(path)
     }
+    pub fn save_check(path: &Path, checked: f64, notified: &str) -> Result<()> {
+        let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if !path.try_exists()? {
+            return Self::write_json(
+                path,
+                json!({"update_checked":checked,"update_notified":notified}),
+            );
+        }
+        let mut current = Self::latest(path)?;
+        current.update_checked = checked;
+        current.update_notified = notified.into();
+        current.write(path)
+    }
     pub fn save_updates(&self, path: &Path) -> Result<()> {
         let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut current = Self::latest(path)?;
@@ -291,6 +304,9 @@ impl Settings {
             Keyboard::NoUp => "noup",
         };
         let v = json!({"keys":self.keys,"toggle":self.toggle,"keyboard":mode,"typing":self.typing,"space":self.space,"clean":self.clean,"mic":self.mic,"update_check":self.update_check,"update_checked":self.update_checked,"update_notified":self.update_notified});
+        Self::write_json(path, v)
+    }
+    fn write_json(path: &Path, v: serde_json::Value) -> Result<()> {
         let mut tmp = path.as_os_str().to_owned();
         tmp.push(".tmp");
         let mut bytes = vec![];
@@ -307,6 +323,7 @@ pub const HELP: &str =
   [--no-space] [--restore-delay 0.45] [--replacements FILE] [--log FILE]
   [--verbose] [--settings FILE] [--runtime DIR] [--models DIR]
   --autostart on|off | --list-devices | --help | --version
+  --fetch --models DIR --device cpu|cuda [--runtime DIR] [--cancel-file FILE] [--model-repo OWNER/REPO --model-revision REV]
   --self-test --device cpu|cuda --runtime DIR --models DIR";
 #[derive(Debug, Default)]
 pub struct Cli {

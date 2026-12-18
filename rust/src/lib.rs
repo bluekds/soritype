@@ -17,5 +17,6 @@ mod notice;
 pub mod output;
 pub mod runtime;
 pub mod ui;
+pub mod update;
 pub mod vad;
 pub mod win;

@@ -50,6 +50,10 @@ pub struct SettingsModel {
     pub installed: bool,
     pub update: UpdateState,
     pub explicit_model: bool,
+    pub gpu_task: String,
+    pub loading: bool,
+    pub recovering: bool,
+    pub update_bytes: Option<u64>,
     pub open: bool,
     pub tab: usize,
     pub(super) picked: [u64; 14],
@@ -237,11 +241,19 @@ impl SettingsModel {
             connected && self.version.is_some(),
         ]
     }
-    pub fn update_hint(&self) -> &'static str {
+    pub fn update_hint(&self) -> String {
+        if self.installed
+            && let Some(n) = self.update_bytes
+        {
+            return format!(
+                "약 {} MB를 받습니다. 업데이트 후 자동으로 다시 시작합니다. 설정·바꾸기 사전·모델은 유지합니다.",
+                n.div_ceil(1_000_000)
+            );
+        }
         if self.installed {
-            "설정·바꾸기 사전·모델을 유지합니다. 설치 파일 크기는 배포 때 안내합니다."
+            "업데이트 후 자동으로 다시 시작합니다. 설정·바꾸기 사전·모델은 유지합니다.".into()
         } else {
-            "저장소에서 쓰고 있다면 git pull 후 setup.cmd를 실행하세요."
+            "저장소에서 쓰고 있다면 git pull 후 setup.cmd를 실행하세요.".into()
         }
     }
     pub fn device(&self) -> &'static str {
@@ -249,7 +261,7 @@ impl SettingsModel {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum UpdateState {
     Idle(Option<String>),
     Checking,

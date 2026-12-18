@@ -220,14 +220,16 @@ impl View {
             v.label(
                 p,
                 "장치를 바꾸면 진행 중인 녹음과 글 입력이 끝난 뒤 앱을 다시 시작합니다.",
-                [17, 164, 664, 48],
+                [17, 161, 664, 31],
             )?;
+            let task = v.button(p, "", 123, 0, [17, 194, 655, 30])?;
+            ShowWindow(task, SW_HIDE);
             v.button(
                 p,
                 "Windows를 켜면 soritype도 함께 켜기",
                 AUTO,
                 BS_AUTOCHECKBOX,
-                [17, 225, 550, 32],
+                [17, 232, 550, 32],
             )?;
             v.label(
                 p,
@@ -244,7 +246,7 @@ impl View {
             )?;
             v.label(
                 p,
-                "알림 설정만 저장합니다. 이 개발판은 업데이트를 확인하거나 내려받지 않습니다.",
+                "하루 한 번 GitHub 에 최신 버전 번호만 물어봅니다. 음성이나 받아쓴 글은 보내지 않습니다.",
                 [17, 49, 664, 50],
             )?;
             v.label(
@@ -257,7 +259,7 @@ impl View {
             let height = v.label(p, &v.last.clone(), [172, 147, 500, 67])?;
             v.status = v.layout.last().unwrap().0;
             let y = 147 + height + 12;
-            for (i, text) in ["준비 중", "업데이트", "바뀐 점 보기"].iter().enumerate()
+            for (i, text) in ["지금 확인", "업데이트", "바뀐 점 보기"].iter().enumerate()
             {
                 let b = v.button(
                     p,
@@ -266,9 +268,9 @@ impl View {
                     0,
                     [172 + 146 * i as i32, y, 133, 32],
                 )?;
-                EnableWindow(b, m.update_buttons(false)[i] as _);
+                EnableWindow(b, m.update_buttons(true)[i] as _);
             }
-            v.label(p, m.update_hint(), [17, y + 45, 664, 55])?;
+            v.label(p, &m.update_hint(), [17, y + 45, 664, 55])?;
             v.hint = v.layout.last().unwrap().0;
             v.label(
                 hwnd,
@@ -547,6 +549,11 @@ impl View {
             }
         }
     }
+    pub fn task_matches(&self, label: &str) -> bool {
+        let mut text = [0; 96];
+        let n = unsafe { GetWindowTextW(self.controls[&123], text.as_mut_ptr(), 96) };
+        String::from_utf16_lossy(&text[..n as usize]) == label
+    }
     pub fn sync(&mut self, m: &SettingsModel, now: u64) {
         unsafe {
             for id in HOLD..=DEVICE {
@@ -588,11 +595,42 @@ impl View {
                     );
                 }
             }
+            let focus = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus();
+            for (&id, &h) in &self.controls {
+                if (120..=122).contains(&id) {
+                    continue;
+                }
+                let enabled =
+                    !m.loading || id == CLOSE || (m.recovering && matches!(id, DEVICE | 123));
+                if focus == h && (!enabled || (id == 123 && m.gpu_task.is_empty())) {
+                    SetFocus(self.tabs);
+                }
+                EnableWindow(h, enabled as _);
+            }
+            let task = self.controls[&123];
+            if !self.task_matches(&m.gpu_task) {
+                SetWindowTextW(task, wide(&m.gpu_task).as_ptr());
+                ShowWindow(
+                    task,
+                    if m.gpu_task.is_empty() {
+                        SW_HIDE
+                    } else {
+                        SW_SHOWNOACTIVATE
+                    },
+                );
+            }
+            for (i, on) in m.update_buttons(true).into_iter().enumerate() {
+                let h = self.controls[&(120 + i as u16)];
+                if focus == h && (!on || m.loading) {
+                    SetFocus(self.tabs);
+                }
+                EnableWindow(h, (on && !m.loading) as _);
+            }
             let status = m.update_text();
             if status != self.last {
                 SetWindowTextW(self.status, wide(&status).as_ptr());
                 self.last = status;
-                SetWindowTextW(self.hint, wide(m.update_hint()).as_ptr());
+                SetWindowTextW(self.hint, wide(&m.update_hint()).as_ptr());
                 self.reflow();
             }
             for id in [CAP_HOLD, CAP_TOGGLE] {
