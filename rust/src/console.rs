@@ -287,6 +287,9 @@ fn prepare(c: &Cli, dir: &Path, log: &Reporter) -> Result<(Engine, Vad)> {
                 win::trim();
                 e.transcribe(&[0.; 16000])?;
             }
+            // Always test the actual session before installing the input hook,
+            // including portable, custom paths and CPU fallback after GPU failure.
+            crate::answer::validate(crate::answer::measure(&mut e)?)?;
             Ok(e)
         };
         let engine = match open(device) {

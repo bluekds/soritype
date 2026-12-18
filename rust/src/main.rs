@@ -139,6 +139,12 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
     *stage = 5;
     engine.transcribe(&[0.; 16000])?;
     let p = vad.step(&[0.; 512])?;
+    let start = std::time::Instant::now();
+    let rate = soritype::answer::measure(&mut engine)?;
+    let ms = start.elapsed().as_secs_f64() * 1000.;
+    *stage = soritype::answer::WRONG;
+    soritype::answer::validate(rate)?;
+    *stage = 5;
     if let Some(hash) = before
         && fingerprint().is_ok_and(|after| after == hash)
         && let Ok(mut file) =
@@ -148,7 +154,7 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
     }
     let _ = writeln!(
         std::io::stdout(),
-        "OK: {:?}, 1 s silence, Silero {p}",
+        "OK: {:?}, 1 s silence, Silero {p}, CER={rate:.6} answer_ms={ms:.3}",
         opts.device
     );
     Ok(())

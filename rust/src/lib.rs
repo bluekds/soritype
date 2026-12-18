@@ -3,6 +3,7 @@ compile_error!(
     "soritype requires +crt-static. Build from rust/ with the checked-in Cargo configuration."
 );
 
+pub mod answer;
 pub mod audio;
 pub mod clean;
 pub mod config;

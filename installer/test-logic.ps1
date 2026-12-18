@@ -107,6 +107,7 @@ try {
     Assert-Sori ($iss.Contains("ReusingGPU := Mode='reuse';") -and $iss.Contains("if (Chosen='cuda') and not ReusingGPU then begin")) 'reuse must only reserve base space'
     Assert-Sori ($iss -match "(?s)Mode='reuse';\s+CheckSpace\(True\).*Fetch\('reuse'\).*Rc=13.*Fetch\('download'\).*CheckSpace\(False\)") 'recheck download and file copy'
     Assert-Sori ($iss.Contains('ConfirmUninstall=') -and !$iss.Contains("SuppressibleMsgBox('개인 모델")) 'single confirmation'
+    Assert-Sori ($iss.Contains('if Rc=6 then Rc := 14;') -and $iss.Contains('14: Result :=') -and $iss.Contains('Result := Failure(Rc);') -and $iss.Contains("if (Result<>'') and Stopped then Restore(Relaunch);")) 'wrong result before file copy'
     'PASS ownership, link/Run arguments, GPU hard links, locked-file retry, directory/ZIP import and rollback'
 } finally {
     Remove-SoriTree $env:TEMP $base

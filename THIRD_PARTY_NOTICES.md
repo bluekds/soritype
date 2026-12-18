@@ -8,6 +8,7 @@ The setup, update and portable packages include the following files. Notices are
 
 | Component | License and files |
 |---|---|
+| [FLEURS](https://huggingface.co/datasets/google/fleurs), Google and FLEURS contributors (Conneau et al., 2022) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The executable includes Korean (ko_kr) test example 58 in full (6.90 s), converted to 16 kHz mono signed 16-bit PCM, and its Korean reference transcript for self-testing. |
 | ONNX Runtime 1.32.0 core and shared provider | MIT, `ORT-LICENSE` and `ORT-ThirdPartyNotices.txt` |
 | PortAudio (non-ASIO x64 DLL from sounddevice) | MIT, `PortAudio-LICENSE.txt` ([upstream](https://github.com/PortAudio/portaudio/blob/master/LICENSE.txt)) |
 | Rust standard library and linked crates | `COPYRIGHT-library.html`, `Rust-MIT.txt`, `Rust-Apache-2.0.txt`, `Rust-crates.txt` (generated from the locked Windows dependency graph) |

@@ -4,22 +4,64 @@
 
 Inno Setup 6.7.4, x64 Windows, 앱 패키지 1.6.0-alpha.1 기준이다. 이번 작업은 컴파일과 정적 검사, 분리한 기능 시험까지 진행했다. **설치기·제거기와 실제 앱은 실행하지 않았다.** 현재 출력은 미리보기용이다. Python 1.5.0의 자동 업데이트 목록에 노출할 때는 Cargo 버전을 정식 세 자리 숫자로 올리고 다시 빌드해야 한다. 미리보기 파일의 이름만 바꾸면 안 된다.
 
-작업 폴더의 `.cache/tmp/finish4b/a`와 `b`에 같은 도구·입력·Cargo 캐시로 build.ps1을 두 번 실행했다. 아래 세 파일 모두 두 번의 크기와 SHA-256이 같았다. 다른 PC에서의 클린 빌드는 미검증이다.
+작업 폴더의 `.cache/tmp/answer4b/a`와 `b`에 같은 도구·입력·Cargo 캐시로 build.ps1을 두 번 실행했다. 아래 세 파일 모두 두 번의 크기와 SHA-256이 같았다. 다른 PC에서의 클린 빌드는 미검증이다.
 
 | 파일 | 바이트 | SHA-256 | 내장 파일 |
 |---|---:|---|---:|
-| soritype-setup-1.6.0-alpha.1.exe | 12,487,876 | `C0A5D33471F2C5D249D268B02AE2FC642DD0DD5DD0D3110E75A625C93E09FF5B` | 27 |
-| soritype-update-1.6.0-alpha.1.exe | 12,486,745 | `B5CF9CA3D4E3B5D131AF3B5E71E0A4C929F5516AD3816409EDEF515A4CDB9225` | 25 |
-| soritype-portable-1.6.0-alpha.1.zip | 12,735,818 | `C7A44A0E6DAAC320FBEFBA2F9C8896C4729B31A9B298982162E5BE3F258DCE13` | 24 |
+| soritype-setup-1.6.0-alpha.1.exe | 12,593,624 | `98FDA83044545858BD30BCEA9C8BF1DA1D6BFFF3B0A1F6A867715B7243DEB80A` | 27 |
+| soritype-update-1.6.0-alpha.1.exe | 12,592,481 | `34944A52F7BC0963E31D0EFDFC518DF4FF4778BB3BB0C41A342429EA046E4DE7` | 25 |
+| soritype-portable-1.6.0-alpha.1.zip | 12,861,802 | `797D1DE309F15D7F1F37F5D31A8CD9104E54BADBAE5E9D9EEA133D399B47831D` | 24 |
 
-- 공통 24개(35,220,383 B)는 exe, ORT 코어와 shared, VC DLL 4개, PortAudio, manifest, 설치 지원 파일 3개, 고지 9개, Silero와 모델 고지 2개다. 업데이트에는 설치 표식 `soritype.install`이 추가되고 신규 설치에는 기본 사전과 루트 setup.cmd도 들어간다. portable에는 설치 표식이 없다. ASR 가중치·Python·GPU DLL·측정용 바이너리는 세 파일 모두에 넣지 않았다.
+- 공통 24개(35,444,986 B)는 exe, ORT 코어와 shared, VC DLL 4개, PortAudio, manifest, 설치 지원 파일 3개, 고지 9개, Silero와 모델 고지 2개다. 업데이트에는 설치 표식 `soritype.install`이 추가되고 신규 설치에는 기본 사전과 루트 setup.cmd도 들어간다. portable에는 설치 표식이 없다. ASR 가중치·Python·GPU DLL·측정용 바이너리는 세 파일 모두에 넣지 않았다.
 - `installer/check-packages.py`는 Inno 6.7 헤더의 CRC를 확인하고 LZMA 메타데이터를 풀어 목적지 문자열, 파일 수, 원본 크기와 SHA-256 레코드를 비교한다. 실행 파일의 실제 추출 동작은 따로 시험해야 한다. ZIP은 항목별 내용을 직접 읽어 대조했다. `payload.json`, `setup-list.txt`, `update-list.txt`, `*-build.log`는 검수용이므로 배포하지 않는다.
 - `-Version 0.0.0` 거부, Rust `-UpdateOnly` 별도 컴파일과 목록 검사, Python `-Python -UpdateOnly` 빌드(1.5.0, 독립 검수 시 4,045,903 B)도 통과했다. Python 판은 재현 빌드 대상이 아니다. 업데이트 상한은 67,108,864 B다. Python 전체판 빌드는 이번에 실행하지 않았다.
-- Rust 기본 77개, 재생 ID 75개, 기존 별도 6개와 manifest·기동 비용, GitHub 목록 GET 통과. 숨김 창 96/120/144/192 DPI 잘림 0, 타이머·창 1→0, GDI/USER 17/7→17/7. fmt, clippy 전체 기능, release 경로 검사, CPU·CUDA smoke 통과. 기록은 `.cache/tmp/finish4b/`에 있다.
+- Rust 기본 78개, 재생 ID 75개, 기존 별도 6개와 manifest·기동 비용, GitHub 목록 GET 통과. 숨김 창 96/120/144/192 DPI 잘림 0, 타이머·창 1→0, GDI/USER 17/7→17/7. fmt, clippy 전체 기능, release 경로 검사, CPU·CUDA smoke 통과. 기록은 `.cache/tmp/answer4b/`에 있다.
 - `installer/test-logic.ps1`은 가짜 경로(한글·공백·대괄호), 타 설치·인자 구별, 링크·Run 소유 판정과 옵션 변환(PowerShell), 실제 임시 GPU 하드 링크·교체·복구, 읽기 전용 파일·잠금 해제 후 재시도, 합성 모델 폴더와 ZIP, 두 번째 배치 실패 및 필수 파일 누락 시 보존을 확인했다. 실제 COM·레지스트리와 Pascal 코드를 실행한 시험은 아니다.
 - GPU 단독 업데이트 경로는 별도 임시 폴더에서 4a의 공개 v1과 개발 DLL·라이선스 파일로 확인했다. 기존 라이브러리가 없으면 `--runtime-only reuse`가 종료 13과 `consent_required`를 반환했다. 임시 이전 버전 아래에 검증된 멤버를 연결하자 다운로드 없이 자식 CUDA 자체 시험 및 새 runtime 게시가 종료 0으로 완료됐다.
 
-- 마무리 검수 N1~6에서 시험용 업데이트 `TEST-ONLY-no-ready-1.6.0-alpha.1.exe`(12,487,061 B, SHA-256 `B507D6214EFE64F7FACC34F8BAB2F92CA37A6ABA73E39F5D76256148F150A632`)를 별도로 컴파일했다. 일반 check-paths와 배포 출력 폴더 지정은 모두 거부됐다. test-logic으로 중단된 GPU 교체와 미완료 Commit을 복구했고 공간 검사 순서와 단일 확인 문구는 소스에서 검사했다. 실제 공간 부족·제거 동작과 120초 대기는 미검증이다.
+- 정답 검사 추가 전의 마무리 검수 N1~6에서 시험용 업데이트 `TEST-ONLY-no-ready-1.6.0-alpha.1.exe`(12,487,061 B, SHA-256 `B507D6214EFE64F7FACC34F8BAB2F92CA37A6ABA73E39F5D76256148F150A632`)를 별도로 컴파일했다. 일반 check-paths와 배포 출력 폴더 지정은 모두 거부됐다. test-logic으로 중단된 GPU 교체와 미완료 Commit을 복구했고 공간 검사 순서와 단일 확인 문구는 소스에서 검사했다. 실제 공간 부족·제거 동작과 120초 대기는 미검증이다.
+
+## FLEURS 정답 확인
+
+1초 무음 ASR과 Silero 512샘플 검사를 유지하고 공개 FLEURS ko_kr test 58번 전체 6.90초를 같은 세션에서 받아쓴다. 입력은 공개 비교 자료 `58.pcm`의 전체 110,400개 f32 샘플에 32,768을 곱하고 반올림·포화한 16 kHz mono signed PCM16LE다. `src/fleurs-ko-58.pcm`은 220,800 B, SHA-256 `C3142EFF0749298D8FB8DD03DBABBB3CF1D1C53505AF69490C5B0E1A71A54F5E`다. 출처와 CC BY 4.0 고지는 THIRD_PARTY_NOTICES.md에 있다.
+
+기준은 공개 test.jsonl 59행의 “소방 구조 대원들이 결국 오후 11시 35분까지 불을 껐다.”다. 양쪽 문자열에서 유니코드 문자·숫자만 남기고 편집 거리를 기준 24자로 나눈다. CER ≤ 0.20은 4개 오류(16.67%)까지 허용하며 5개(20.83%)부터 거부한다. 모델별 표기 차이를 허용하되 빈 문자열과 “危危危…” 같은 반복 오인식을 차단하는 기능 점검이다. 11·35를 모두 한글로 바꾼 경우도 단위 시험에서 거부한다. 숫자 한 글자만 틀리는 오류나 전체 한국어 품질까지 검출하는 기준은 아니다.
+
+0번 앞 5초는 발화가 잘리고 공개 모델 출력과 개인 모델의 차이가 31.25%여서 제외했다. 58번은 전체 발화이며 작업반장의 Python 사전 측정에서 공개 CPU·GPU, 개인 GPU의 CER이 모두 0이었다.
+
+| Rust release 모델 | 횟수 | CER | 추가 검사 중앙값 | 전체 자체 시험 중앙값 |
+|---|---:|---:|---:|---:|
+| 공개 CPU int8 | 5 | 0 | 136.4 ms | 1,683 ms |
+| 공개 CUDA gpu_int8 | 5 | 0 | 79.9 ms | 2,122 ms |
+| 개인 GPU 모델(작업반장 측정) | 3 | 0 | 84.7 ms | 미측정 |
+
+공개 모델은 CPU와 CUDA를 번갈아 새 프로세스로 실행했다. 추가 검사 시간은 무음과 Silero 직후부터 PCM 변환·인식·CER 산출까지의 answer_ms다. 전체 시간은 프로세스 실행부터 종료까지이며 설치기 증명 해시 계산은 제외했다. 원시 기록은 작업 폴더의 .cache/tmp/answer4b/bench.csv에 있다. smoke.ps1은 모델 사본의 어휘를 같은 길이의 X 목록으로 바꿔 추론이 성공해도 코드 6으로 끝나는지 확인한다.
+
+저장소 루트에서 아래 명령으로 공개 모델을 다시 확인한다. $f와 CARGO_TARGET_DIR는 아래 빌드 절과 같이 지정한다.
+
+```powershell
+$env:CUDA_CACHE_DISABLE=1
+1..5 | ForEach-Object {
+    foreach ($d in 'cpu','cuda') {
+        & "$env:CARGO_TARGET_DIR\release\soritype.exe" --self-test --device $d --runtime "$f\.cache\soritype-runtime\$d" --models "$pwd\models" | Out-String
+        if ($LASTEXITCODE) {throw "self-test $LASTEXITCODE"}
+    }
+}
+```
+
+| --self-test 종료 코드 | 의미 |
+|---:|---|
+| 0 | 무음, Silero, 정답 확인 모두 통과 |
+| 2 | 인자 오류 |
+| 3 | DLL 또는 EP 초기화 실패 |
+| 4 | 모델 로드 오류 |
+| 5 | 추론 실행 실패 |
+| 6 | 추론은 완료됐지만 정답 CER 초과 |
+
+Inno는 CPU 사전 시험의 6만 내부 안내 번호 14로 바꿔 --fetch의 6(네트워크)과 구분한다. 1.5.0 전환은 [Files] 전에 멈추며 /relaunch=1이면 이전 앱을 다시 시작한다. GPU 준비·모델 받기의 자식 시험은 0만 성공하고 --fetch는 자체 시험 실패를 8로 보고한다. 실패 시 시험 증명은 만들지 않는다.
+
+기존 provision은 공개 CPU, CPU 모델도 있는 GPU 설치, --model·--runtime 직접 지정, 설치기 증명 또는 캐시 적중 시 새 시험 프로세스를 띄우지 않을 수 있다. 설치판·portable·콘솔 모두 console::prepare가 실제 세션 예열 후 같은 정답 검사를 실행한다. GPU 실패 후 CPU 재시도도 독립적으로 검사하며 통과한 뒤에만 Hook::start, 출력 스레드, ready에 도달한다. 따라서 별도 프로세스 생략 시에도 실패한 세션의 글이 입력되지 않는다. ARM64 차단 분기는 추가하지 않았다. ARM64 실기와 실제 앱·설치기는 이번 시험에 포함하지 않았다.
+
 
 ## 검수 반영과 복구 범위
 
@@ -54,22 +96,22 @@ $env:TEMP=$env:TMP="$f\.cache\tmp"
 $env:CARGO_TARGET_DIR="$env:TEMP\soritype-target"
 $env:PYTHONDONTWRITEBYTECODE=1
 $env:CUDA_CACHE_DISABLE=1
-$out="$env:TEMP\finish4b\a"
+$out="$env:TEMP\answer4b\a"
 $ver='1.6.0-alpha.1'
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\test-logic.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Version $ver -Out $out
 if ($LASTEXITCODE) { throw 'build failed' }
 & "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" $out $ver
-$second="$env:TEMP\finish4b\b"
+$second="$env:TEMP\answer4b\b"
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Version $ver -Out $second
 if ($LASTEXITCODE) { throw 'second build failed' }
 & "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" $second $ver
 foreach ($file in Get-ChildItem -LiteralPath $out -Filter 'soritype-*') {
     if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path $second $file.Name)).Hash) {throw $file.Name}
 }
-powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Version $ver -UpdateOnly -Out "$env:TEMP\finish4b\update"
-& "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" "$env:TEMP\finish4b\update" $ver --update-only
-powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Python -UpdateOnly -Out "$env:TEMP\finish4b\legacy"
+powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Version $ver -UpdateOnly -Out "$env:TEMP\answer4b\update"
+& "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" "$env:TEMP\answer4b\update" $ver --update-only
+powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Python -UpdateOnly -Out "$env:TEMP\answer4b\legacy"
 ```
 
 Rust 회귀 검사는 `rust/STAGE4A.md`의 재실행 블록을 따른다. 측정용 빌드 후 배포 빌드를 다시 만들어야 한다. --ignored는 문서에 지정한 대상에 한정한다.
@@ -104,7 +146,7 @@ $t="$f\.cache\tmp\install-test"
 $b="$t\backup"
 $logs="$t\logs"
 New-Item -ItemType Directory -Force -Path $b,$logs | Out-Null
-$pkg="$f\.cache\tmp\finish4b\a"
+$pkg="$f\.cache\tmp\answer4b\a"
 $setup="$pkg\soritype-setup-1.6.0-alpha.1.exe"
 $update="$pkg\soritype-update-1.6.0-alpha.1.exe"
 $legacy="$t\packages\soritype-setup-1.5.0.exe"

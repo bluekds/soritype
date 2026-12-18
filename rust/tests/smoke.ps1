@@ -61,6 +61,18 @@ try {
     foreach ($d in 'cpu','cuda') {
         Test-SoritypeCommand 0 @('--self-test','--device',$d,'--runtime',"$rt\$d",'--models',$models)
     }
+    # Keep the output shape valid but deliberately detokenize every prediction incorrectly.
+    $wrong="$fake\wrong"
+    [void][IO.Directory]::CreateDirectory("$wrong\int8")
+    try {
+        foreach($name in 'encoder.onnx','decoder.onnx','mel_filters.npy'){
+            [IO.File]::Copy("$models\int8\$name","$wrong\int8\$name")
+        }
+        [IO.File]::Copy("$models\silero_vad.onnx","$wrong\silero_vad.onnx")
+        $count=([IO.File]::ReadAllText("$models\int8\vocab.json") | ConvertFrom-Json).Count
+        [IO.File]::WriteAllText("$wrong\int8\vocab.json",('['+('"X",' * ($count-1))+'"X"]'))
+        Test-SoritypeCommand 6 @('--self-test','--device','cpu','--runtime',"$rt\cpu",'--models',$wrong)
+    } finally { [IO.Directory]::Delete($wrong,$true) }
     # Inspect only this probe's own dependency paths, including lazy CUDA imports.
     $probe = Start-Process -FilePath $app -WindowStyle Hidden -PassThru -ArgumentList (
         '--self-test --device cuda --runtime "' + $rt + '\cuda" --models "' + $models + '"')

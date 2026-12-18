@@ -460,6 +460,7 @@ begin
     3: Result := 'DLL 또는 실행 장치를 초기화하지 못했습니다.';
     4: Result := '기존 모델을 읽을 수 없습니다.';
     5: Result := '모델 추론 시험에 실패했습니다.';
+    14: Result := '음성 인식 자체 시험 결과가 틀렸습니다. 모델과 장치 호환성을 확인하세요.';
     6: Result := '다운로드에 실패했습니다. 연결을 확인하세요.';
     7: Result := '다운로드를 취소했습니다.';
     8: Result := '장치 또는 모델 자체 시험에 실패했습니다. GPU 드라이버와 지원 범위를 확인하세요.';
@@ -538,6 +539,8 @@ begin
         DeleteFile(Work+'\self-test.sha256');
         if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
           '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+Work+'\runtime\setup.ps1" -InstallRoot "'+Root+'" -Action Test',Work,SW_HIDE,ewWaitUntilTerminated,Rc) then Rc := 3;
+        { self-test code 6 is distinct from fetch network error 6. }
+        if Rc=6 then Rc := 14;
       end;
     end else begin
       if DevicePage.SelectedValueIndex=1 then Chosen := 'cuda';
