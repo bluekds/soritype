@@ -117,7 +117,6 @@ var
   DevicePage: TInputOptionWizardPage;
   Progress: TOutputProgressWizardPage;
   LaunchBox: TNewCheckBox;
-  StopButton: TNewButton;
 
 function Norm(S: String): String;
 begin
@@ -353,12 +352,12 @@ begin
   if not Result then SuppressibleMsgBox('기존 soritype 설치 위치를 확인하세요. 신규 설치는 전체 설치 파일을 사용하세요.',mbError,MB_OK,IDOK);
 end;
 
-procedure StopTransfer(Sender: TObject);
+procedure StopTransfer;
 begin
-  if Fetching then begin
+  if Fetching and not Cancelled then begin
     Cancelled := True;
     SaveStringToFile(Work+'\cancel','stop',False);
-    StopButton.Enabled := False;
+    WizardForm.CancelButton.Enabled := False;
   end;
 end;
 
@@ -372,12 +371,6 @@ begin
   if not IsArm64 then DevicePage.Add('NVIDIA GPU (CUDA 13, 모델과 라이브러리 최대 1,448 MB)');
   DevicePage.SelectedValueIndex := 0;
   Progress := CreateOutputProgressPage('soritype 준비','모델과 실행 파일을 확인합니다.');
-  StopButton := TNewButton.Create(Progress);
-  StopButton.Parent := Progress.Surface;
-  StopButton.Top := ScaleY(115);
-  StopButton.Width := ScaleX(130);
-  StopButton.Caption := '다운로드 취소';
-  StopButton.OnClick := @StopTransfer;
   LaunchBox := TNewCheckBox.Create(WizardForm);
   LaunchBox.Parent := WizardForm.FinishedPage;
   LaunchBox.Left := WizardForm.FinishedLabel.Left;
@@ -396,7 +389,7 @@ begin
   if Fetching then begin
     Cancel := False;
     Confirm := False;
-    StopTransfer(nil);
+    StopTransfer;
   end;
 end;
 
@@ -496,10 +489,20 @@ begin
   end;
 end;
 
+function EnableWindow(hWnd: HWND; Enable: Boolean): Boolean;
+  external 'EnableWindow@user32.dll stdcall';
+
+function GetSystemMenu(hWnd: HWND; Revert: Boolean): THandle;
+  external 'GetSystemMenu@user32.dll stdcall';
+function EnableMenuItem(Menu: THandle; Item, Flags: Cardinal): Integer;
+  external 'EnableMenuItem@user32.dll stdcall';
+
 procedure OnOutput(const S: String; const Error, FirstLine: Boolean);
 var N, Total: Integer;
 begin
   if WizardSilent or Error or (Field(S,'event')<>'progress') then exit;
+  { ExecAndLogOutput disables the wizard while waiting for the child. }
+  if Fetching then EnableWindow(WizardForm.Handle,True);
   N := StrToIntDef(Field(S,'received'),0);
   Total := StrToIntDef(Field(S,'total'),0);
   Progress.SetText(Field(S,'id')+'   '+IntToStr(N div 1000000)+' / '+IntToStr(Total div 1000000)+' MB',
@@ -508,27 +511,46 @@ begin
 end;
 
 function Fetch(Mode: String): Integer;
-var Args, Models: String; Rc: Integer;
+var Args, Models, OldCaption: String; Rc, OldWidth, OldLeft: Integer;
 begin
   ReusingGPU := Mode='reuse';
   CheckSpace(True);
   RetryDelete(Work+'\self-test.sha256');
   RetryDelete(Work+'\cancel');
-  StopButton.Enabled := True;
   Fetching := True;
   Cancelled := False;
   Models := Work+'\models';
   if Existing then Models := Root+'\models';
   Args := '--fetch --installer-proof --models "'+Models+'" --runtime "'+Work+'\runtime" --device '+Chosen+' --cancel-file "'+Work+'\cancel"';
   if Mode<>'' then Args := Args+' --runtime-only '+Mode;
-  if not WizardSilent then Progress.Show;
+  if not WizardSilent then begin
+    OldCaption := WizardForm.CancelButton.Caption;
+    OldWidth := WizardForm.CancelButton.Width;
+    OldLeft := WizardForm.CancelButton.Left;
+  end;
   try
+    if not WizardSilent then begin
+      Progress.Show;
+      { psNoButtons hides Cancel and disables SC_CLOSE. Inno routes Close
+        through CancelButtonClick only when Cancel can take focus. }
+      WizardForm.CancelButton.Caption := '다운로드 취소';
+      WizardForm.CancelButton.Left := OldLeft+OldWidth-ScaleX(130);
+      WizardForm.CancelButton.Width := ScaleX(130);
+      WizardForm.CancelButton.Enabled := True;
+      WizardForm.CancelButton.Visible := True;
+      EnableMenuItem(GetSystemMenu(WizardForm.Handle,False),$F060,0);
+    end;
     if not ExecAndLogOutput(Work+'\soritype.exe',Args,Work,SW_HIDE,ewWaitUntilTerminated,Rc,@OnOutput) then Rc := 3;
     if Cancelled then Rc := 7;
     Result := Rc;
   finally
+    if not WizardSilent then begin
+      WizardForm.CancelButton.Caption := OldCaption;
+      WizardForm.CancelButton.Left := OldLeft;
+      WizardForm.CancelButton.Width := OldWidth;
+      Progress.Hide;
+    end;
     Fetching := False;
-    if not WizardSilent then Progress.Hide;
   end;
 end;
 
@@ -699,16 +721,25 @@ begin
   if not Result then SuppressibleMsgBox('설치 위치나 실행 중인 앱을 확인할 수 없습니다.',mbError,MB_OK,IDOK);
 end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var I, Rc: Integer;
+var I, Rc: Integer; FailureMessage: String;
 begin
   if CurUninstallStep=usUninstall then begin
     Work := ExpandConstant('{tmp}');
-    WriteSupport;
-    if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
-      '-NoProfile -NonInteractive -Command "$ErrorActionPreference=''Stop''; foreach($n in ''paths.ps1'',''setup.ps1''){[IO.File]::WriteAllBytes((Join-Path $pwd $n),[Convert]::FromBase64String([IO.File]::ReadAllText((Join-Path $pwd ($n+''.b64'')))))}"',
-      Work,SW_HIDE,ewWaitUntilTerminated,Rc) or (Rc<>0) then RaiseException('제거 도구 준비 실패');
-    if not SaveStringToFile(Work+'\uninstall-only','1',False) or not Helper(Work+'\setup.ps1','Remove') then RaiseException('기존 앱 또는 데이터 폴더 정리 실패. 잠금을 해제한 뒤 다시 시도하세요.');
-    Snapshot;
+    FailureMessage := '제거 도구 준비 실패';
+    try
+      WriteSupport;
+      if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
+        '-NoProfile -NonInteractive -Command "$ErrorActionPreference=''Stop''; foreach($n in ''paths.ps1'',''setup.ps1''){[IO.File]::WriteAllBytes((Join-Path $pwd $n),[Convert]::FromBase64String([IO.File]::ReadAllText((Join-Path $pwd ($n+''.b64'')))))}"',
+        Work,SW_HIDE,ewWaitUntilTerminated,Rc) or (Rc<>0) then RaiseException(FailureMessage);
+      FailureMessage := '기존 앱 또는 데이터 폴더 정리 실패. 잠금을 해제한 뒤 다시 시도하세요.';
+      if not SaveStringToFile(Work+'\uninstall-only','1',False) or not Helper(Work+'\setup.ps1','Remove') then RaiseException(FailureMessage);
+      FailureMessage := '바로 가기를 확인할 수 없습니다. 잠금을 해제한 뒤 다시 시도하세요.';
+      Snapshot;
+    except
+      Log(GetExceptionMessage);
+      SuppressibleMsgBox(FailureMessage,mbError,MB_OK,IDOK);
+      Abort;
+    end;
     if RunMine then RegDeleteValue(HKCU,RunKey,'soritype');
     for I := 0 to 2 do if Owned[I] then RetryDelete(Links[I]);
   end;

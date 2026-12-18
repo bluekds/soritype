@@ -487,7 +487,6 @@ impl App {
                         let _ = keys.send(Input::Quit);
                         continue;
                     }
-                    self.model.loading = false;
                     if self.plan.using_gpu && !gpu {
                         if let Some(driver) = &self.plan.driver {
                             let _ = crate::update::gpu::record(&self.base, driver, Some(5));
@@ -506,7 +505,7 @@ impl App {
                     ));
                     self.model.values = s;
                     self.model.mics = mics;
-                    self.model.gpu = gpu;
+                    self.model.engine_ready(gpu);
                     self.model.gpu_task = self.plan.label.clone();
                     if self.plan.managed && !gpu && self.plan.auto {
                         self.model.gpu_task = "GPU 준비 대기 중".into();

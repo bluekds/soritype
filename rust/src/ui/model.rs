@@ -265,6 +265,18 @@ impl SettingsModel {
             "저장소에서 쓰고 있다면 git pull 후 setup.cmd를 실행하세요.".into()
         }
     }
+    pub fn engine_ready(&mut self, gpu: bool) {
+        self.gpu = gpu;
+        self.loading = false;
+    }
+    pub fn footer(&self) -> String {
+        let device = if self.loading {
+            "준비 중"
+        } else {
+            self.device()
+        };
+        format!("soritype {VERSION} · 음성 인식: {device}")
+    }
     pub fn device(&self) -> &'static str {
         if self.gpu { "GPU" } else { "CPU" }
     }

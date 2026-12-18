@@ -16,6 +16,8 @@ pub(super) struct View {
     scroll: i32,
     limit: i32,
     layout: Vec<(HWND, [i32; 4], bool)>,
+    footer: HWND,
+    last_footer: String,
     status: HWND,
     hint: HWND,
     last: String,
@@ -81,6 +83,8 @@ impl View {
                 scroll: 0,
                 limit,
                 layout: vec![],
+                footer: null_mut(),
+                last_footer: m.footer(),
                 status: null_mut(),
                 hint: null_mut(),
                 last: String::new(),
@@ -272,11 +276,8 @@ impl View {
             }
             v.label(p, &m.update_hint(), [17, y + 45, 664, 55])?;
             v.hint = v.layout.last().unwrap().0;
-            v.label(
-                hwnd,
-                &format!("soritype {VERSION} · 음성 인식: {}", m.device()),
-                [16, 416, 310, 32],
-            )?;
+            v.label(hwnd, &m.footer(), [16, 416, 310, 32])?;
+            v.footer = v.layout.last().unwrap().0;
             v.label(
                 hwnd,
                 "바꾼 설정은 바로 적용되고 저장됩니다.",
@@ -625,6 +626,11 @@ impl View {
                     SetFocus(self.tabs);
                 }
                 EnableWindow(h, (on && !m.loading) as _);
+            }
+            let footer = m.footer();
+            if footer != self.last_footer {
+                SetWindowTextW(self.footer, wide(&footer).as_ptr());
+                self.last_footer = footer;
             }
             let status = m.update_text();
             if status != self.last {

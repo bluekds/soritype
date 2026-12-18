@@ -7,6 +7,19 @@ use soritype::{
 use std::cell::RefCell;
 
 #[test]
+fn footer_tracks_running_engine() {
+    let mut m = SettingsModel::default();
+    m.loading = true;
+    assert!(m.footer().ends_with("음성 인식: 준비 중"));
+    m.engine_ready(true);
+    assert_eq!(m.footer(), format!("soritype {VERSION} · 음성 인식: GPU"));
+    m.restarting = Some(false);
+    assert!(m.footer().ends_with("음성 인식: GPU"));
+    m.engine_ready(false);
+    assert!(m.footer().ends_with("음성 인식: CPU"));
+}
+
+#[test]
 fn controls() {
     let mut m = SettingsModel::default();
     m.mics.push((2, "마이크".into()));

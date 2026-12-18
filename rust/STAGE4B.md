@@ -5,18 +5,18 @@
 
 ## 결과
 
-Inno Setup 6.7.4, x64 Windows, 앱 패키지 1.6.0-alpha.1 기준이다. 이번 작업은 컴파일과 정적 검사, 분리한 기능 시험까지 진행했다. **설치기·제거기와 실제 앱은 실행하지 않았다.** 현재 출력은 미리보기용이다. Python 1.5.0의 자동 업데이트 목록에 노출할 때는 Cargo 버전을 정식 세 자리 숫자로 올리고 다시 빌드해야 한다. 미리보기 파일의 이름만 바꾸면 안 된다.
+Inno Setup 6.7.4, x64 Windows, 앱 패키지 1.6.0-alpha.1 기준이다. 실제 설치 기록은 b206a45 기준이며, 수정본(a4)은 다운로드 취소·첫 설정 창 표시·제거 실패 안내를 실제로 다시 확인했다. 현재 출력은 미리보기용이다. Python 1.5.0의 자동 업데이트 목록에 노출할 때는 Cargo 버전을 정식 세 자리 숫자로 올리고 다시 빌드해야 한다. 미리보기 파일의 이름만 바꾸면 안 된다.
 
-작업 폴더의 `.cache/tmp/armbuild/a3`와 `b3`에서 `-Arch both`로 빌드한 네 파일의 크기와 SHA-256이 각각 일치했다. 다른 PC에서의 클린 빌드는 미검증이다.
+작업 폴더의 `.cache/tmp/armbuild/a4`와 `b4`에서 `-Arch both`로 빌드한 네 파일의 크기와 SHA-256이 각각 일치했다. 다른 PC에서의 클린 빌드는 미검증이다.
 
 | 파일 | 바이트 | SHA-256 | 내장 파일 |
 |---|---:|---|---:|
-| soritype-portable-1.6.0-alpha.1-arm64.zip | 12,305,634 | `8B661A9CA918301EE9AE38B9755B580607ADCB533088E28DA8F7AC4B0CCC3B95` | 23 |
-| soritype-portable-1.6.0-alpha.1-x64.zip | 12,863,303 | `5F3554E19D4E0E606E38C52188DE53AE7CD91CD8C9ABE3E91566BAC12AF18655` | 24 |
-| soritype-setup-1.6.0-alpha.1.exe | 20,812,285 | `1E1650431A9738438538068F9E968602A8CF8F12D2C081F9CDBA51801C322FA0` | 35 |
-| soritype-update-1.6.0-alpha.1.exe | 20,811,179 | `64967C86992C783E7EFFBE720DF894BEA921AD3741E67DA47C9F547E653D3EA8` | 33 |
+| soritype-portable-1.6.0-alpha.1-arm64.zip | 12,306,053 | `673798358E2A99274EF0305A56DF55568C64D737BE9976153455B8542D38D8D1` | 23 |
+| soritype-portable-1.6.0-alpha.1-x64.zip | 12,863,905 | `9E9984C1C61DF778E886F64910D7E7051DCBDF97BA593180A8E52ED9EE6C7981` | 24 |
+| soritype-setup-1.6.0-alpha.1.exe | 20,813,703 | `C1B8DA73B2C98E57D3C0D25CDA820187D0950425CFBBE8D12B3EEA44B571670F` | 35 |
+| soritype-update-1.6.0-alpha.1.exe | 20,812,601 | `9C229F88A1BB2127EE35564E562DA79250CCED4BA3DDFC52F6D64D6ADCF6058C` | 33 |
 
-- 5a8cdcc와 비교해 설치 대상 중 변경된 파일은 두 아키텍처 모두 runtime/paths.ps1과 runtime/setup.ps1이다. 자동 실행 키·값이 없는 환경의 소유권 검사와 일시적인 파일 잠금 처리를 수정했다. 상세 시험과 재시도 범위는 [ARM64.md](ARM64.md)에 있다.
+- b206a45(a3)와 비교해 설치 경로는 그대로이며 x64와 ARM64 각각 soritype.exe만 바뀌었다. 공용 설치기에는 다운로드 취소와 제거 오류 처리 변경도 들어갔다.
 - 공용 설치기의 내장 파일 수는 양쪽 아키텍처의 파일을 합산하고 공통 파일은 한 번만 센다. 업데이트에는 설치 표식 `soritype.install`이 추가되고 신규 설치에는 기본 사전과 루트 setup.cmd도 들어간다. portable에는 설치 표식이 없다. ASR 가중치·Python·GPU DLL·측정용 바이너리는 네 파일 모두에 넣지 않았다.
 - `installer/check-packages.py`는 Inno 6.7 헤더의 CRC를 확인하고 LZMA 메타데이터를 풀어 목적지 문자열, 파일 수, 원본 크기와 SHA-256 레코드를 비교한다. 실행 파일의 실제 추출 동작은 따로 시험해야 한다. ZIP은 항목별 내용을 직접 읽어 대조했다. `payload-*.json`, `setup-list.txt`, `update-list.txt`, `*-build.log`는 검수용이므로 배포하지 않는다.
 - `-Version 0.0.0` 거부, Rust `-UpdateOnly` 별도 컴파일과 목록 검사, Python `-Python -UpdateOnly` 빌드(1.5.0, 독립 검수 시 4,045,903 B)도 통과했다. Python 판은 재현 빌드 대상이 아니다. 업데이트 상한은 67,108,864 B다. Python 전체판 빌드는 이번에 실행하지 않았다.
@@ -24,7 +24,16 @@ Inno Setup 6.7.4, x64 Windows, 앱 패키지 1.6.0-alpha.1 기준이다. 이번 
 - `installer/test-logic.ps1`은 가짜 경로(한글·공백·대괄호), 타 설치·인자 구별, 링크·Run 소유 판정과 옵션 변환(PowerShell), 실제 임시 GPU 하드 링크·교체·복구, 읽기 전용 파일·잠금 해제 후 재시도, 합성 모델 폴더와 ZIP, 두 번째 배치 실패 및 필수 파일 누락 시 보존을 확인했다. 실제 COM·레지스트리와 Pascal 코드를 실행한 시험은 아니다.
 - GPU 단독 업데이트 경로는 별도 임시 폴더에서 4a의 공개 v1과 개발 DLL·라이선스 파일로 확인했다. 기존 라이브러리가 없으면 `--runtime-only reuse`가 종료 13과 `consent_required`를 반환했다. 임시 이전 버전 아래에 검증된 멤버를 연결하자 다운로드 없이 자식 CUDA 자체 시험 및 새 runtime 게시가 종료 0으로 완료됐다.
 
-- 정답 검사 추가 전의 마무리 검수 N1~6에서 시험용 업데이트 `TEST-ONLY-no-ready-1.6.0-alpha.1.exe`(12,487,061 B, SHA-256 `B507D6214EFE64F7FACC34F8BAB2F92CA37A6ABA73E39F5D76256148F150A632`)를 별도로 컴파일했다. 일반 check-paths와 배포 출력 폴더 지정은 모두 거부됐다. test-logic으로 중단된 GPU 교체와 미완료 Commit을 복구했고 공간 검사 순서와 단일 확인 문구는 소스에서 검사했다. 실제 공간 부족·제거 동작과 120초 대기는 미검증이다.
+- 정답 검사 추가 전의 마무리 검수 N1~6에서 시험용 업데이트 `TEST-ONLY-no-ready-1.6.0-alpha.1.exe`(12,487,061 B, SHA-256 `B507D6214EFE64F7FACC34F8BAB2F92CA37A6ABA73E39F5D76256148F150A632`)를 별도로 컴파일했다. 일반 check-paths와 배포 출력 폴더 지정은 모두 거부됐다. test-logic으로 중단된 GPU 교체와 미완료 Commit을 복구했고 공간 검사 순서와 단일 확인 문구는 소스에서 검사했다. 당시 실제 공간 부족·제거 동작과 120초 대기는 미검증이었다.
+
+## b206a45 실제 설치 시험과 후속 수정
+
+- 개발 앱 실행 중 무인 설치는 5회 모두 다른 앱 종료를 안내했다. CPU 신규 설치는 int8만 받았고 Run·시작 메뉴 등록, 바탕 화면 링크 없음, 설정 창·트레이와 ready를 확인했다. 실행 중 무인 업데이트는 8초가 걸렸다. 모델 전송 없이 파일·Run을 유지했고 설정 창 없이 재시작해 ready에 도달했다.
+- onnxruntime.dll 읽기 잠금 상태에서 업데이트를 취소하면 종료 5, 파일 5개의 해시와 Run·링크가 유지됐다. 제거 거절은 종료 1로 변경이 없었다. .cache 파일을 배타 잠금하면 제거가 실패했고 잠금 해제 후 무인 재시도로 정리됐다.
+- NVIDIA 신규 설치는 약 2분이 걸렸다. gpu_int8만 받았고 CUDA DLL 로드와 전용 VRAM 1,032 MB를 확인했다. 무인 업데이트는 13초가 걸렸다. 전송 없이 onnxruntime_providers_cuda.dll 파일 ID가 유지됐고 .installer-* 잔여물이 없었다. 실행 중 제거에 성공했고 Run 내보내기는 시험 전과 같았다.
+- 진행 중 창이 비활성화되던 문제는 진행 콜백에서 창을 활성화하고 기본 취소 버튼과 닫기를 같은 취소 처리로 연결해 수정했다. 첫 설정 창의 CPU 오표시는 엔진 준비 전 ‘준비 중’, 준비 후 실제 장치를 표시하도록 바꿨다. 제거 실패 시 오류 원문은 로그에 남기고 안내 후 Abort로 중단한다.
+- 수정본(a4) 실제 확인: CPU 다운로드 중 ‘다운로드 취소’ 버튼과 창 닫기(X)가 각각 눌렸다. 둘 다 취소 문구를 표시하고 종료 7로 끝났으며 설치 폴더와 등록이 남지 않았다. NVIDIA 신규 설치 직후 첫 설정 창은 ‘음성 인식: GPU’를 표시했다. .cache 파일을 잠그고 제거하면 접두어 없는 안내 후 종료 1로 등록이 유지됐고, 잠금 해제 후 무인 재시도로 정리됐다. Run 내보내기는 시험 전과 같았다.
+- 설치기에서 준비 단계 예외는 PrepareToInstall의 실패 문구로 반환한다. ssPostInstall에서 GPU 런타임 게시, 바로 가기 COM 작업, 자동 실행 등록에 실패하면 복구 후 예외를 다시 던지므로 Inno 오류 접두어가 표시될 수 있다.
 
 ## FLEURS 정답 확인
 
@@ -101,13 +110,13 @@ $env:TEMP=$env:TMP="$f\.cache\tmp"
 $env:CARGO_TARGET_DIR="$env:TEMP\soritype-target"
 $env:PYTHONDONTWRITEBYTECODE=1
 $env:CUDA_CACHE_DISABLE=1
-$out="$env:TEMP\armbuild\a3"
+$out="$env:TEMP\armbuild\a4"
 $ver='1.6.0-alpha.1'
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\test-logic.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Version $ver -Out $out
 if ($LASTEXITCODE) { throw 'build failed' }
 & "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" $out $ver
-$second="$env:TEMP\armbuild\b3"
+$second="$env:TEMP\armbuild\b4"
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Version $ver -Out $second
 if ($LASTEXITCODE) { throw 'second build failed' }
 & "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" $second $ver
@@ -151,7 +160,7 @@ $t="$f\.cache\tmp\install-test"
 $b="$t\backup"
 $logs="$t\logs"
 New-Item -ItemType Directory -Force -Path $b,$logs | Out-Null
-$pkg="$f\.cache\tmp\armbuild\a3"
+$pkg="$f\.cache\tmp\armbuild\a4"
 $setup="$pkg\soritype-setup-1.6.0-alpha.1.exe"
 $update="$pkg\soritype-update-1.6.0-alpha.1.exe"
 $legacy="$t\packages\soritype-setup-1.5.0.exe"
