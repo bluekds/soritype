@@ -104,6 +104,23 @@ python live.py --list-devices                     # 마이크 목록; --mic 번�
 
 인식 시간은 말한 길이, CPU 스레드 수와 GPU 에 따라 달라집니다. x64 에서 NVIDIA GPU 를 쓰려면 지원하는 드라이버, GPU 모델과 CUDA 라이브러리가 필요합니다. CPU 로도 쓰려면 `int8` 모델을 준비하세요.
 
+**측정 조건**
+- **정확도:** [FLEURS](https://huggingface.co/datasets/google/fleurs) 한국어 test 앞 300문장. CER 은 공백과 문장부호를 빼고 계산했습니다.
+- **속도:** 5초 발화 하나(mel + 인코더 + 디코딩)를 4회 예열한 뒤 20회 잰 중앙값입니다. 녹음, 말소리 감지, 글 넣기는 빠집니다.
+- **측정 PC:** RTX 4090 + i7-13700KF, onnxruntime 1.32, 2026-12. 같은 PC 에서 1.5.0(Python)도 함께 쟀습니다.
+
+| 장치 / 모델 | FLEURS CER | 5초 발화 | (참고) 1.5.0 Python |
+|---|---:|---:|---:|
+| RTX 4090, `gpu_int8` | 4.46% | 39 ms | 43 ms, CER 4.46% |
+| i7-13700KF CPU, `int8`, 8스레드 | 4.38% | 92 ms | 94 ms, CER 4.46% |
+
+- **메모리:** 공개 음성을 받아쓰고 10초 기다린 뒤 RAM(작업 집합)은 GPU 약 0.1 GB, CPU 약 1.0 GB, GPU 메모리는 약 1.0 GB 였습니다. 1.5.0 보다 조금 작습니다. 60초 동안 쓰지 않으면 작업 집합을 더 줄입니다.
+- **양자화:**
+  - GPU 는 int8 가중치(MatMulNBits) + fp16 연산입니다. fp16 과 정확도·속도가 같고, GPU 메모리와 크기는 약 60% 입니다.
+  - CPU `int8` 은 인코더 FFN `down_proj` 48개를 fp32 로 남겼습니다. 전부 int8 로 하면 숫자를 한글로 쓰는 등 FLEURS CER 이 4.7% → 6.0% 로 나빠졌습니다.
+- **Intel·AMD GPU:** DirectML 시험에서 fp16 은 출력이 틀리고 fp32 는 CPU 보다 느려 쓰지 않습니다.
+- 측정 방법과 원시 기록: [엔진 비교](../rust/STAGE1.md), [메모리](../rust/MEMORY.md).
+
 ## 설치 프로그램 만들기
 
 빌드 환경과 재현 검사는 [Windows x64와 ARM64](../rust/ARM64.md)를 참고하세요. Python 설치기는 `v1.5.0` 태그에서 빌드합니다. Python 비교 시험을 다시 할 때는 별도로 받은 해당 태그의 경로를 `SORITYPE_PYTHON_BASELINE` 에 지정합니다.
