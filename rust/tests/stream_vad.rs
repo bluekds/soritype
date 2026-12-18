@@ -28,7 +28,27 @@ fn irregular_callback_sizes() -> Result<()> {
         vad.reset();
         let mut rec = Recording::new(16000);
         let ring = Ring::new(16000)?;
-        let mut live = Vad::new(&env, &root.join("dist/soritype/models"))?;
+        let mut live = vad.clone();
+        if i == 0 {
+            for hz in [44100, 48000] {
+                let input: Vec<_> = (0..hz * 4).map(|n| x[n * 16000 / hz]).collect();
+                let expected = soritype::dsp::resample(&input, hz);
+                let mut batch = vad.clone();
+                let probs = batch.probabilities(&expected)?;
+                let mut streamed = live.clone();
+                let mut high = Recording::new(hz);
+                let source = Ring::new(hz)?;
+                for chunk in input.chunks(1777) {
+                    source.push(chunk, false, 0);
+                    high.drain(&source, Some(&mut streamed));
+                }
+                let (actual, p) = high.finish(&source, Some(&mut streamed));
+                assert_eq!(expected, actual);
+                let p = p.unwrap();
+                assert_eq!(p, probs);
+                assert_eq!(regions(&p, actual.len()), regions(&probs, expected.len()));
+            }
+        }
         let mut pending = vec![];
         let mut streaming = vec![];
         let mut left = &x[..];

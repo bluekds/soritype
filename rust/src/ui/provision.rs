@@ -118,7 +118,7 @@ impl Plan {
         stop.check()?;
         if want_gpu {
             bus.post(UiEvent::Provisioning("GPU 확인 중".into()));
-            let driver = gpu::available();
+            let driver = cache.driver();
             plan.driver = Some(driver.clone());
             if gpu::blocked(base, &driver) {
                 plan.label = RETRY.into();

@@ -173,6 +173,19 @@ impl Ring {
             rate: hz,
         })
     }
+    fn reset(&mut self) {
+        for v in [
+            &mut self.read,
+            &mut self.write,
+            &mut self.total,
+            &mut self.lost,
+            &mut self.overflows,
+        ] {
+            *v.get_mut() = 0;
+        }
+        *self.first.get_mut() = usize::MAX;
+        self.start = Instant::now();
+    }
     /// One producer only. Release publishes a complete block to the reader.
     pub fn push(&self, x: &[f32], overflow: bool, us: usize) {
         if !x.is_empty() {
@@ -217,6 +230,8 @@ impl Ring {
 #[derive(Default)]
 pub struct Recording {
     source: Vec<f32>,
+    base: usize,
+    fir: Option<dsp::Fir>,
     audio: Vec<f32>,
     probs: Option<Vec<f32>>,
     pub level: f32,
@@ -224,7 +239,8 @@ pub struct Recording {
 impl Recording {
     pub fn new(hz: usize) -> Self {
         Self {
-            probs: (hz == 16000).then(Vec::new),
+            probs: Some(Vec::new()),
+            fir: (hz != 16000).then(|| dsp::Fir::new(hz)),
             ..Self::default()
         }
     }
@@ -243,16 +259,24 @@ impl Recording {
         };
         let start = target.len();
         ring.drain(target);
-        target.truncate(120 * ring.rate);
+        target.truncate(120 * ring.rate - self.base);
         if target.len() <= start {
             return;
         }
         let chunk = &target[start..];
         self.level = (chunk.iter().map(|x| x * x).sum::<f32>() / chunk.len() as f32).sqrt();
-        if ring.rate != 16000 {
-            dsp::convert(&self.source, ring.rate, &mut self.audio, false);
-            return;
+        if let Some(fir) = &self.fir {
+            fir.convert(&self.source, self.base, &mut self.audio, false);
+            // Next output still needs up to 48 past and 49 future samples.
+            if self.source.len() > 65536 {
+                let n = self.source.len() - 128;
+                self.source.drain(..n);
+                self.base += n;
+            }
         }
+        self.frames(&mut step);
+    }
+    fn frames(&mut self, mut step: impl FnMut(&[f32]) -> Result<f32>) {
         if let Some(p) = &mut self.probs {
             for frame in self.audio[p.len() * FRAME..].as_chunks::<FRAME>().0 {
                 if let Ok(value) = step(frame) {
@@ -265,9 +289,15 @@ impl Recording {
         }
     }
     pub fn finish(mut self, ring: &Ring, vad: Option<&mut Vad>) -> (Vec<f32>, Option<Vec<f32>>) {
-        self.drain(ring, vad);
-        if ring.rate != 16000 {
-            dsp::convert(&self.source, ring.rate, &mut self.audio, true)
+        let mut vad = vad;
+        self.drain(ring, vad.as_deref_mut());
+        if let Some(fir) = &self.fir {
+            fir.convert(&self.source, self.base, &mut self.audio, true);
+            self.frames(|frame| {
+                vad.as_mut()
+                    .ok_or_else(|| anyhow::anyhow!("no streaming VAD"))?
+                    .step(frame)
+            });
         }
         (self.audio, self.probs)
     }

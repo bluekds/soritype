@@ -155,7 +155,7 @@ def bench(kind, dev, n, mode, folder, target, pcm, args):
         wait(lambda: clock() >= until, seconds+2)
 
     def speak(seconds, label):
-        clip = (pcm*3)[:round(seconds*16000)*4]
+        clip = (pcm*7)[:round(seconds*16000)*4]
         (folder/"clip.pcm").write_bytes(clip)
         need(U.GetForegroundWindow()==target and U.GetFocus()==target, "Edit lost focus")
         need(not wi.modifiers_down(), "modifier down")
@@ -200,9 +200,12 @@ def bench(kind, dev, n, mode, folder, target, pcm, args):
         pause(10)
         for _ in range(args.clips):
             speak(5,"five")
+            pause(1.1)
         if mode=="on":
             for s in (3.2,7.5,12.1,5.4,9.8):
                 speak(s,"session")
+            speak(31,"long")
+            pause(2.5)
         last = rows[-1]["up"]
         trim = last+(5 if args.short else 60)
         if mode=="on":
@@ -252,7 +255,7 @@ if __name__=="__main__":
             run=args.resume or OUT/time.strftime("%Y%m%d-%H%M%S")
             need(run.resolve().parent==OUT.resolve(),"invalid resume folder")
             run.mkdir(parents=True,exist_ok=True)
-            spec=dict(short=args.short,clips=args.clips,rounds=args.rounds,ort=args.ort,
+            spec=dict(protocol=2,short=args.short,clips=args.clips,rounds=args.rounds,ort=args.ort,
                       driver=args.driver,pcm=hashlib.sha256(pcm).hexdigest())
             if args.resume:
                 need(json.loads((run/"spec.json").read_text())==spec,"resume configuration mismatch")

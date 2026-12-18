@@ -11,7 +11,7 @@ measure = []
 anyhow = "1"
 half = "=2.7.1"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std","load-dynamic","cuda","half","api-31"] }
-windows-sys = { version = "=0.61.2", features = ["Win32_System_LibraryLoader","Win32_System_Console","Win32_System_Time","Win32_Networking_WinHttp","Win32_Storage_FileSystem","Win32_Globalization","Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse","Win32_System_DataExchange","Win32_System_Memory","Win32_System_Threading","Win32_System_Power","Win32_System_ProcessStatus","Win32_Security","Win32_System_SystemInformation","Win32_System_Registry","Win32_Graphics_Gdi","Win32_UI_Controls","Win32_UI_Shell","Win32_UI_HiDpi","Win32_System_Performance"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_System_LibraryLoader","Win32_System_Console","Win32_System_Time","Win32_Media","Win32_Networking_WinHttp","Win32_Storage_FileSystem","Win32_Globalization","Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse","Win32_System_DataExchange","Win32_System_Memory","Win32_System_Threading","Win32_System_Power","Win32_System_ProcessStatus","Win32_Security","Win32_System_SystemInformation","Win32_System_Registry","Win32_Graphics_Gdi","Win32_UI_Controls","Win32_UI_Shell","Win32_UI_HiDpi","Win32_System_Performance"] }
 rustfft = "=6.4.1"
 npyz = "=0.9.1"
 serde = {version="=1.0.230",features=["derive"]}
@@ -28,3 +28,8 @@ libloading = "=0.9.1"
 [dev-dependencies]
 rcgen = "0.14"
 rustls = { version="0.23",default-features=false,features=["ring","std","tls12"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "symbols"

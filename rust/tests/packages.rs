@@ -383,6 +383,11 @@ fn startup_cache_invalidation() -> Result<()> {
     let cache = root.join("cache");
     c.save(&cache)?;
     let mut c = Cache::load(&cache);
+    let read_guard =
+        std::os::windows::fs::OpenOptionsExt::share_mode(fs::OpenOptions::new().read(true), 1)
+            .open(cache.join("verified.json"))?;
+    c.save(&cache)?;
+    drop(read_guard);
     c.tested(root, root, Device::Cpu, 0, || panic!("cached"))?;
     let replacement = root.join("replacement");
     fs::write(&replacement, "def")?;

@@ -53,6 +53,7 @@ pub struct PortAudio {
     start: StreamCall,
     stop: StreamCall,
     close: StreamCall,
+    spare: std::cell::Cell<Option<Box<Ring>>>,
     _lib: Library,
 }
 fn check(code: i32) -> Result<()> {
@@ -79,7 +80,10 @@ fn name(raw: &[u8]) -> String {
 }
 impl PortAudio {
     pub fn load(dir: &Path) -> Result<Self> {
-        let dir = crate::runtime::register(dir)?;
+        // PortAudio imports only system DLLs. Do not pin the ORT directory
+        // before the managed GPU decision has been made.
+        crate::runtime::secure_search()?;
+        let dir = dir.canonicalize()?;
         // SAFETY: fixed x64 PortAudio ABI. Resolve all symbols before initialization.
         unsafe {
             let lib = Library::new(dir.join("libportaudio64bit.dll"))?;
@@ -95,6 +99,7 @@ impl PortAudio {
                 start: *lib.get(b"Pa_StartStream")?,
                 stop: *lib.get(b"Pa_StopStream")?,
                 close: *lib.get(b"Pa_CloseStream")?,
+                spare: Default::default(),
                 _lib: lib,
             };
             check(init())?;
@@ -161,7 +166,12 @@ impl PortAudio {
     }
     fn open_once(&self, index: Option<i32>) -> Result<Stream<'_>> {
         let (p, hz) = self.params(index)?;
-        let ring = Box::new(Ring::new(hz)?);
+        let ring = if let Some(mut r) = self.spare.take().filter(|r| r.rate == hz) {
+            r.reset();
+            r
+        } else {
+            Box::new(Ring::new(hz)?)
+        };
         let mut raw = null_mut();
         // SAFETY: stable Box, mono float32. The stream borrows this library and
         // synchronously closes before its callback storage can be dropped.
@@ -179,7 +189,7 @@ impl PortAudio {
             let mut stream = Stream {
                 pa: self,
                 raw,
-                ring,
+                ring: Some(ring),
                 running: false,
             };
             check((self.start)(raw))?;
@@ -223,12 +233,12 @@ unsafe extern "C" fn callback(
 pub struct Stream<'a> {
     pa: &'a PortAudio,
     raw: *mut c_void,
-    ring: Box<Ring>,
+    ring: Option<Box<Ring>>,
     running: bool,
 }
 impl Stream<'_> {
     pub fn ring(&self) -> &Ring {
-        &self.ring
+        self.ring.as_deref().unwrap()
     }
     pub fn stop(&mut self) -> Result<()> {
         if self.running {
@@ -242,7 +252,9 @@ impl Drop for Stream<'_> {
     fn drop(&mut self) {
         let _ = self.stop();
         unsafe {
-            (self.pa.close)(self.raw);
+            if (self.pa.close)(self.raw) == 0 {
+                self.pa.spare.set(self.ring.take());
+            }
         }
     }
 }

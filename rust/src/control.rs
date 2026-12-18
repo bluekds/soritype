@@ -666,6 +666,9 @@ impl Control {
         }
         out
     }
+    pub(crate) fn watch_keys(&self) -> bool {
+        !self.down.is_empty()
+    }
     pub fn tracked(&self) -> impl Iterator<Item = u8> + '_ {
         self.down
             .keys()

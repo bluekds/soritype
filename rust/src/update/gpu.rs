@@ -396,3 +396,63 @@ pub fn prepare(
     })?;
     Ok(dest)
 }
+
+/// Only remove managed GPU trees strictly older than the working version.
+/// Never touch a sibling prerelease of the same version or a downgrade target.
+pub(crate) fn prune(base: &Path) -> Result<()> {
+    let root = base.join("runtime");
+    let active = target(base);
+    directory(&root)?;
+    regular(&active.with_file_name("dictation-ok"))?;
+    let Some(current) = super::release::parse(env!("CARGO_PKG_VERSION").split('-').next().unwrap())
+    else {
+        return Ok(());
+    };
+    for entry in fs::read_dir(root)?.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let (v, pre) = name.split_once('-').unwrap_or((name, ""));
+        if !v.starts_with(|c: char| c.is_ascii_digit())
+            || !pre
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'.' || c == b'-')
+            || !super::release::parse(v).is_some_and(|n| n < current)
+        {
+            continue;
+        }
+        let old = entry.path().join("win-x64-gpu");
+        if old.is_dir()
+            && directory(&old).is_ok()
+            && regular(&old.join("onnxruntime.dll")).is_ok()
+            && regular(&old.join("onnxruntime_providers_cuda.dll")).is_ok()
+        {
+            // remove_dir_all does not follow child symlinks or junctions.
+            let _ = fs::remove_dir_all(old);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn prune_after_success_only() -> Result<()> {
+    let root = std::env::temp_dir();
+    let stage = Stage::new(&root)?;
+    let base = &stage.0;
+    for v in ["1.2.3", "9.9.9", "other", env!("CARGO_PKG_VERSION")] {
+        let dir = base.join("runtime").join(v).join("win-x64-gpu");
+        directory(&dir)?;
+        for name in ["onnxruntime.dll", "onnxruntime_providers_cuda.dll"] {
+            fs::write(dir.join(name), [])?;
+        }
+    }
+    assert!(prune(base).is_err());
+    let old = base.join("runtime/1.2.3/win-x64-gpu");
+    assert!(old.exists());
+    fs::write(target(base).with_file_name("dictation-ok"), [])?;
+    prune(base)?;
+    assert!(!old.exists());
+    for v in ["9.9.9", "other", env!("CARGO_PKG_VERSION")] {
+        assert!(base.join("runtime").join(v).join("win-x64-gpu").exists());
+    }
+    Ok(())
+}

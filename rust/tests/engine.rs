@@ -38,6 +38,13 @@ fn limits_and_keep_warm() -> Result<()> {
             assert_eq!(engine.decode(&mel, limit)?, ids[..limit.min(ids.len())]);
         }
         engine.keep_warm()?;
+        let checks = std::cell::Cell::new(0);
+        engine.warm_until(|| {
+            checks.set(checks.get() + 1);
+            // Silence can emit EOS on the first step. Interrupt after the encoder.
+            true
+        })?;
+        assert_eq!(checks.get(), 1);
         assert_eq!(engine.token_ids(&x)?, ids);
     }
     Ok(())

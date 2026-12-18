@@ -49,52 +49,61 @@ pub fn resample(x: &[f32], rate: usize) -> Vec<f32> {
     }
     assert!(rate > 0);
     let mut output = vec![];
-    convert(x, rate, &mut output, true);
+    Fir::new(rate).convert(x, 0, &mut output, true);
     output
 }
 
-/// Append only samples whose entire filter and interpolation support is known.
-/// Keep absolute indices so a block boundary cannot change floating-point phase.
-pub(crate) fn convert(x: &[f32], rate: usize, out: &mut Vec<f32>, finish: bool) {
-    if x.is_empty() || (!finish && x.len() < 97) {
-        return;
-    }
-    let fc = 0.45 * SR as f64 / rate as f64;
-    let mut h = [0.; 97];
-    for (k, v) in h.iter_mut().enumerate() {
-        let a = 2. * PI * fc * (k as f64 - 48.);
-        let sinc = if k == 48 { 1. } else { a.sin() / a };
-        *v = 2. * fc * sinc * (0.54 - 0.46 * (2. * PI * k as f64 / 96.).cos());
-    }
-    let sum = h.iter().sum::<f64>();
-    for v in &mut h {
-        *v /= sum
-    }
-    let len = x.len().max(97);
-    let at = |i: usize| {
-        let t = i + (x.len().min(97) - 1) / 2;
-        (t.saturating_sub(96)..=t.min(x.len() - 1))
-            .map(|j| x[j] as f64 * h[t - j])
-            .sum::<f64>()
-    };
-    let step = rate as f64 / SR as f64;
-    let count = (len as f64 / step).ceil() as usize;
-    for k in out.len()..count {
-        let p = k as f64 * step;
-        let i = (p as usize).min(len - 1);
-        if !finish && i + 49 >= len {
-            break;
+pub(crate) struct Fir {
+    rate: usize,
+    h: [f64; 97],
+}
+impl Fir {
+    pub fn new(rate: usize) -> Self {
+        let fc = 0.45 * SR as f64 / rate as f64;
+        let mut h = [0.; 97];
+        for (k, v) in h.iter_mut().enumerate() {
+            let a = 2. * PI * fc * (k as f64 - 48.);
+            let sinc = if k == 48 { 1. } else { a.sin() / a };
+            *v = 2. * fc * sinc * (0.54 - 0.46 * (2. * PI * k as f64 / 96.).cos());
         }
-        let a = at(i);
-        let v = if rate.is_multiple_of(SR) {
-            a
-        } else {
-            a + (at((i + 1).min(len - 1)) - a) * (p - i as f64)
+        let sum = h.iter().sum::<f64>();
+        for v in &mut h {
+            *v /= sum
+        }
+        Self { rate, h }
+    }
+    /// The retained window starts at base, but interpolation uses absolute phase.
+    pub fn convert(&self, x: &[f32], base: usize, out: &mut Vec<f32>, finish: bool) {
+        let size = base + x.len();
+        if size == 0 || (!finish && size < 97) {
+            return;
+        }
+        let rate = self.rate;
+        let len = size.max(97);
+        let at = |i: usize| {
+            let t = i + (size.min(97) - 1) / 2;
+            (t.saturating_sub(96)..=t.min(size - 1))
+                .map(|j| x[j - base] as f64 * self.h[t - j])
+                .sum::<f64>()
         };
-        out.push(v as f32);
+        let step = rate as f64 / SR as f64;
+        let count = (len as f64 / step).ceil() as usize;
+        for k in out.len()..count {
+            let p = k as f64 * step;
+            let i = (p as usize).min(len - 1);
+            if !finish && i + 49 >= len {
+                break;
+            }
+            let a = at(i);
+            let v = if rate.is_multiple_of(SR) {
+                a
+            } else {
+                a + (at((i + 1).min(len - 1)) - a) * (p - i as f64)
+            };
+            out.push(v as f32);
+        }
     }
 }
-
 pub struct Mel {
     fft: Arc<dyn Fft<f32>>,
     window: [f32; 512],

@@ -14,7 +14,7 @@ use crate::{
     },
 };
 use anyhow::{Context, Result, ensure};
-use crossbeam_channel::{RecvTimeoutError, Sender, unbounded};
+use crossbeam_channel::{Sender, unbounded};
 use std::{
     io::Write,
     path::Path,
@@ -28,10 +28,13 @@ use windows_sys::Win32::System::Console::*;
 pub(crate) fn interrupted() -> bool {
     STOP.load(Ordering::Acquire)
 }
+static INTERRUPT: std::sync::LazyLock<(Sender<()>, crossbeam_channel::Receiver<()>)> =
+    std::sync::LazyLock::new(|| crossbeam_channel::bounded(1));
 static STOP: AtomicBool = AtomicBool::new(false);
 unsafe extern "system" fn interrupt(kind: u32) -> i32 {
     if kind == CTRL_C_EVENT || kind == CTRL_BREAK_EVENT {
         STOP.store(true, Ordering::Release);
+        let _ = INTERRUPT.0.try_send(());
         1
     } else {
         0
@@ -39,7 +42,7 @@ unsafe extern "system" fn interrupt(kind: u32) -> i32 {
 }
 use crate::ui::{Bus, UiEvent as Ui};
 use crate::{audio::Ring, notice::Reporter};
-macro_rules! status {($log:expr,$($arg:tt)*)=>{ $log.send(true,format!($($arg)*)) }}
+macro_rules! status {($log:expr,$($arg:tt)*)=>{ if $log.enabled {$log.send(true,format!($($arg)*))} }}
 pub(crate) trait Capture {
     fn ring(&self) -> &Ring;
     fn stop(&mut self) -> Result<()>;
@@ -254,13 +257,13 @@ fn model_path(c: &Cli, dev: Device) -> std::path::PathBuf {
         }
     })
 }
-fn prepare(c: &Cli, dir: &Path, log: &Reporter) -> Result<(ort::environment::Environment, Engine)> {
+fn prepare(c: &Cli, dir: &Path, log: &Reporter) -> Result<(Engine, Vad)> {
     let gpu = !matches!(c.device.as_deref(), Some("cpu" | "dml"));
     if c.device.as_deref() == Some("dml") {
         status!(log, "DirectML 지원 안 함, CPU 사용")
     }
     let (env, device) = if gpu {
-        match runtime::load(dir, Device::Cuda) {
+        match runtime::load_threads(dir, Device::Cuda, c.threads) {
             Ok(env) => (env, Device::Cuda),
             Err(e) if c.model.is_some() => return Err(e).context("--model CUDA 로드 실패"),
             Err(e) => {
@@ -272,44 +275,54 @@ fn prepare(c: &Cli, dir: &Path, log: &Reporter) -> Result<(ort::environment::Env
     } else {
         (runtime::load(dir, Device::Cpu)?, Device::Cpu)
     };
-    let open = |dev: Device| -> Result<Engine> {
-        let model = model_path(c, dev);
-        let mut e = Engine::new(&env, &model, dev, c.threads)?;
-        for _ in 0..2 {
-            e.transcribe(&[0.; 16000])?;
-        }
-        if dev == Device::Cuda {
-            win::trim();
-            e.transcribe(&[0.; 16000])?;
-        }
-        Ok(e)
-    };
-    let engine = match open(device) {
-        Err(e) if device == Device::Cuda && c.model.is_some() => {
-            return Err(e).context("--model CUDA 준비 실패");
-        }
-        Err(e) if device == Device::Cuda => {
-            log.emit(Ui::Warning(format!("CUDA 사용 불가, CPU 사용: {e}")));
-            status!(log, "CUDA 사용 불가, CPU 사용: {e}");
-            open(Device::Cpu)?
-        }
-        result => result?,
-    };
-    Ok((env, engine))
+    std::thread::scope(|scope| {
+        let pending = scope.spawn(|| Vad::new(&env, &c.models));
+        let open = |dev: Device| -> Result<Engine> {
+            let model = model_path(c, dev);
+            let mut e = Engine::new(&env, &model, dev, c.threads)?;
+            for _ in 0..2 {
+                e.transcribe(&[0.; 16000])?;
+            }
+            if dev == Device::Cuda {
+                win::trim();
+                e.transcribe(&[0.; 16000])?;
+            }
+            Ok(e)
+        };
+        let engine = match open(device) {
+            Err(e) if device == Device::Cuda && c.model.is_some() => {
+                return Err(e).context("--model CUDA 준비 실패");
+            }
+            Err(e) if device == Device::Cuda => {
+                log.emit(Ui::Warning(format!("CUDA 사용 불가, CPU 사용: {e}")));
+                status!(log, "CUDA 사용 불가, CPU 사용: {e}");
+                open(Device::Cpu)?
+            }
+            result => result?,
+        };
+        Ok((
+            engine,
+            pending
+                .join()
+                .map_err(|_| anyhow::anyhow!("VAD initialization panic"))??,
+        ))
+    })
 }
 pub fn run(c: Cli, base: &Path) -> Result<()> {
     run_with(c, base, |_| {})
 }
 pub fn run_with(c: Cli, base: &Path, connect: impl FnOnce(Sender<Input>)) -> Result<()> {
-    drive(c, base, connect, None)
+    drive(c, base, connect, None, None)
 }
 pub(crate) fn drive(
     c: Cli,
     base: &Path,
     connect: impl FnOnce(Sender<Input>),
     ui: Option<Bus>,
+    prepared: Option<PortAudio>,
 ) -> Result<()> {
     STOP.store(false, Ordering::Release);
+    let _ = INTERRUPT.1.try_recv();
     c.validate_mode()?;
     let dir = c.runtime.clone().unwrap_or_else(|| base.join("runtime"));
     if c.list {
@@ -337,11 +350,18 @@ pub(crate) fn drive(
     let start = Instant::now();
     let saved = Settings::load(&c.settings);
     let settings = c.effective(&saved);
-    let (env, engine) = prepare(&c, &dir, &log)?;
+    let ((engine, vad), pa) = std::thread::scope(|scope| -> Result<_> {
+        let engine = scope.spawn(|| prepare(&c, &dir, &log));
+        let audio = prepared.map_or_else(|| PortAudio::load(&dir), Ok);
+        Ok((
+            engine
+                .join()
+                .map_err(|_| anyhow::anyhow!("engine initialization panic"))??,
+            audio?,
+        ))
+    })?;
     let gpu = engine.device() == Device::Cuda;
-    let vad = Vad::new(&env, &c.models)?;
-    let stream_vad = Vad::new(&env, &c.models)?;
-    let pa = PortAudio::load(&dir)?;
+    let stream_vad = vad.clone();
     let default = pa.default_index();
     let devices = pa.devices();
     let names = audio::names(&devices, default);
@@ -420,12 +440,21 @@ pub(crate) fn drive(
         }
         if !mic.iteration(&mut ctrl, |ctrl, mic| {
             let now = start.elapsed().as_secs_f64();
-            let timeout = (ctrl.deadline(now).unwrap_or(now + 0.25) - now)
-                .clamp(0., if ctrl.listening() { 0.1 } else { 0.25 });
-            let key = match events.recv_timeout(Duration::from_secs_f64(timeout)) {
-                Ok(k) => Some(k),
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return Ok(false),
+            let mut deadline = ctrl.deadline(now);
+            let watch = ctrl.watch_keys();
+            #[cfg(feature = "measure")]
+            let watch = watch || crate::measure::active();
+            if ctrl.listening() || watch {
+                let next = now + if ctrl.listening() { 0.1 } else { 0.25 };
+                deadline = Some(next.min(deadline.unwrap_or(next)));
+            }
+            let timer = deadline.map_or_else(crossbeam_channel::never, |d| {
+                crossbeam_channel::after(Duration::from_secs_f64((d - now).max(0.)))
+            });
+            let key = crossbeam_channel::select_biased! {
+                recv(events)->k=>match k {Ok(v)=>Some(v),Err(_)=>return Ok(false)},
+                recv(INTERRUPT.1)->_=>return Ok(false),
+                recv(timer)->_=>None,
             };
             if matches!(key, Some(Input::Quit)) {
                 return Ok(false);

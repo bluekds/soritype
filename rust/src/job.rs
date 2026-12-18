@@ -181,6 +181,29 @@ impl Feedback {
         false
     }
 }
+/// Bound the idle interval even on Windows with a coarse default timer.
+/// A job wakes the channel immediately. Release the resolution request before ASR.
+pub fn warm_pause<T>(rx: &Receiver<T>) -> Result<T, RecvTimeoutError> {
+    use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
+    struct Timer(bool);
+    impl Drop for Timer {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe {
+                    timeEndPeriod(1);
+                }
+            }
+        }
+    }
+    let _timer = Timer(unsafe { timeBeginPeriod(1) } == 0);
+    let until = Instant::now() + Duration::from_millis(10);
+    loop {
+        match rx.recv_timeout(Duration::from_millis(1)) {
+            Err(RecvTimeoutError::Timeout) if Instant::now() < until => continue,
+            other => return other,
+        }
+    }
+}
 pub(crate) fn worker(
     feedback: Feedback,
     mut engine: Engine,
@@ -194,6 +217,7 @@ pub(crate) fn worker(
     let mut cleaner = Cleaner::new(&settings.replacements);
     let mut history = History::default();
     let mut marked = false;
+    let managed_gpu = engine.device() == crate::runtime::Device::Cuda && settings.model.is_none();
     loop {
         let work = if listening.load(Ordering::Acquire) {
             match rx.recv_timeout(Duration::ZERO) {
@@ -202,13 +226,18 @@ pub(crate) fn worker(
                 Err(RecvTimeoutError::Timeout) => {
                     #[cfg(feature = "measure")]
                     let begin = Instant::now();
-                    if !feedback.guarded(false, || engine.keep_warm().map(|_| ())) {
+                    if !feedback.guarded(false, || {
+                        engine.warm_until(|| !rx.is_empty() || !listening.load(Ordering::Acquire))
+                    }) {
                         listening.store(false, Ordering::Release)
                     }
                     #[cfg(feature = "measure")]
                     crate::measure::mark("warm", begin.elapsed().as_secs_f64());
-                    std::thread::sleep(Duration::from_millis(10));
-                    continue;
+                    match warm_pause(&rx) {
+                        Ok(work) => work,
+                        Err(RecvTimeoutError::Timeout) => continue,
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
                 }
             }
         } else {
@@ -250,6 +279,13 @@ pub(crate) fn worker(
                             .join("dictation-ok");
                         marked = std::fs::create_dir_all(flag.parent().unwrap()).is_ok()
                             && (flag.is_file() || std::fs::File::create_new(flag).is_ok());
+                        if marked
+                            && managed_gpu
+                            && settings.runtime.as_deref()
+                                == Some(crate::update::gpu::target(dir).as_path())
+                        {
+                            let _ = crate::update::gpu::prune(dir);
+                        }
                     }
                     history.push(item);
                 }),

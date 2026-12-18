@@ -49,6 +49,17 @@ fn session(env: &Environment, path: &Path, device: Device, threads: usize) -> Re
     } else {
         builder()?
     };
+    // CPU fallback can reuse a CUDA environment with a small non-spinning pool.
+    if device == Device::Cpu {
+        b = b
+            .with_independent_thread_pool()
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+    }
+    if device == Device::Cpu && path.ends_with("encoder.onnx") {
+        b = b
+            .with_intra_op_spinning(false)
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+    }
     if device == Device::Cuda {
         b = b
             .with_execution_providers([ep::CUDA::default().build().error_on_failure()])
@@ -133,8 +144,17 @@ impl Engine {
         let mel = Mel::load(&model.join("mel_filters.npy"))?;
         let vocab: Vec<String> = serde_json::from_slice(&std::fs::read(model.join("vocab.json"))?)?;
         ensure!(vocab.len() > 13764, "invalid vocab");
-        let enc = session(env, &model.join("encoder.onnx"), device, threads)?;
-        let dec = session(env, &model.join("decoder.onnx"), device, threads)?;
+        let (enc, dec) = std::thread::scope(|scope| -> Result<_> {
+            let decoder =
+                scope.spawn(|| session(env, &model.join("decoder.onnx"), device, threads.min(4)));
+            let enc = session(env, &model.join("encoder.onnx"), device, threads)?;
+            Ok((
+                enc,
+                decoder
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("decoder initialization panic"))??,
+            ))
+        })?;
         let input = enc.inputs().first().context("missing encoder input")?;
         let half = match input.dtype().tensor_type() {
             Some(TensorElementType::Float16) => true,
@@ -184,6 +204,15 @@ impl Engine {
         })
     }
     pub fn decode(&mut self, features: &[f32], limit: usize) -> Result<Vec<usize>> {
+        self.decode_until(features, limit, features.len() > 1000 * 128, || false)
+    }
+    fn decode_until(
+        &mut self,
+        features: &[f32],
+        limit: usize,
+        shrink: bool,
+        stop: impl Fn() -> bool,
+    ) -> Result<Vec<usize>> {
         ensure!(
             !features.is_empty() && features.len().is_multiple_of(128),
             "invalid mel"
@@ -224,7 +253,19 @@ impl Engine {
         for n in &self.cross {
             eio.bind_output_to_device(n, &mem)?
         }
-        let cross = self.enc.run_binding(&eio)?;
+        let cross = if shrink {
+            let mut opts = ort::session::RunOptions::new()?;
+            opts.set(
+                "memory.enable_memory_arena_shrinkage",
+                if gpu { "cpu:0;gpu:0" } else { "cpu:0" },
+            )?;
+            self.enc.run_binding_with_options(&eio, &opts)?
+        } else {
+            self.enc.run_binding(&eio)?
+        };
+        if stop() {
+            return Ok(Vec::new());
+        }
         let allocator = Allocator::new(&self.dec, mem.to_owned())?;
         // The initial zero-length past is opaque; do not construct a slice from it.
         let mut past: Vec<DynValue> = Vec::new();
@@ -236,15 +277,18 @@ impl Engine {
             });
         }
         let mut io = self.dec.create_binding()?;
-        let mut tokens = vec![];
+        let mut tokens = Vec::with_capacity(limit.min(376));
         let mut ids = PROMPT.to_vec();
+        for n in &self.cross {
+            io.bind_input(n, &cross[n.as_str()])?;
+        }
         for _ in 0..limit {
-            io.clear();
+            if stop() {
+                break;
+            }
+            io.clear_outputs();
             let input = Tensor::from_array(([1, ids.len()], ids))?;
             io.bind_input("input_ids", &input)?;
-            for n in &self.cross {
-                io.bind_input(n, &cross[n.as_str()])?;
-            }
             for (n, v) in self.past.iter().zip(&past) {
                 io.bind_input(n, v)?;
             }
@@ -278,7 +322,12 @@ impl Engine {
         Ok(tokens)
     }
     pub fn token_ids(&mut self, x: &[f32]) -> Result<Vec<usize>> {
-        self.decode(&self.mel.features(x), Self::limit(x.len()))
+        self.decode_until(
+            &self.mel.features(x),
+            Self::limit(x.len()),
+            x.len() > 10 * crate::dsp::SR,
+            || false,
+        )
     }
     pub fn limit(n: usize) -> usize {
         (n as f64 / 16000. * 12.) as usize + 16
@@ -303,7 +352,10 @@ impl Engine {
         self.text(&ids)
     }
     pub fn keep_warm(&mut self) -> Result<()> {
-        self.decode(&self.mel.features(&[0.; 1600]), 4)?;
+        self.warm_until(|| false)
+    }
+    pub fn warm_until(&mut self, stop: impl Fn() -> bool) -> Result<()> {
+        self.decode_until(&self.mel.features(&[0.; 1600]), 4, false, stop)?;
         Ok(())
     }
 }

@@ -23,7 +23,7 @@ while (!$child.HasExited -and !(Test-Path "$Folder\stop")) {
         } catch { $vram=$null }
     }
     $child.Refresh()
-    $rows.Add([ordered]@{t=$start;ws=$all['Working Set'][$key].RawValue;private=$all['Working Set - Private'][$key].RawValue;commit=$all['Private Bytes'][$key].RawValue;peak=$all['Working Set Peak'][$key].RawValue;gpu=$vram;cpu=$child.TotalProcessorTime.TotalSeconds})
+    $rows.Add([ordered]@{t=$start;threads=$child.Threads.Count;ws=$all['Working Set'][$key].RawValue;private=$all['Working Set - Private'][$key].RawValue;commit=$all['Private Bytes'][$key].RawValue;peak=$all['Working Set Peak'][$key].RawValue;gpu=$vram;cpu=$child.TotalProcessorTime.TotalSeconds})
     $rows[-1] | ConvertTo-Json -Compress | Add-Content "$Folder\samples.jsonl" -Encoding UTF8
     if ($rows.Count -eq 1) { New-Item -ItemType File "$Folder\sampling" | Out-Null }
     $remaining=[int](100-1000*((Get-TimeSeconds)-$start))

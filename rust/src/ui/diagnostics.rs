@@ -182,6 +182,12 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         let mut d = Display::default();
         d.listen(1., 0.04, Some("오른쪽 Ctrl + Win".into()));
         overlay.draw(&d, true)?;
+        let steady = handles();
+        for i in 0..10 {
+            d.listen(1. + i as f64 / 10., 0.04, Some("오른쪽 Ctrl + Win".into()));
+            overlay.draw(&d, true)?;
+        }
+        ensure!(handles() == steady);
         ensure!(IsWindowVisible(overlay.win.0) == 0);
         if dpi == 96
             && let Some(dir) = out

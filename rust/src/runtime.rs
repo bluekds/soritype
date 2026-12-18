@@ -63,6 +63,9 @@ pub fn register(dir: &Path) -> Result<PathBuf> {
 }
 
 pub fn load(dir: &Path, device: Device) -> Result<Environment> {
+    load_threads(dir, device, 0)
+}
+pub(crate) fn load_threads(dir: &Path, device: Device, threads: usize) -> Result<Environment> {
     let dir = dir.canonicalize()?;
     for name in [
         "onnxruntime.dll",
@@ -95,9 +98,16 @@ pub fn load(dir: &Path, device: Device) -> Result<Environment> {
         }
     }
     let dir = register(&dir)?;
-    let env = ort::init_from(dir.join("onnxruntime.dll"))?
-        .with_telemetry(false)
-        .build()?;
+    let mut builder = ort::init_from(dir.join("onnxruntime.dll"))?.with_telemetry(false);
+    if device == Device::Cuda {
+        builder = builder.with_global_thread_pool(
+            ort::environment::GlobalThreadPoolOptions::default()
+                .with_intra_threads(if threads == 0 { 4 } else { threads.min(4) })?
+                .with_inter_threads(1)?
+                .with_spin_control(false)?,
+        );
+    }
+    let env = builder.build()?;
     env.set_log_level(LogLevel::Error);
     Ok(env)
 }

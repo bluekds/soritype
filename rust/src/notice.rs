@@ -11,6 +11,7 @@ use std::{
 #[derive(Clone)]
 pub(crate) struct Reporter {
     pub ui: Option<crate::ui::Bus>,
+    pub enabled: bool,
     tx: Sender<(bool, String)>,
     lost: Arc<AtomicUsize>,
 }
@@ -20,6 +21,7 @@ impl Reporter {
         (
             Self {
                 ui: None,
+                enabled: true,
                 tx,
                 lost: Arc::default(),
             },
@@ -27,7 +29,15 @@ impl Reporter {
         )
     }
     pub fn start() -> std::io::Result<Self> {
-        let (log, rx) = Self::channel();
+        let (mut log, rx) = Self::channel();
+        use windows_sys::Win32::{Foundation::INVALID_HANDLE_VALUE, System::Console::*};
+        if [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].into_iter().all(|id| {
+            let h = unsafe { GetStdHandle(id) };
+            h.is_null() || h == INVALID_HANDLE_VALUE
+        }) {
+            log.enabled = false;
+            return Ok(log);
+        }
         let lost = log.lost.clone();
         std::thread::Builder::new()
             .name("console-writer".into())
@@ -52,7 +62,7 @@ impl Reporter {
         }
     }
     pub fn send(&self, error: bool, line: String) {
-        if self.tx.try_send((error, line)).is_err() {
+        if self.enabled && self.tx.try_send((error, line)).is_err() {
             self.lost.fetch_add(1, Ordering::Relaxed);
         }
     }

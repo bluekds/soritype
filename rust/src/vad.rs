@@ -1,23 +1,29 @@
 use anyhow::{Result, ensure};
-use ort::{environment::Environment, session::Session, value::Tensor};
-use std::path::Path;
+use ort::{environment::Environment, session::Session, value::TensorRef};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+};
 pub const FRAME: usize = 512;
+#[derive(Clone)]
 pub struct Vad {
-    session: Session,
-    state: Vec<f32>,
+    session: Arc<Mutex<Session>>,
+    state: [f32; 256],
     ctx: [f32; 64],
 }
 impl Vad {
     pub fn new(env: &Environment, models: &Path) -> Result<Self> {
         let session = Session::builder(env)?
+            .with_independent_thread_pool()
+            .map_err(|e| anyhow::anyhow!("{e}"))?
             .with_intra_threads(1)
             .map_err(|e| anyhow::anyhow!("{e}"))?
             .with_inter_threads(1)
             .map_err(|e| anyhow::anyhow!("{e}"))?
             .commit_from_file(models.join("silero_vad.onnx"))?;
         Ok(Self {
-            session,
-            state: vec![0.; 256],
+            session: Arc::new(Mutex::new(session)),
+            state: [0.; 256],
             ctx: [0.; 64],
         })
     }
@@ -27,12 +33,14 @@ impl Vad {
     }
     pub fn step(&mut self, frame: &[f32]) -> Result<f32> {
         ensure!(frame.len() == FRAME, "expected 512 samples");
-        let x = Tensor::from_array(([1, 576], [&self.ctx[..], frame].concat()))?;
-        let s = Tensor::from_array(([2, 1, 128], self.state.clone()))?;
-        let sr = Tensor::from_array((Vec::<usize>::new(), vec![16000i64]))?;
-        let out = self
-            .session
-            .run(ort::inputs!["input"=>x,"state"=>s,"sr"=>sr])?;
+        let mut samples = [0.; 576];
+        samples[..64].copy_from_slice(&self.ctx);
+        samples[64..].copy_from_slice(frame);
+        let x = TensorRef::from_array_view(([1, 576], samples.as_slice()))?;
+        let s = TensorRef::from_array_view(([2, 1, 128], self.state.as_slice()))?;
+        let sr = TensorRef::from_array_view(((), [16000i64].as_slice()))?;
+        let mut session = self.session.lock().unwrap_or_else(|p| p.into_inner());
+        let out = session.run(ort::inputs!["input"=>x,"state"=>s,"sr"=>sr])?;
         ensure!(out.len() == 2, "invalid VAD outputs");
         let state = out[1].try_extract_tensor::<f32>()?.1;
         let p = out[0].try_extract_tensor::<f32>()?.1;

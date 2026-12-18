@@ -808,9 +808,23 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
         .spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut requested = c.device.clone();
-                let driver = loop {
+                let (driver, audio) = loop {
                     c.device = requested.clone();
-                    let plan = provision::Plan::startup(&mut c, &base, &bus, &stop);
+                    let (plan, audio) = std::thread::scope(|scope| -> Result<_> {
+                        let core = base.join("runtime");
+                        let managed = c.model.is_none() && c.runtime.is_none();
+                        let plan =
+                            scope.spawn(|| provision::Plan::startup(&mut c, &base, &bus, &stop));
+                        // Initialize, use and terminate PortAudio on the control thread.
+                        let audio = managed
+                            .then(|| crate::audio::PortAudio::load(&core).ok())
+                            .flatten();
+                        Ok((
+                            plan.join()
+                                .map_err(|_| anyhow::anyhow!("provisioning panic"))?,
+                            audio,
+                        ))
+                    })?;
                     if stop.check().is_err() {
                         return Ok(());
                     }
@@ -823,8 +837,9 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
                     };
                     bus.post(UiEvent::Planned(plan));
                     if !recover {
-                        break driver;
+                        break (driver, audio);
                     }
+                    drop(audio);
                     let Some(dev) = start.recv()? else {
                         return Ok(());
                     };
@@ -833,7 +848,7 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
                         return Ok(());
                     }
                 };
-                let result = crate::console::drive(c, &base, |_| {}, Some(bus.clone()));
+                let result = crate::console::drive(c, &base, |_| {}, Some(bus.clone()), audio);
                 if result.is_err()
                     && let Some(d) = driver
                 {

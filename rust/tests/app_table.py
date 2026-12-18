@@ -16,8 +16,10 @@ def summarize(folder,d=None):
     samples = json.loads((folder/"samples.json").read_text(encoding="utf-8-sig"))
     utter = [r for r in d["rows"] if r["label"]=="five"]
     assert utter and samples and all(r["decoded"] >= r["asr"] for r in utter)
+    import math
     out = {"준비 ms":1000*(d["ready"]-d["start"])}
     for name, values in [
+        ("해제→추론 시작",[r["asr"]-r["up"] for r in utter]),
         ("첫 샘플", [r["first"]-r["down"] for r in utter]),
         ("추론",[r["decoded"]-r["asr"] for r in utter]),
         ("해제→전송",[r["sent_latency"] for r in utter]),
@@ -27,13 +29,24 @@ def summarize(folder,d=None):
         ("keep_warm 주기",[b[0]-a[0] for r in utter for a,b in zip(r["warm"],r["warm"][1:])])]:
         value = mid(values)
         out[name+" ms"] = None if value is None else 1000*value
+    out["해제→Edit p90 ms"] = 1000*sorted(r["edit"]-r["up"] for r in utter)[math.ceil(.9*len(utter))-1]
+    tails=[]
+    for r in utter:
+        a,b=[min(samples,key=lambda s:abs(s["t"]-r["decoded"]-dt)) for dt in (0,1)]
+        if abs(b["t"]-a["t"]-1)<.2:
+            tails.append(b["cpu"]-a["cpu"])
+    out["추론 후 1초 core-s"] = mid(tails)
     out["keep_warm 횟수"] = mid(len(r["warm"]) for r in utter)
+    out["스레드 수"] = mid(s.get("threads") for s in samples)
     out["전체 CPU 초"] = samples[-1]["cpu"]
     out["최대 WS MiB"] = samples[-1]["peak"]/2**20
     out["표본 간격 ms"] = 1000*mid(b["t"]-a["t"] for a,b in zip(samples,samples[1:]))
     phases = {"준비 후":[(d["ready"],utter[0]["down"])],
               "녹음 최대":[(r["down"],r["up"]) for r in d["rows"]],
               "추론·출력 최대":[(r["up"],r["done"]) for r in d["rows"]]}
+    long=[(r["done"]+.3,r["done"]+2.3) for r in d["rows"] if r["label"]=="long"]
+    if long:
+        phases["장문 직후"]=long
     if d["mode"]=="on":
         phases["정리 전"]=[(d["trim"]-(4 if d["short"] else 10),d["trim"])]
         phases["정리 후"]=[(d["trim"]+1,d["trim"]+11)]
