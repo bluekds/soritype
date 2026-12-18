@@ -67,6 +67,10 @@ pub struct Fetch<'a> {
 }
 impl Fetch<'_> {
     pub async fn download(&self, net: &Http, progress: &mut Progress<'_>) -> Result<()> {
+        ensure!(
+            crate::runtime::CUDA_SUPPORTED || self.device == Device::Cpu,
+            crate::runtime::CPU_ONLY
+        );
         let mut spec = pack(self.device).clone();
         let id = spec.file.id.clone();
         let dest = self.models.join(&id);

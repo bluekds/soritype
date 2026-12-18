@@ -162,7 +162,7 @@ public static class SoriCleanup {
     if ($path.StartsWith('\\')) {$path='UNC\'+$path.Substring(2)}
     [SoriCleanup]::Remove('\\?\'+$path)
 }
-function Get-SoriLaunchArgs($Root,$Line) {
+function Get-SoriLaunchArgs($Root,$Line,$Arm=($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64')) {
     $tokens=@(Split-SoriCommand $Line)
     if (!$tokens.Count -or !(Test-SoriOwner $Root $tokens[0] @($tokens|Select-Object -Skip 1))) {return $null}
     if ([IO.Path]::GetFileName($tokens[0]) -eq 'soritype.exe') {
@@ -180,6 +180,7 @@ function Get-SoriLaunchArgs($Root,$Line) {
         elseif ($i+1 -lt $tokens.Count -and !$tokens[$i+1].StartsWith('--')) {$value=$tokens[++$i]}
         else {continue}
         if (!$value -or $value -match '["\x00-\x1f]|^--') {continue}
+        if ($Arm -and $flag -eq '--device' -and $value -eq 'cuda') {$value='cpu'}
         $safe+=$flag
         $safe+='"'+($value -replace '(\\+)$','$1$1')+'"'
     }

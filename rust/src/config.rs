@@ -435,6 +435,10 @@ impl Cli {
                 "--device" => {
                     let d = val()?;
                     ensure!(matches!(d.as_str(), "cpu" | "cuda" | "dml"), "bad device");
+                    ensure!(
+                        d != "cuda" || crate::runtime::CUDA_SUPPORTED,
+                        crate::runtime::CPU_ONLY
+                    );
                     c.device = Some(d)
                 }
                 "--autostart" => {

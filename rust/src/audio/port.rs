@@ -84,7 +84,7 @@ impl PortAudio {
         // before the managed GPU decision has been made.
         crate::runtime::secure_search()?;
         let dir = dir.canonicalize()?;
-        // SAFETY: fixed x64 PortAudio ABI. Resolve all symbols before initialization.
+        // SAFETY: Windows x64 and ARM64 PortAudio C ABI (32-bit unsigned long). Resolve all symbols before initialization.
         unsafe {
             let lib = Library::new(dir.join("libportaudio64bit.dll"))?;
             let init = *lib.get::<Call>(b"Pa_Initialize")?;

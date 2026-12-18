@@ -83,6 +83,7 @@ fn file_version() -> Option<u64> {
 }
 /// Only called inside the short-lived probe process.
 pub fn probe() -> Result<Driver> {
+    ensure!(crate::runtime::CUDA_SUPPORTED, crate::runtime::CPU_ONLY);
     unsafe {
         use libloading::os::windows::Library;
         use windows_sys::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_SYSTEM32;
@@ -116,6 +117,9 @@ pub fn probe() -> Result<Driver> {
     }
 }
 pub fn available() -> Driver {
+    if !crate::runtime::CUDA_SUPPORTED {
+        return Driver::default();
+    }
     fn child() -> Result<Driver> {
         use std::io::Read;
         let mut child = Command::new(std::env::current_exe()?)
@@ -271,6 +275,7 @@ impl Preparation<'_> {
         progress: &mut Progress<'_>,
         test: impl FnOnce(&Path) -> Result<()>,
     ) -> Result<()> {
+        ensure!(crate::runtime::CUDA_SUPPORTED, crate::runtime::CPU_ONLY);
         let parent = self.target.parent().context("runtime 경로")?;
         recover(parent, &["win-x64-gpu"])?;
         let stage = Stage::new(parent)?;

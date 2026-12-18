@@ -75,6 +75,7 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
         return Ok(());
     }
     if args.len() == 1 && args[0] == "--gpu-probe" {
+        ensure!(runtime::CUDA_SUPPORTED, runtime::CPU_ONLY);
         let d = soritype::update::gpu::probe().unwrap_or_default();
         let _ = writeln!(std::io::stdout(), "{}", serde_json::to_string(&d)?);
         return Ok(());
@@ -178,11 +179,11 @@ fn main() -> ExitCode {
         Err(e) => {
             if fetch {
                 let (code, kind) = soritype::update::models::classify(&e, stage);
-                let _ = writeln!(
-                    std::io::stdout(),
-                    "{}",
-                    serde_json::json!({"event":"error","kind":kind,"code":code})
-                );
+                let mut report = serde_json::json!({"event":"error","kind":kind,"code":code});
+                if !runtime::CUDA_SUPPORTED && e.to_string() == runtime::CPU_ONLY {
+                    report["message"] = runtime::CPU_ONLY.into();
+                }
+                let _ = writeln!(std::io::stdout(), "{report}");
                 return ExitCode::from(code);
             }
             if stage == 2 {

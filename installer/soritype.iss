@@ -1,4 +1,4 @@
-﻿; Windows x64, built with Inno Setup 6.7.4. The update never ships ASR weights.
+﻿; Windows x64 and ARM64, built with Inno Setup 6.7.4. The update never ships ASR weights.
 #define AppGuid "6C1E2B7A-4F0D-4C8E-9B3A-50524F494E54"
 [Setup]
 AppId={{{#AppGuid}}
@@ -11,17 +11,29 @@ DefaultDirName={localappdata}\Programs\soritype
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+#ifdef Onlyx64
+#define Allowed "x64os"
+#define Suffix "-x64"
+#else
+#ifdef Onlyarm64
+#define Allowed "arm64"
+#define Suffix "-arm64"
+#else
+#define Allowed "x64os or arm64"
+#define Suffix ""
+#endif
+#endif
+ArchitecturesAllowed={#Allowed}
+ArchitecturesInstallIn64BitMode={#Allowed}
 OutputDir={#OutDir}
 #ifdef Update
 #ifdef NoReadyTest
 OutputBaseFilename=TEST-ONLY-no-ready-{#AppVersion}
 #else
-OutputBaseFilename=soritype-update-{#AppVersion}
+OutputBaseFilename=soritype-update-{#AppVersion}{#Suffix}
 #endif
 #else
-OutputBaseFilename=soritype-setup-{#AppVersion}
+OutputBaseFilename=soritype-setup-{#AppVersion}{#Suffix}
 #endif
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\soritype.exe
@@ -47,9 +59,7 @@ Name: "autostart"; Description: "Windows 시작 시 자동 실행"; Check: NewIn
 Name: "desktopicon"; Description: "바탕 화면 바로 가기 만들기"; Flags: unchecked; Check: NewInstall
 #endif
 [Files]
-Source: "{#Stage}\payload\soritype.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Stage}\payload\runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs
-Source: "{#Stage}\payload\models\*"; DestDir: "{app}\models"; Flags: ignoreversion
+#include Stage + "\files.iss"
 Source: "{#Stage}\soritype.install"; DestDir: "{app}"; Flags: ignoreversion
 #ifndef Update
 Source: "{#Stage}\replacements.txt"; DestDir: "{app}"; Flags: onlyifdoesntexist; Check: NewInstall
@@ -308,7 +318,7 @@ begin
   DevicePage := CreateInputOptionPage(wpSelectDir,'음성 인식 장치','이 PC에서 사용할 모델 하나만 받습니다.',
     '인터넷 연결이 필요합니다. 설치한 뒤 설정에서 장치를 바꿀 수 있습니다.',True,False);
   DevicePage.Add('CPU (약 560 MB)');
-  DevicePage.Add('NVIDIA GPU (CUDA 13, 모델과 라이브러리 최대 1,448 MB)');
+  if not IsArm64 then DevicePage.Add('NVIDIA GPU (CUDA 13, 모델과 라이브러리 최대 1,448 MB)');
   DevicePage.SelectedValueIndex := 0;
   Progress := CreateOutputProgressPage('soritype 준비','모델과 실행 파일을 확인합니다.');
   StopButton := TNewButton.Create(Progress);
@@ -328,7 +338,7 @@ begin
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
-begin Result := Existing and ((PageID=DevicePage.ID) or (PageID=wpSelectDir) or (PageID=wpSelectTasks)); end;
+begin Result := (IsArm64 and (PageID=DevicePage.ID)) or Existing and ((PageID=DevicePage.ID) or (PageID=wpSelectDir) or (PageID=wpSelectTasks)); end;
 
 procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
 begin
@@ -404,12 +414,22 @@ begin
   Sm := StrToIntDef(Field(S,'sm'),0);
   Supported := (StrToIntDef(Field(S,'version'),0)>={#DriverMin}) and (Sm>={#SmMin}) and (Sm<={#SmMax});
 end;
+procedure ExtractNative(Name, Subdir: String);
+var Src, Dir: String;
+begin
+  if IsArm64 then Src := 'arm64-'+Name else Src := 'x64-'+Name;
+  ExtractTemporaryFile(Src);
+  Dir := ExpandConstant('{tmp}\')+'{app}'+Subdir;
+  if not ForceDirectories(Dir) or not RenameFile(ExpandConstant('{tmp}\')+Src,Dir+'\'+Name) then
+    RaiseException('파일 준비 실패 '+Name);
+end;
+
 procedure CurPageChanged(PageID: Integer);
 var Rc: Integer;
 begin
-  if (PageID=DevicePage.ID) and NewInstall and not Probed then begin
+  if (PageID=DevicePage.ID) and NewInstall and not IsArm64 and not Probed then begin
     Probed := True;
-    ExtractTemporaryFiles('{app}\soritype.exe');
+    ExtractNative('soritype.exe','');
     if not ExecAndLogOutput(ExpandConstant('{tmp}\')+'{app}\soritype.exe','--gpu-probe',ExpandConstant('{tmp}'),SW_HIDE,ewWaitUntilTerminated,Rc,@ProbeLine) or (Rc<>0) then Supported := False;
     DevicePage.CheckListBox.ItemEnabled[1] := Supported;
     if not Supported then DevicePage.SubCaptionLabel.Caption := '지원하는 NVIDIA 장치 또는 드라이버가 없어 CPU를 사용합니다.';
@@ -499,18 +519,18 @@ begin
     end;
     if not Extracted then begin
       Work := ExpandConstant('{tmp}\payload');
-      if not Probed then ExtractTemporaryFiles('{app}\soritype.exe');
+      if not Probed then ExtractNative('soritype.exe','');
       ExtractTemporaryFiles('{app}\runtime\setup.cmd');
-      ExtractTemporaryFiles('{app}\runtime\manifest.json');
+      ExtractNative('manifest.json','\runtime');
       ExtractTemporaryFiles('{app}\runtime\setup.ps1');
       ExtractTemporaryFiles('{app}\runtime\paths.ps1');
-      ExtractTemporaryFiles('{app}\runtime\msvcp140.dll');
-      ExtractTemporaryFiles('{app}\runtime\msvcp140_1.dll');
-      ExtractTemporaryFiles('{app}\runtime\vcruntime140.dll');
-      ExtractTemporaryFiles('{app}\runtime\vcruntime140_1.dll');
-      ExtractTemporaryFiles('{app}\runtime\libportaudio64bit.dll');
-      ExtractTemporaryFiles('{app}\runtime\onnxruntime.dll');
-      ExtractTemporaryFiles('{app}\runtime\onnxruntime_providers_shared.dll');
+      ExtractNative('msvcp140.dll','\runtime');
+      ExtractNative('msvcp140_1.dll','\runtime');
+      ExtractNative('vcruntime140.dll','\runtime');
+      if not IsArm64 then ExtractNative('vcruntime140_1.dll','\runtime');
+      ExtractNative('libportaudio64bit.dll','\runtime');
+      ExtractNative('onnxruntime.dll','\runtime');
+      ExtractNative('onnxruntime_providers_shared.dll','\runtime');
       ExtractTemporaryFiles('{app}\models\silero_vad.onnx');
       Temp := ExpandConstant('{tmp}\')+'{app}';
       if not RenameFile(Temp,Work) then RaiseException('임시 폴더 준비 실패');
@@ -530,7 +550,7 @@ begin
     Chosen := 'cpu';
     if Existing then begin
       BackupRust(True);
-      if HasRust and not FileExists(Root+'\models\int8\encoder.onnx') and FileExists(Root+'\models\gpu_int8\encoder.onnx') then begin
+      if not IsArm64 and HasRust and not FileExists(Root+'\models\int8\encoder.onnx') and FileExists(Root+'\models\gpu_int8\encoder.onnx') then begin
         Chosen := 'cuda';
         Rc := Fetch('reuse');
         if (Rc=13) and not WizardSilent then
@@ -543,7 +563,7 @@ begin
         if Rc=6 then Rc := 14;
       end;
     end else begin
-      if DevicePage.SelectedValueIndex=1 then Chosen := 'cuda';
+      if not IsArm64 and (DevicePage.SelectedValueIndex=1) then Chosen := 'cuda';
       Rc := Fetch('');
       if (Chosen='cuda') and (Rc<>0) and (Rc<>7) and not WizardSilent then
         if MsgBox(Failure(Rc)+#13#10+'대신 CPU 모델을 약 560 MB 받을까요?',mbConfirmation,MB_YESNO or MB_DEFBUTTON2)=IDYES then begin

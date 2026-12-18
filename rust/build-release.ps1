@@ -1,4 +1,4 @@
-﻿param([switch]$InstallTest)
+﻿param([switch]$InstallTest,[ValidateSet('both','x64','arm64')][string]$Arch='both',[string]$Dumpbin)
 # Build in a child powershell.exe so remapping never affects the caller's environment.
 $ErrorActionPreference = 'Stop'
 $workspace = (Resolve-Path "$PSScriptRoot\..\..\..").Path
@@ -24,13 +24,31 @@ try {
         }
     }
     $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]31
-    $profile='release'
-    if ($InstallTest) {
-        $profile='install-test'
-        & $cargo build --profile install-test --features install-test --bin soritype --locked
-    } else { & $cargo build --release --locked }
-    if ($LASTEXITCODE) { throw "cargo build failed: $LASTEXITCODE" }
-    & "$PSScriptRoot\tests\check-paths.ps1" -Exe "$env:CARGO_TARGET_DIR\$profile\soritype.exe" -Workspace $workspace -InstallTest:$InstallTest
+    $profile=if($InstallTest){'install-test'}else{'release'}
+    if(!$Dumpbin){
+        $vs=& "$([Environment]::GetFolderPath('ProgramFilesX86'))\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -property installationPath
+        $Dumpbin=(Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+    }
+    foreach($cpu in 'x64','arm64'){
+        if($Arch -notin 'both',$cpu){continue}
+        $opts=@('build','--profile',$profile,'--locked')
+        if($InstallTest){$opts+=@('--features','install-test','--bin','soritype')}
+        $dir=$env:CARGO_TARGET_DIR
+        $machine='8664'
+        if($cpu -eq 'arm64'){
+            $opts+=@('--target','aarch64-pc-windows-msvc')
+            if(!$InstallTest){$opts+=@('--bin','soritype','--bin','snapprobe')}
+            $dir+='\aarch64-pc-windows-msvc'
+            $machine='AA64'
+        }
+        & $cargo @opts
+        if ($LASTEXITCODE) { throw "cargo build failed: $LASTEXITCODE" }
+        $exe="$dir\$profile\soritype.exe"
+        & "$PSScriptRoot\tests\check-paths.ps1" -Exe $exe -Workspace $workspace -InstallTest:$InstallTest
+        $headers=& $Dumpbin /headers $exe
+        if($LASTEXITCODE -or !($headers -match "^\s*$machine\s")){throw "Bad machine: $cpu"}
+        Write-Host "$cpu $machine"
+    }
 } finally {
     $env:CARGO_ENCODED_RUSTFLAGS = $previous
     Pop-Location

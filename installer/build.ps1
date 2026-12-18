@@ -1,5 +1,5 @@
 ﻿param([string]$Version,[string]$Iscc,[string]$Models,[string]$Out,[switch]$UpdateOnly,[switch]$Python,
-      [string]$Runtime,[string]$Packages,[switch]$InstallTest)
+      [string]$Runtime,[string]$Packages,[switch]$InstallTest,[ValidateSet('both','x64','arm64')][string]$Arch='both',[string]$ArmRedist)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath "$PSScriptRoot\..").ProviderPath
 $work=(Resolve-Path -LiteralPath "$root\..\..").ProviderPath
@@ -38,38 +38,100 @@ try {
     $v=($meta.packages | Where-Object id -eq $meta.resolve.root).version
     if (!$v -or ($Version -and $v -cne $Version) -or $v -cnotmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$') {throw "Version mismatch: $Version / $v"}
     $Version=$v
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$root\rust\build-release.ps1" @extra
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$root\rust\build-release.ps1" -Arch $Arch @extra
     if ($LASTEXITCODE) {throw 'build-release'}
-    $exe="$env:CARGO_TARGET_DIR\$profile\soritype.exe"
-    & "$root\rust\tests\check-paths.ps1" -Exe $exe -Workspace $work -InstallTest:$InstallTest
-    $reported=(& $exe --version | Out-String).Trim()
-    if ($LASTEXITCODE -or $reported -cne "soritype $Version") {throw "Binary mismatch: $reported"}
+    $arches=if($Arch -eq 'both'){'x64','arm64'}else{@($Arch)}
+    $suffix=if($Arch -eq 'both'){''}else{"-$Arch"}
     $stage=[IO.Directory]::CreateDirectory("$env:TEMP\soritype-pack-$([guid]::NewGuid().ToString('N'))").FullName
-    $payload="$stage\payload"
+    $spec=@()
+    $names=@()
+    $common=@{}
+    foreach($cpu in $arches) {
+    $dir=$env:CARGO_TARGET_DIR
+    if($cpu -eq 'arm64'){$dir+='\aarch64-pc-windows-msvc'}
+    $exe="$dir\$profile\soritype.exe"
+    & "$root\rust\tests\check-paths.ps1" -Exe $exe -Workspace $work -InstallTest:$InstallTest
+    if($cpu -eq 'x64'){
+        $reported=(& $exe --version | Out-String).Trim()
+        if ($LASTEXITCODE -or $reported -cne "soritype $Version") {throw "Binary mismatch: $reported"}
+    }
+    $payload="$stage\$cpu"
     foreach($dir in 'runtime\licenses','models') { [void][IO.Directory]::CreateDirectory("$payload\$dir") }
     function Copy-CheckedFile($source,$dest,$pin) {
         [IO.File]::Copy($source,$dest)
         if ($pin -and ((Get-Item -LiteralPath $dest).Length -ne $pin.size -or (Get-FileHash -LiteralPath $dest).Hash -ne $pin.sha)) {throw "Manifest mismatch: $dest"}
     }
     Copy-CheckedFile $exe "$payload\soritype.exe"
-    foreach($pin in $manifest.core){ Copy-CheckedFile "$Runtime\$($pin.name)" "$payload\runtime\$($pin.to)" $pin }
+    if($cpu -eq 'arm64'){
+        if(!$ArmRedist){
+            $vs=& "$([Environment]::GetFolderPath('ProgramFilesX86'))\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -property installationPath
+            $ArmRedist="$vs\VC\Redist\MSVC\14.44.35112\arm64\Microsoft.VC143.CRT"
+        }
+        & "$root\rust\arm-runtime.ps1" -Dest "$payload\runtime" -Redist $ArmRedist
+    } else { foreach($pin in $manifest.core){ Copy-CheckedFile "$Runtime\$($pin.name)" "$payload\runtime\$($pin.to)" $pin } }
     foreach($name in 'silero_vad.onnx','SILERO_VAD_LICENSE.txt','COHERE_MODEL_LICENSE.txt'){Copy-CheckedFile "$Models\$name" "$payload\models\$name"}
     if ((Get-FileHash -LiteralPath "$payload\models\silero_vad.onnx").Hash -ne 'f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31'){throw 'Silero mismatch'}
     foreach($name in 'LICENSE','THIRD_PARTY_NOTICES.md'){Copy-CheckedFile "$root\$name" "$payload\runtime\licenses\$name"}
-    foreach($pin in $manifest.wheels[0].members | Where-Object to -like 'licenses/*'){
+    if($cpu -eq 'x64'){foreach($pin in $manifest.wheels[0].members | Where-Object to -like 'licenses/*'){
         Copy-CheckedFile "$Packages\$($pin.name)" "$payload\runtime\licenses\ORT-$([IO.Path]::GetFileName($pin.name))" $pin
+    }
     }
     Copy-CheckedFile "$PSScriptRoot\PortAudio-LICENSE.txt" "$payload\runtime\licenses\PortAudio-LICENSE.txt"
     foreach($name in 'setup.ps1','setup.cmd','paths.ps1'){Copy-CheckedFile "$PSScriptRoot\runtime\$name" "$payload\runtime\$name"}
     Copy-CheckedFile "$root\rust\src\update\manifest.json" "$payload\runtime\manifest.json"
     & "$PSScriptRoot\notices.ps1" -Meta $meta -Dest "$payload\runtime\licenses" -Work $work
+    foreach($name in 'LICENSE','THIRD_PARTY_NOTICES.md','PortAudio-LICENSE.txt','Rust-crates.txt') {
+        $p="$payload\runtime\licenses\$name"
+        [IO.File]::WriteAllText($p,[IO.File]::ReadAllText($p).Replace(([string][char]13+[char]10),[string][char]10))
+    }
+    $p="$payload\runtime\manifest.json"
+    [IO.File]::WriteAllText($p,[IO.File]::ReadAllText($p).Replace(([string][char]13+[char]10),[string][char]10))
+    foreach($name in 'SILERO_VAD_LICENSE.txt','COHERE_MODEL_LICENSE.txt') {
+        $p="$payload\models\$name"
+        [IO.File]::WriteAllText($p,[IO.File]::ReadAllText($p).Replace(([string][char]13+[char]10),[string][char]10))
+    }
+    if($cpu -eq 'arm64'){
+        $arm=Get-Content "$payload\runtime\manifest.json" -Raw -Encoding UTF8|ConvertFrom-Json
+        $arm.wheels=@()
+        $arm.core=@(foreach($dll in Get-ChildItem "$payload\runtime\*.dll"){
+            [ordered]@{name=$dll.Name;to=$dll.Name;size=$dll.Length;sha=(Get-FileHash $dll.FullName).Hash.ToLowerInvariant()}
+        })
+        [IO.File]::WriteAllText("$payload\runtime\manifest.json",($arm|ConvertTo-Json -Depth 12))
+    }
+    $listing=foreach($item in Get-ChildItem -LiteralPath $payload -Recurse -File){
+        $rel=$item.FullName.Substring($payload.Length+1)
+        $names+=$rel
+        $hash=(Get-FileHash -LiteralPath $item.FullName).Hash
+        $machine=$null
+        $condition=''
+        $src=$item.FullName
+        $dst='{app}'+[IO.Path]::GetDirectoryName('\'+$rel).TrimEnd('\')
+        if ($item.Extension -in '.exe','.dll' -or $rel -eq 'runtime\manifest.json') {
+            if($item.Extension -ne '.json'){
+                $bytes=[IO.File]::ReadAllBytes($src)
+                $machine=[BitConverter]::ToUInt16($bytes,[BitConverter]::ToInt32($bytes,60)+4).ToString('X4')
+                if(($cpu -eq 'arm64' -and $machine -ne 'AA64') -or ($cpu -eq 'x64' -and $machine -ne '8664')){throw "Bad $cpu PE: $rel $machine"}
+            }
+            $condition=if ($cpu -eq 'arm64'){'; Check: IsArm64'}else{'; Check: not IsArm64'}
+            $spec+='Source: "'+$src+'"; DestDir: "{tmp}"; DestName: "'+$cpu+'-'+$item.Name+'"; Flags: dontcopy'
+        }
+        [pscustomobject]@{name=$rel;size=$item.Length;sha=$hash;machine=$machine}
+        if(!$condition){
+            if($common.ContainsKey($rel)){if($common[$rel] -ne $hash){throw "Shared file differs: $rel"};continue}
+            $common[$rel]=$hash
+        }
+        $spec+='Source: "'+$src+'"; DestDir: "'+$dst+'"; Flags: ignoreversion'+$condition
+    }
+    $listing|ConvertTo-Json|Set-Content -LiteralPath "$Out\payload-$cpu.json" -Encoding UTF8
+    }
+    [IO.File]::WriteAllLines("$stage\files.iss",[string[]]$spec,[Text.Encoding]::UTF8)
     [IO.File]::WriteAllText("$stage\soritype.install",$Version)
     # Whitelist external files and specify their sizes before PrepareToInstall downloads them.
     $external=foreach($model in $manifest.models){
         foreach($pin in $model.members){@{path="models\$($pin.name)";size=$pin.size;check="Install$($model.file.id)"}}
     }
     # Generate a rollback list from the exact package (including nested notices).
-    $backup=@('soritype.install','runtime\self-test.sha256')+@(Get-ChildItem -LiteralPath $payload -File -Recurse | ForEach-Object {$_.FullName.Substring($payload.Length+1)})
+    $backup=@('soritype.install','runtime\self-test.sha256')+@($names|Sort-Object -Unique)
     $code=@('procedure BackupRust(Save: Boolean);','begin')
     foreach($rel in $backup){$code+="  SaveOrRestore('$rel',Save);"}
     $code+='end;'
@@ -85,16 +147,6 @@ try {
     }
     $code+='end;'
     [IO.File]::WriteAllLines("$stage\backup.iss",[string[]]$code,[Text.Encoding]::UTF8)
-    foreach($name in 'LICENSE','THIRD_PARTY_NOTICES.md','PortAudio-LICENSE.txt','Rust-crates.txt') {
-        $p="$payload\runtime\licenses\$name"
-        [IO.File]::WriteAllText($p,[IO.File]::ReadAllText($p).Replace(([string][char]13+[char]10),[string][char]10))
-    }
-    $p="$payload\runtime\manifest.json"
-    [IO.File]::WriteAllText($p,[IO.File]::ReadAllText($p).Replace(([string][char]13+[char]10),[string][char]10))
-    foreach($name in 'SILERO_VAD_LICENSE.txt','COHERE_MODEL_LICENSE.txt') {
-        $p="$payload\models\$name"
-        [IO.File]::WriteAllText($p,[IO.File]::ReadAllText($p).Replace(([string][char]13+[char]10),[string][char]10))
-    }
     Copy-CheckedFile "$root\replacements.txt" "$stage\replacements.txt"
     Copy-CheckedFile "$PSScriptRoot\bootstrap.cmd" "$stage\bootstrap.cmd"
     $epoch=[DateTime]::new(2025,1,1,0,0,0,[DateTimeKind]::Utc)
@@ -108,20 +160,22 @@ try {
     foreach($kind in 'update','setup'){
         if($UpdateOnly -and $kind -eq 'setup'){continue}
         $argsIS=@("/DAppVersion=$Version","/DStage=$stage","/DOutDir=$Out","/DDriverMin=$($manifest.driver_min)","/DSmMin=$($manifest.sm_min)","/DSmMax=$($manifest.sm_max)")
+        if($Arch -ne 'both'){$argsIS+="/DOnly$Arch"}
         if($kind -eq 'update'){$argsIS+='/DUpdate'}
         if($InstallTest){$argsIS+='/DNoReadyTest'}
         & $Iscc @argsIS "$PSScriptRoot\soritype.iss" | Tee-Object -FilePath "$Out\$kind-build.log" | Out-Null
         if($LASTEXITCODE){throw "ISCC $kind"}
-        $path="$Out\soritype-$kind-$Version.exe"
+        $path="$Out\soritype-$kind-$Version$suffix.exe"
         if($InstallTest){$path="$Out\TEST-ONLY-no-ready-$Version.exe"}
         if($kind -eq 'update' -and (Get-Item -LiteralPath $path).Length -gt 64MB){throw 'Update exceeds 64 MiB'}
         $made+=$path
     }
-    if(!$UpdateOnly){
+    if(!$UpdateOnly){foreach($cpu in $arches){
+        $payload="$stage\$cpu"
         Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $zip="$Out\soritype-portable-$Version.zip"
+        $zip="$Out\soritype-portable-$Version-$cpu.zip"
         Add-Type -AssemblyName System.IO.Compression
-        $archive=[IO.Compression.ZipFile]::Open("$stage\portable.zip",[IO.Compression.ZipArchiveMode]::Create)
+        $archive=[IO.Compression.ZipFile]::Open("$stage\portable-$cpu.zip",[IO.Compression.ZipArchiveMode]::Create)
         try {
             foreach($item in Get-ChildItem -LiteralPath $payload -File -Recurse) {
                 $relative=$item.FullName.Substring($payload.Length+1).Replace('\','/')
@@ -134,12 +188,10 @@ try {
                 } finally {$inputFile.Dispose()}
             }
         } finally { $archive.Dispose() }
-        [IO.File]::Copy("$stage\portable.zip",$zip,$true)
+        [IO.File]::Copy("$stage\portable-$cpu.zip",$zip,$true)
         $made+=$zip
     }
-    Get-ChildItem -LiteralPath $payload -Recurse -File | ForEach-Object {
-        [pscustomobject]@{name=$_.FullName.Substring($payload.Length+1);size=$_.Length;sha=(Get-FileHash -LiteralPath $_.FullName).Hash}
-    } | ConvertTo-Json | Set-Content -LiteralPath "$Out\payload.json" -Encoding UTF8
+    }
     foreach($path in $made){ "$([IO.Path]::GetFileName($path)) $((Get-Item -LiteralPath $path).Length) $((Get-FileHash -LiteralPath $path).Hash)" }
 } finally {
     Pop-Location

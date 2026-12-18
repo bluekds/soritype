@@ -278,7 +278,7 @@ pub(crate) fn worker(
                             .join("dictation-ok");
                         marked = std::fs::create_dir_all(flag.parent().unwrap()).is_ok()
                             && (flag.is_file() || std::fs::File::create_new(flag).is_ok());
-                        if marked {
+                        if marked && crate::runtime::CUDA_SUPPORTED {
                             crate::update::gpu::schedule_prune(dir.to_owned());
                         }
                     }

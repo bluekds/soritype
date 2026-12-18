@@ -65,6 +65,7 @@ function Install-SoriModels($Path) {
     $ids=@(); $moved=@(); $placed=@()
     try {
         foreach ($id in 'int8','gpu_int8') {
+            if ($arm -and $id -eq 'gpu_int8') {continue}
             $candidate=$null
             if ([IO.Path]::GetFileName($src) -in $id,"$id.zip") {$candidate=$src}
             elseif ([IO.Directory]::Exists("$src\$id")) {$candidate="$src\$id"}
@@ -74,6 +75,7 @@ function Install-SoriModels($Path) {
                 $ids+=$id
             }
         }
+        if ($arm -and !$ids.Count) {throw 'ARM64에는 int8 CPU 모델이 필요합니다.'}
         if (!$ids.Count) {throw 'int8 또는 gpu_int8 모델이 필요합니다.'}
         [void][IO.Directory]::CreateDirectory("$stage\old")
         Stop-SoriApp $base
@@ -166,17 +168,18 @@ try {
         foreach($dir in '.python','.venv','.tools','.cache','__pycache__','runtime') {Remove-SoriTree $base "$base\$dir"}
         return
     }
+    $arm=$env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64'
     if ($Models -and $ModelRepo) {throw '-Models와 -ModelRepo는 하나만 지정하세요.'}
     if ($Models) {Install-SoriModels $Models;Write-Host '모델 교체로 앱을 종료했습니다. 다시 켜세요.'}
-    elseif ($ModelRepo -or (![IO.File]::Exists("$base\models\int8\encoder.onnx") -and ![IO.File]::Exists("$base\models\gpu_int8\encoder.onnx"))) {
-        $probe=(& $exe --gpu-probe | Out-String) | ConvertFrom-Json
+    elseif ($ModelRepo -or (![IO.File]::Exists("$base\models\int8\encoder.onnx") -and ($arm -or ![IO.File]::Exists("$base\models\gpu_int8\encoder.onnx")))) {
+        $probe=if (!$arm) {(& $exe --gpu-probe | Out-String) | ConvertFrom-Json}
         $policy=Get-Content -LiteralPath "$PSScriptRoot\manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
         $device='cpu'
-        if ($probe.version -ge $policy.driver_min -and $probe.sm -ge $policy.sm_min -and $probe.sm -le $policy.sm_max -and
+        if (!$arm -and $probe.version -ge $policy.driver_min -and $probe.sm -ge $policy.sm_min -and $probe.sm -le $policy.sm_max -and
             (Read-Host 'NVIDIA 모델과 필요한 라이브러리를 받을까요? 최대 약 1.45 GB (y/N)') -eq 'y') {$device='cuda'}
         Write-Host '모델 준비가 끝나면 앱을 종료합니다. 교체 뒤 다시 켜세요.'
         Invoke-SoriFetch $device
-        if ($ModelRepo) {
+        if ($ModelRepo -and !$arm) {
             $second=if ($device -eq 'cpu') {'cuda'} else {'cpu'}
             $id=if ($second -eq 'cpu') {'int8'} else {'gpu_int8'}
             if ([IO.File]::Exists("$base\models\$id\encoder.onnx") -and

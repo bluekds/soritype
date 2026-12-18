@@ -10,11 +10,11 @@ The setup, update and portable packages include the following files. Notices are
 |---|---|
 | [FLEURS](https://huggingface.co/datasets/google/fleurs), Google and FLEURS contributors (Conneau et al., 2022) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The executable includes Korean (ko_kr) test example 58 in full (6.90 s), converted to 16 kHz mono signed 16-bit PCM, and its Korean reference transcript for self-testing. |
 | ONNX Runtime 1.32.0 core and shared provider | MIT, `ORT-LICENSE` and `ORT-ThirdPartyNotices.txt` |
-| PortAudio (non-ASIO x64 DLL from sounddevice) | MIT, `PortAudio-LICENSE.txt` ([upstream](https://github.com/PortAudio/portaudio/blob/master/LICENSE.txt)) |
+| PortAudio (non-ASIO x64 or ARM64 DLL from sounddevice) | MIT, `PortAudio-LICENSE.txt` ([upstream](https://github.com/PortAudio/portaudio/blob/master/LICENSE.txt)) |
 | Rust standard library and linked crates | `COPYRIGHT-library.html`, `Rust-MIT.txt`, `Rust-Apache-2.0.txt`, `Rust-crates.txt` (generated from the locked Windows dependency graph) |
-| Microsoft Visual C++ 2022 x64 app-local runtime | Unmodified MSVCP140.dll, MSVCP140_1.dll, VCRUNTIME140.dll and VCRUNTIME140_1.dll from Microsoft.VC143.CRT. [Visual Studio redistribution terms](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution) apply. |
+| Microsoft Visual C++ 2022 x64 or ARM64 app-local runtime | Unmodified MSVCP140.dll, MSVCP140_1.dll, VCRUNTIME140.dll and (x64 only) VCRUNTIME140_1.dll from Microsoft.VC143.CRT. [Visual Studio redistribution terms](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution) apply. |
 
-Optional GPU downloads include the ORT CUDA provider and NVIDIA CUDA runtime, cuBLAS and cuDNN. Their license files accompany the selected DLLs in `runtime/<version>/win-x64-gpu/licenses/`. The online installer downloads one public ASR model. Its license and notices stay next to the model.
+On x64, optional GPU downloads include the ORT CUDA provider and NVIDIA CUDA runtime, cuBLAS and cuDNN. Their license files accompany the selected DLLs in `runtime/<version>/win-x64-gpu/licenses/`. The online installer downloads one public ASR model. Its license and notices stay next to the model.
 
 ## Models
 

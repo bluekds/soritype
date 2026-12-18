@@ -88,8 +88,17 @@ impl Plan {
         };
         let rt = gpu::target(base);
         let root = rt.parent().unwrap();
-        archive::recover(root, &["win-x64-gpu"])?;
-        archive::recover(&c.models, &["gpu_int8", "int8"])?;
+        if crate::runtime::CUDA_SUPPORTED {
+            archive::recover(root, &["win-x64-gpu"])?;
+        }
+        archive::recover(
+            &c.models,
+            if crate::runtime::CUDA_SUPPORTED {
+                &["gpu_int8", "int8"]
+            } else {
+                &["int8"]
+            },
+        )?;
         let mut cache = Cache::load(root);
         let mut check = |d: Device| {
             let dir = c.models.join(d.folder());
@@ -99,7 +108,8 @@ impl Plan {
             cache.verify(&dir, &models::pack(d).members)
         };
         let cpu_present = check(Device::Cpu);
-        let want_gpu = !matches!(c.device.as_deref(), Some("cpu" | "dml"));
+        let want_gpu =
+            crate::runtime::CUDA_SUPPORTED && !matches!(c.device.as_deref(), Some("cpu" | "dml"));
         let gpu_current = want_gpu && check(Device::Cuda);
         let legacy = want_gpu
             && !gpu_current

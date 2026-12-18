@@ -266,6 +266,9 @@ impl App {
         self.view.take();
     }
     fn prepare_device(&mut self, device: Device, button: bool) {
+        if !crate::runtime::CUDA_SUPPORTED && device == Device::Cuda {
+            return;
+        }
         if let Some(cancel) = &self.plan.cancel {
             cancel.stop();
             return;

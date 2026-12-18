@@ -258,7 +258,7 @@ fn model_path(c: &Cli, dev: Device) -> std::path::PathBuf {
     })
 }
 fn prepare(c: &Cli, dir: &Path, log: &Reporter) -> Result<(Engine, Vad)> {
-    let gpu = !matches!(c.device.as_deref(), Some("cpu" | "dml"));
+    let gpu = crate::runtime::CUDA_SUPPORTED && !matches!(c.device.as_deref(), Some("cpu" | "dml"));
     if c.device.as_deref() == Some("dml") {
         status!(log, "DirectML 지원 안 함, CPU 사용")
     }

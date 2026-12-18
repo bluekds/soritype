@@ -12,11 +12,14 @@ pub enum Device {
     Cpu,
     Cuda,
 }
+pub const CUDA_SUPPORTED: bool = cfg!(target_arch = "x86_64");
+pub const CPU_ONLY: &str = "ARM64 버전은 CPU만 지원합니다. --device cpu를 사용하세요.";
 impl Device {
     pub fn parse(s: &str) -> Result<Self> {
         match s {
             "cpu" => Ok(Self::Cpu),
-            "cuda" => Ok(Self::Cuda),
+            "cuda" if CUDA_SUPPORTED => Ok(Self::Cuda),
+            "cuda" => anyhow::bail!(CPU_ONLY),
             _ => anyhow::bail!("expected cpu or cuda"),
         }
     }
@@ -67,12 +70,14 @@ pub fn load(dir: &Path, device: Device) -> Result<Environment> {
 }
 pub(crate) fn load_threads(dir: &Path, device: Device, threads: usize) -> Result<Environment> {
     let dir = dir.canonicalize()?;
+    ensure!(CUDA_SUPPORTED || device == Device::Cpu, CPU_ONLY);
     for name in [
         "onnxruntime.dll",
         "onnxruntime_providers_shared.dll",
         "msvcp140.dll",
         "msvcp140_1.dll",
         "vcruntime140.dll",
+        #[cfg(target_arch = "x86_64")]
         "vcruntime140_1.dll",
     ] {
         ensure!(dir.join(name).is_file(), "missing {name}");

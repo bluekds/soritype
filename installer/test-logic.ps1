@@ -15,7 +15,8 @@ foreach($cmd in $other,$old.Replace('-s','-c'),$old.Replace('dictate.py','dictat
     Assert-Sori (!(Test-SoriRun $base $cmd)) "unexpected owner: $cmd"
 }
 $extra=$old.Replace('-s','-u -s -B')+' --device cuda --model "a b" --unknown nope --type --autostart on'
-Assert-Sori ((Get-SoriLaunchArgs $base $extra) -ceq '--device "cuda" --model "a b" --type') 'preserve supported options only'
+Assert-Sori ((Get-SoriLaunchArgs $base $extra $false) -ceq '--device "cuda" --model "a b" --type') 'preserve supported options only'
+Assert-Sori ((Get-SoriLaunchArgs $base ($old+' --device=cuda --type') $true) -ceq '--device "cpu" --type') 'migrate Python device on ARM64'
 Assert-Sori ($null -eq (Get-SoriLaunchArgs $base $other)) 'ignore foreign invocation'
 Assert-Sori ((Get-SoriLaunchArgs $base ($new+' --device=cpu')) -ceq '--device=cpu') 'rust options'
 Assert-Sori ($null -ne (Get-SoriLaunchArgs $base $old)) 'no extra arguments'
@@ -103,6 +104,7 @@ try {
     Assert-Sori ($iss.Contains('if Installing and Existing then BackupRust(False)') -and $iss.Contains('if CurStep=ssInstall then Installing := True')) 'rollback before switch'
     Assert-Sori ($iss.Contains('CheckSpace(True)') -and $iss.Contains("if Result='' then CheckSpace(False)")) 'space gates'
     Assert-Sori ($iss.Contains('WriteSupport;') -and !$iss.Contains("Helper(Root+'\runtime\setup.ps1'")) 'independent uninstaller'
+    Assert-Sori ($iss.Contains('x64os or arm64') -and $iss.Contains("if IsArm64 then Src := 'arm64-'") -and $iss.Contains("if not IsArm64 then DevicePage.Add('NVIDIA") -and $iss.Contains("if not IsArm64 and HasRust")) 'ARM64 native extraction and CPU-only selection'
     # Inspect both gates and the order in which reuse gives way to a consented download.
     Assert-Sori ($iss.Contains("ReusingGPU := Mode='reuse';") -and $iss.Contains("if (Chosen='cuda') and not ReusingGPU then begin")) 'reuse must only reserve base space'
     Assert-Sori ($iss -match "(?s)Mode='reuse';\s+CheckSpace\(True\).*Fetch\('reuse'\).*Rc=13.*Fetch\('download'\).*CheckSpace\(False\)") 'recheck download and file copy'

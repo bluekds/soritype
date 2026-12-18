@@ -6,7 +6,11 @@ const REFERENCE: &str = "소방 구조 대원들이 결국 오후 11시 35분까
 const PCM: &[u8; 220800] = include_bytes!("fleurs-ko-58.pcm");
 pub const WRONG: u8 = 6;
 fn cer(text: &str) -> f64 {
-    let reference: Vec<_> = REFERENCE.chars().filter(|c| c.is_alphanumeric()).collect();
+    let (errors, n) = edits(REFERENCE, text);
+    errors as f64 / n as f64
+}
+pub fn edits(label: &str, text: &str) -> (usize, usize) {
+    let reference: Vec<_> = label.chars().filter(|c| c.is_alphanumeric()).collect();
     let n = reference.len();
     let mut row: Vec<_> = (0..=n).collect();
     for c in text.chars().filter(|c| c.is_alphanumeric()) {
@@ -20,7 +24,7 @@ fn cer(text: &str) -> f64 {
             prev = old;
         }
     }
-    row[n] as f64 / n as f64
+    (row[n], n)
 }
 pub fn measure(engine: &mut Engine) -> Result<f64> {
     let x: Vec<_> = PCM

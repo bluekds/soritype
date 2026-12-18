@@ -123,6 +123,9 @@ impl Engine {
             crate::answer::validate(crate::answer::measure(&mut engine)?)?;
             Ok(engine)
         };
+        if !crate::runtime::CUDA_SUPPORTED {
+            return Ok((open(Device::Cpu)?, None));
+        }
         match open(Device::Cuda) {
             Ok(gpu) => Ok((gpu, None)),
             Err(reason) => Ok((

@@ -122,7 +122,11 @@ impl SettingsModel {
                 )
             }
             DEVICE => (
-                vec!["CPU".into(), "GPU (CUDA)".into()],
+                if crate::runtime::CUDA_SUPPORTED {
+                    vec!["CPU".into(), "GPU (CUDA)".into()]
+                } else {
+                    vec!["CPU".into()]
+                },
                 Some(self.restarting.unwrap_or(self.gpu) as usize),
                 String::new(),
             ),
@@ -178,7 +182,12 @@ impl SettingsModel {
                 };
                 Action::Send(Input::Mic(c))
             }
-            DEVICE if i < 2 && on != self.gpu && self.restarting.is_none() => {
+            DEVICE
+                if crate::runtime::CUDA_SUPPORTED
+                    && i < 2
+                    && on != self.gpu
+                    && self.restarting.is_none() =>
+            {
                 if self.explicit_model {
                     return Some(Action::ModelLocked);
                 }
