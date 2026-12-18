@@ -1,4 +1,5 @@
-> 아래 수치와 패키지 이름은 x64 단독판의 기록이다. 공용 설치기와 아키텍처별 portable의 최신 빌드·검증 절차는 [ARM64.md](ARM64.md)를 따른다.
+> 패키지 표는 x64·ARM64 공용 설치기 기준이다. 이전 성능 측정은 x64 단독판 기록이다. 아키텍처별 검증 절차는 [ARM64.md](ARM64.md)를 따른다.
+
 
 # 4b-1 설치기·빌드 검증
 
@@ -6,16 +7,18 @@
 
 Inno Setup 6.7.4, x64 Windows, 앱 패키지 1.6.0-alpha.1 기준이다. 이번 작업은 컴파일과 정적 검사, 분리한 기능 시험까지 진행했다. **설치기·제거기와 실제 앱은 실행하지 않았다.** 현재 출력은 미리보기용이다. Python 1.5.0의 자동 업데이트 목록에 노출할 때는 Cargo 버전을 정식 세 자리 숫자로 올리고 다시 빌드해야 한다. 미리보기 파일의 이름만 바꾸면 안 된다.
 
-작업 폴더의 `.cache/tmp/answer4b/a`와 `b`에 같은 도구·입력·Cargo 캐시로 build.ps1을 두 번 실행했다. 아래 세 파일 모두 두 번의 크기와 SHA-256이 같았다. 다른 PC에서의 클린 빌드는 미검증이다.
+작업 폴더의 `.cache/tmp/armbuild/a3`와 `b3`에서 `-Arch both`로 빌드한 네 파일의 크기와 SHA-256이 각각 일치했다. 다른 PC에서의 클린 빌드는 미검증이다.
 
 | 파일 | 바이트 | SHA-256 | 내장 파일 |
 |---|---:|---|---:|
-| soritype-setup-1.6.0-alpha.1.exe | 12,593,624 | `98FDA83044545858BD30BCEA9C8BF1DA1D6BFFF3B0A1F6A867715B7243DEB80A` | 27 |
-| soritype-update-1.6.0-alpha.1.exe | 12,592,481 | `34944A52F7BC0963E31D0EFDFC518DF4FF4778BB3BB0C41A342429EA046E4DE7` | 25 |
-| soritype-portable-1.6.0-alpha.1.zip | 12,861,802 | `797D1DE309F15D7F1F37F5D31A8CD9104E54BADBAE5E9D9EEA133D399B47831D` | 24 |
+| soritype-portable-1.6.0-alpha.1-arm64.zip | 12,305,634 | `8B661A9CA918301EE9AE38B9755B580607ADCB533088E28DA8F7AC4B0CCC3B95` | 23 |
+| soritype-portable-1.6.0-alpha.1-x64.zip | 12,863,303 | `5F3554E19D4E0E606E38C52188DE53AE7CD91CD8C9ABE3E91566BAC12AF18655` | 24 |
+| soritype-setup-1.6.0-alpha.1.exe | 20,812,285 | `1E1650431A9738438538068F9E968602A8CF8F12D2C081F9CDBA51801C322FA0` | 35 |
+| soritype-update-1.6.0-alpha.1.exe | 20,811,179 | `64967C86992C783E7EFFBE720DF894BEA921AD3741E67DA47C9F547E653D3EA8` | 33 |
 
-- 공통 24개(35,444,986 B)는 exe, ORT 코어와 shared, VC DLL 4개, PortAudio, manifest, 설치 지원 파일 3개, 고지 9개, Silero와 모델 고지 2개다. 업데이트에는 설치 표식 `soritype.install`이 추가되고 신규 설치에는 기본 사전과 루트 setup.cmd도 들어간다. portable에는 설치 표식이 없다. ASR 가중치·Python·GPU DLL·측정용 바이너리는 세 파일 모두에 넣지 않았다.
-- `installer/check-packages.py`는 Inno 6.7 헤더의 CRC를 확인하고 LZMA 메타데이터를 풀어 목적지 문자열, 파일 수, 원본 크기와 SHA-256 레코드를 비교한다. 실행 파일의 실제 추출 동작은 따로 시험해야 한다. ZIP은 항목별 내용을 직접 읽어 대조했다. `payload.json`, `setup-list.txt`, `update-list.txt`, `*-build.log`는 검수용이므로 배포하지 않는다.
+- 5a8cdcc와 비교해 설치 대상 중 변경된 파일은 두 아키텍처 모두 runtime/paths.ps1과 runtime/setup.ps1이다. 자동 실행 키·값이 없는 환경의 소유권 검사와 일시적인 파일 잠금 처리를 수정했다. 상세 시험과 재시도 범위는 [ARM64.md](ARM64.md)에 있다.
+- 공용 설치기의 내장 파일 수는 양쪽 아키텍처의 파일을 합산하고 공통 파일은 한 번만 센다. 업데이트에는 설치 표식 `soritype.install`이 추가되고 신규 설치에는 기본 사전과 루트 setup.cmd도 들어간다. portable에는 설치 표식이 없다. ASR 가중치·Python·GPU DLL·측정용 바이너리는 네 파일 모두에 넣지 않았다.
+- `installer/check-packages.py`는 Inno 6.7 헤더의 CRC를 확인하고 LZMA 메타데이터를 풀어 목적지 문자열, 파일 수, 원본 크기와 SHA-256 레코드를 비교한다. 실행 파일의 실제 추출 동작은 따로 시험해야 한다. ZIP은 항목별 내용을 직접 읽어 대조했다. `payload-*.json`, `setup-list.txt`, `update-list.txt`, `*-build.log`는 검수용이므로 배포하지 않는다.
 - `-Version 0.0.0` 거부, Rust `-UpdateOnly` 별도 컴파일과 목록 검사, Python `-Python -UpdateOnly` 빌드(1.5.0, 독립 검수 시 4,045,903 B)도 통과했다. Python 판은 재현 빌드 대상이 아니다. 업데이트 상한은 67,108,864 B다. Python 전체판 빌드는 이번에 실행하지 않았다.
 - Rust 기본 78개, 재생 ID 75개, 기존 별도 6개와 manifest·기동 비용, GitHub 목록 GET 통과. 숨김 창 96/120/144/192 DPI 잘림 0, 타이머·창 1→0, GDI/USER 17/7→17/7. fmt, clippy 전체 기능, release 경로 검사, CPU·CUDA smoke 통과. 기록은 `.cache/tmp/answer4b/`에 있다.
 - `installer/test-logic.ps1`은 가짜 경로(한글·공백·대괄호), 타 설치·인자 구별, 링크·Run 소유 판정과 옵션 변환(PowerShell), 실제 임시 GPU 하드 링크·교체·복구, 읽기 전용 파일·잠금 해제 후 재시도, 합성 모델 폴더와 ZIP, 두 번째 배치 실패 및 필수 파일 누락 시 보존을 확인했다. 실제 COM·레지스트리와 Pascal 코드를 실행한 시험은 아니다.
@@ -98,14 +101,14 @@ $env:TEMP=$env:TMP="$f\.cache\tmp"
 $env:CARGO_TARGET_DIR="$env:TEMP\soritype-target"
 $env:PYTHONDONTWRITEBYTECODE=1
 $env:CUDA_CACHE_DISABLE=1
-$out="$env:TEMP\answer4b\a"
+$out="$env:TEMP\armbuild\a3"
 $ver='1.6.0-alpha.1'
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\test-logic.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Version $ver -Out $out
+powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Version $ver -Out $out
 if ($LASTEXITCODE) { throw 'build failed' }
 & "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" $out $ver
-$second="$env:TEMP\answer4b\b"
-powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Version $ver -Out $second
+$second="$env:TEMP\armbuild\b3"
+powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Version $ver -Out $second
 if ($LASTEXITCODE) { throw 'second build failed' }
 & "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" $second $ver
 foreach ($file in Get-ChildItem -LiteralPath $out -Filter 'soritype-*') {
@@ -148,7 +151,7 @@ $t="$f\.cache\tmp\install-test"
 $b="$t\backup"
 $logs="$t\logs"
 New-Item -ItemType Directory -Force -Path $b,$logs | Out-Null
-$pkg="$f\.cache\tmp\answer4b\a"
+$pkg="$f\.cache\tmp\armbuild\a3"
 $setup="$pkg\soritype-setup-1.6.0-alpha.1.exe"
 $update="$pkg\soritype-update-1.6.0-alpha.1.exe"
 $legacy="$t\packages\soritype-setup-1.5.0.exe"
@@ -295,7 +298,8 @@ Invoke-SoriCase $update py-direct $upArgs
 Test-SoriReady
 Compare-Object $before (Get-FileHash -LiteralPath $files) -Property Path,Hash
 $sh.CreateShortcut($links[0]) | Select-Object TargetPath,Arguments,WorkingDirectory,IconLocation
-Get-ItemPropertyValue -LiteralPath $rk -Name soritype
+. "$dev\installer\runtime\paths.ps1"
+Get-SoriRunValue $rk
 ```
 
 구판 설치 중 인터넷 연결과 패키지 설치 종료를 확인한다. 구판 설치기와 새 앱이 같은 위치에 있고 모델 재전송과 차이가 없으며 링크·Run 모두 시험 exe와 --device cpu, --type을 가리켜야 한다. 설정 창은 자동으로 열리지 않는다. 구판 .venv와 .python이 보존되는지 확인한다. 시험 앱 종료 후 원복한다. 실제 uv 정션의 경계·잠금 변형은 나중 묶음에서 추가 확인한다.
@@ -316,7 +320,7 @@ if (Test-Path -LiteralPath $uk) {
     Remove-Item -LiteralPath $uk -Recurse
 }
 . "$dev\installer\runtime\paths.ps1"
-$line=Get-ItemPropertyValue -LiteralPath $rk -Name soritype -ErrorAction SilentlyContinue
+$line=Get-SoriRunValue $rk
 if ($line -and (Test-SoriRun $d $line)){Remove-ItemProperty -LiteralPath $rk -Name soritype}
 $sh=New-Object -ComObject WScript.Shell
 foreach ($p in $links) {

@@ -1,4 +1,4 @@
-﻿# No real shell links, registry, process enumeration or app. Use only synthetic inputs.
+﻿# No real shell links, Run key, process enumeration or app. Use only synthetic inputs.
 $ErrorActionPreference='Stop'
 $work=(Resolve-Path -LiteralPath "$PSScriptRoot\..\..\..").ProviderPath
 . "$PSScriptRoot\..\rust\temp.ps1"
@@ -39,6 +39,31 @@ foreach ($def in $ast.EndBlock.Statements) {
 function Stop-SoriApp($Root){Assert-Sori ($Root -eq $base) 'fake stop'}
 try {
     [void][IO.Directory]::CreateDirectory($base)
+    # Redirect the copied helper to a read-only, unrelated key and synthetic link folders.
+    $fixture="$base\owner-test"
+    [void][IO.Directory]::CreateDirectory($fixture)
+    $run='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $empty='HKCU:\Software\Microsoft'
+    Assert-Sori ($null -eq (Get-Item -LiteralPath $empty).GetValue('soritype')) 'fixture requires absent value'
+    $paths=[IO.File]::ReadAllText("$PSScriptRoot\runtime\paths.ps1")
+    Assert-Sori ($paths.Contains($run)) 'Run fixture redirect'
+    $paths=$paths.Replace($run,$empty).Replace("[Environment]::GetFolderPath('Programs')",'$Root').Replace("[Environment]::GetFolderPath('DesktopDirectory')",'$Root')
+    $paths+="`nfunction Stop-SoriApp { param(`$Root) }"
+    [IO.File]::WriteAllText("$fixture\paths.ps1",$paths,[Text.Encoding]::UTF8)
+    [IO.File]::Copy("$PSScriptRoot\runtime\setup.ps1","$fixture\setup.ps1")
+    [IO.File]::WriteAllText("$fixture\uninstall-only",'1')
+    [IO.File]::WriteAllText("$base\soritype.install",'1')
+    & {
+        . "$fixture\paths.ps1"
+        Write-SoriOwners $base $fixture
+        Assert-Sori (![IO.File]::Exists("$fixture\owner3")) 'absent Run owner'
+        Assert-Sori ($null -eq (Get-SoriRunValue "$empty\$([guid]::NewGuid())")) 'absent Run key'
+    }
+    foreach ($action in 'Stop','Remove') {
+        [IO.File]::WriteAllText("$fixture\owner3",'stale')
+        & "$fixture\setup.ps1" -InstallRoot $base -Action $action
+        Assert-Sori (![IO.File]::Exists("$fixture\owner3")) "$action clears stale owner"
+    }
     $pe="$base\soritype.exe"
     foreach($machine in 0xAA64,0x8664){
         $header=[byte[]]::new(128)
@@ -116,6 +141,12 @@ try {
     [IO.File]::SetAttributes("$base\$rel\a.dll",'ReadOnly')
     Remove-SoriTree $base "$base\$rel"
     Assert-Sori (![IO.Directory]::Exists("$base\$rel")) 'readonly cleanup'
+    $attempts=[Collections.Generic.List[int]]::new()
+    Invoke-SoriIO {
+        $attempts.Add(1)
+        if ($attempts.Count -eq 1) {throw [ComponentModel.Win32Exception]::new(32)}
+    }
+    Assert-Sori ($attempts.Count -eq 2) 'temporary sharing violation recovered'
     $retry=[IO.Directory]::CreateDirectory("$base\retry").FullName
     $lock=[IO.File]::Open("$retry\locked",'CreateNew','Write','None')
     $failed=$false
@@ -128,14 +159,14 @@ try {
     Assert-Sori ($iss.Contains('CheckSpace(True)') -and $iss.Contains("if Result='' then CheckSpace(False)")) 'space gates'
     Assert-Sori ($iss.Contains('WriteSupport;') -and !$iss.Contains("Helper(Root+'\runtime\setup.ps1'")) 'independent uninstaller'
     Assert-Sori ($iss.Contains('x64os or arm64') -and $iss.Contains("if IsArm64 then Src := 'arm64-'") -and $iss.Contains("if not IsArm64 then DevicePage.Add('NVIDIA") -and $iss.Contains("if not IsArm64 and HasRust")) 'ARM64 native extraction and CPU-only selection'
-    Assert-Sori ($iss.Contains('if FileExists(Dest) then DeleteFile(Dest)') -and $iss.Contains('if DirExists(Work) and not DelTree') -and !$iss.Contains('if not Probed then ExtractNative')) 'retry temporary extraction'
+    Assert-Sori ($iss.Contains("RetryIO('move',ExpandConstant") -and $iss.Contains("RetryIO('move',Temp,Work)") -and !$iss.Contains('if not Probed then ExtractNative')) 'retry temporary extraction'
     Assert-Sori ($iss.Contains('Result := Existing and ((PageID=DevicePage.ID)') -and $iss.Contains('인터넷 연결이 필요합니다.')) 'ARM CPU download notice'
     # Inspect both gates and the order in which reuse gives way to a consented download.
     Assert-Sori ($iss.Contains("ReusingGPU := Mode='reuse';") -and $iss.Contains("if (Chosen='cuda') and not ReusingGPU then begin")) 'reuse must only reserve base space'
     Assert-Sori ($iss -match "(?s)Mode='reuse';\s+CheckSpace\(True\).*Fetch\('reuse'\).*Rc=13.*Fetch\('download'\).*CheckSpace\(False\)") 'recheck download and file copy'
     Assert-Sori ($iss.Contains('ConfirmUninstall=') -and !$iss.Contains("SuppressibleMsgBox('개인 모델")) 'single confirmation'
     Assert-Sori ($iss.Contains('if Rc=6 then Rc := 14;') -and $iss.Contains('14: Result :=') -and $iss.Contains('Result := Failure(Rc);') -and $iss.Contains("if (Result<>'') and Stopped then Restore(Relaunch);")) 'wrong result before file copy'
-    'PASS ownership, link/Run arguments, GPU hard links, locked-file retry, directory/ZIP import and rollback'
+    'PASS missing Run key/value, Stop/Remove, ownership, link/Run arguments, GPU hard links, locked-file retry, directory/ZIP import and rollback'
 } finally {
     Remove-SoriTree $env:TEMP $base
 }

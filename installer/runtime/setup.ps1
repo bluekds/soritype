@@ -83,18 +83,18 @@ function Install-SoriModels($Path) {
         try {
             foreach($id in $ids) {
                 $dst="$base\models\$id"
-                if ([IO.Directory]::Exists($dst)) {[IO.Directory]::Move($dst,"$stage\old\$id");$moved+=$id}
-                [IO.Directory]::Move("$stage\new\$id",$dst)
+                if ([IO.Directory]::Exists($dst)) {Invoke-SoriIO { [IO.Directory]::Move($dst,"$stage\old\$id") };$moved+=$id}
+                Invoke-SoriIO { [IO.Directory]::Move("$stage\new\$id",$dst) }
                 $placed+=$id
             }
         } catch {
-            foreach($id in $placed){[IO.Directory]::Move("$base\models\$id","$stage\new\$id")}
-            foreach($id in $moved){[IO.Directory]::Move("$stage\old\$id","$base\models\$id")}
+            foreach($id in $placed){Invoke-SoriIO { [IO.Directory]::Move("$base\models\$id","$stage\new\$id") }}
+            foreach($id in $moved){Invoke-SoriIO { [IO.Directory]::Move("$stage\old\$id","$base\models\$id") }}
             throw
         }
         Remove-SoriTree $stage "$stage\old"
     } finally {
-        if (!(Get-ChildItem -LiteralPath "$stage\old" -Force -ErrorAction SilentlyContinue)) {Remove-SoriTree $base $stage}
+        if (![IO.Directory]::Exists("$stage\old") -or !(Get-ChildItem -LiteralPath "$stage\old" -Force -ErrorAction Stop)) {Remove-SoriTree $base $stage}
         else {Write-Warning "이전 모델 보관 위치: $stage\old"}
     }
 }
@@ -146,7 +146,7 @@ try {
         } finally {$child.Dispose()}
     }
     if ($Action -in 'Stop','Remove') {
-        foreach ($i in 0..3) {[IO.File]::Delete("$PSScriptRoot\owner$i")}
+        foreach ($i in 0..3) {Invoke-SoriIO { [IO.File]::Delete("$PSScriptRoot\owner$i") }}
         Write-SoriOwners $base $PSScriptRoot
     }
     if ($Stop -or $Action -eq 'Stop') {Stop-SoriApp $base;return}
@@ -191,8 +191,9 @@ try {
     if ($StartMenu) {Set-SoriShortcut (Join-Path ([Environment]::GetFolderPath('Programs')) $name)}
     if ($Desktop) {Set-SoriShortcut (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) $name)}
     if ($Autostart) {
-        $value=Get-ItemPropertyValue -LiteralPath $registry -Name soritype -ErrorAction SilentlyContinue
+        $value=Get-SoriRunValue $registry
         if ($value -and !(Test-SoriRun $base $value)) {throw '다른 설치의 자동 실행 항목입니다.'}
+        if (!(Test-Path -LiteralPath $registry)) {New-Item -Path $registry | Out-Null}
         New-ItemProperty -LiteralPath $registry -Name soritype -PropertyType String -Value ('"'+$exe+'"') -Force | Out-Null
     }
 } finally {if ($Log) {Stop-Transcript | Out-Null}}

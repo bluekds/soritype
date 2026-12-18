@@ -13,17 +13,17 @@ $env:TEMP=$env:TMP=$t
 $env:CARGO_TARGET_DIR="$t\soritype-target"
 Set-Location "$w\dist\soritype"
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\test-logic.ps1
-foreach($id in 'a2','b2'){
+foreach($id in 'a3','b3'){
   $env:TEMP=$env:TMP=[IO.Directory]::CreateDirectory("$t\armbuild\iso-$id").FullName
   $dir="$t\armbuild\$id"
-  powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Out $dir
+  powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Out $dir
   if($LASTEXITCODE){throw 'build'}
   & "$env:ProgramFiles\Git\bin\bash.exe" "$w/scripts/run.sh" "$PWD/installer/check-packages.py" $dir 1.6.0-alpha.1
   if($LASTEXITCODE){throw 'package check'}
   Get-FileHash "$dir\soritype-*"
 }
 $env:TEMP=$env:TMP=$t
-powershell -NoProfile -ExecutionPolicy Bypass -File rust\tests\snap-kit.ps1 -Packages "$t\armbuild\a2"
+powershell -NoProfile -ExecutionPolicy Bypass -File rust\tests\snap-kit.ps1 -Packages "$t\armbuild\a3"
 ```
 
 release 시험이 일반 빌드 경로의 exe를 바꿀 수 있으므로 cargo test --release 뒤에는 build-release.ps1을 다시 거쳐 smoke를 실행한다. 두 타깃 모두 정적 CRT·경로 치환·/Brepro·PDB 파일명 처리와 금지 문자열 검사, dumpbin /headers 검사를 적용한다. 패키징 중 모든 exe·DLL의 PE machine을 직접 검사한다. check-packages.py는 portable의 바이트를 다시 검사하고 Inno 내부의 임시 이름·설치 경로·크기·SHA-256 레코드를 payload-아키텍처.json과 대조한다. IsArm64 조건에 연결된 파일과 자체 시험용 임시 파일의 데이터 인덱스까지 비교한다. x64 ZIP에 ARM64 PortAudio를 넣은 오류 주입 시험은 machine 검사에서 거부됐다.
@@ -60,14 +60,14 @@ ORT 코어와 shared의 dumpbin /dependents에 따라 ARM64 VC143.CRT에서 msvc
 
 ## 빌드 결과와 검증 범위
 
-작업 폴더 .cache/tmp/armbuild/a2와 b2에 두 차례 빌드했다. 아래 네 파일은 각각 두 빌드와 run_checks4의 별도 출력에서 바이트 수와 SHA-256이 같았다. 공용 update는 0f285c0의 20,807,409 B에서 2,417 B 늘어 19.85 MiB이며 64 MiB 한도보다 46,299,038 B 작다.
+작업 폴더의 .cache/tmp/armbuild/a3와 b3에서 -Arch both로 두 차례 빌드했다. 네 파일은 각각 크기와 SHA-256이 같았다. 공용 update는 5a8cdcc보다 1,353 B 늘어 64 MiB 상한까지 46,297,685 B 남았다.
 
 | 배포 파일 | 바이트 | SHA-256 |
 |---|---:|---|
-| soritype-portable-1.6.0-alpha.1-arm64.zip | 12305236 | BF05A54DD5D519FC2FFC2813819F218CA73835C6675BEADD3A9D34A0A728F9FB |
-| soritype-portable-1.6.0-alpha.1-x64.zip | 12862905 | 3149F2119AE4E93FF4972823F7A9AF91D8E37E5F44439FBC44C9C139C9F2CD98 |
-| soritype-setup-1.6.0-alpha.1.exe | 20810902 | 78B125790CD931961500ED4F39E3A80893962C8BF7981CCAB64859D649FE538F |
-| soritype-update-1.6.0-alpha.1.exe | 20809826 | FF40F209E491F00F5CF428122819356BAF88BDC1B72DFAFE7733F5BBB1B51271 |
+| soritype-portable-1.6.0-alpha.1-arm64.zip | 12305634 | 8B661A9CA918301EE9AE38B9755B580607ADCB533088E28DA8F7AC4B0CCC3B95 |
+| soritype-portable-1.6.0-alpha.1-x64.zip | 12863303 | 5F3554E19D4E0E606E38C52188DE53AE7CD91CD8C9ABE3E91566BAC12AF18655 |
+| soritype-setup-1.6.0-alpha.1.exe | 20812285 | 1E1650431A9738438538068F9E968602A8CF8F12D2C081F9CDBA51801C322FA0 |
+| soritype-update-1.6.0-alpha.1.exe | 20811179 | 64967C86992C783E7EFFBE720DF894BEA921AD3741E67DA47C9F547E653D3EA8 |
 
 x64의 ORT는 기존 PyPI onnxruntime_gpu 1.32.0 cp312 win_amd64에서 가져온 CPU용 코어와 shared, PortAudio는 sounddevice 0.5.6 비 ASIO 파일이다. ARM64는 위 두 wheel을 사용했다. VC는 양쪽 모두 VS 2022 Redist 14.44.35112 Microsoft.VC143.CRT의 파일 버전 14.44.35208.0이다. ARM64 VC 파일은 dumpbin에서 AA64 ARM64X로 표시된다.
 
@@ -92,7 +92,13 @@ x64의 ORT는 기존 PyPI onnxruntime_gpu 1.32.0 cp312 win_amd64에서 가져온
 - 작업 폴더의 .cache/tmp/run_checks4.ps1을 수정 없이 실행했다. x64 기본 79개 통과(10개 기본 제외), settings_win32 1개(GDI/USER 17/7 유지), heavy 4개, fallback 1개 통과. 기본·전체 기능 clippy, fmt, build-release, smoke, test-logic, 설치기 컴파일, check-packages 모두 종료 0. Inno 경로와 해시 기록은 setup 35개, update 33개, portable x64 24개, ARM64 23개를 확인했다.
 - run_checks4의 단순 금지 문자열 집계 1건은 공개 GitHub 소유자 이름의 부분 일치다. 두 exe에서 각각 ASCII 5곳이며 정해진 GitHub 릴리스 URL 두 접두사를 빼면 0곳이다. 두 exe와 ARM64 snapprobe 모두 check-paths.ps1의 UTF-8·UTF-16LE 검사를 통과했다.
 - ARM64는 cargo clippy --locked --target aarch64-pc-windows-msvc --lib --bins --all-features -- -D warnings 통과. --all-targets는 테스트용 ring 0.17.14 빌드가 clang을 찾지 못해 미완료다. 배포 빌드는 이 의존성을 쓰지 않는다.
-- 전달용 arm64-check.zip은 30,512,422 B, SHA-256 54B957344B0F81435196F5365DEEF7D47A3BD28BCE886F278E0E4E192DE10F4C이다. 이 해시는 이번 전달본에만 해당한다. ZIP CRC와 59개 항목을 확인했다. ARM64 portable 원본 23개와 공개 PCM 30개의 바이트가 일치하며 나머지는 run.cmd, run.ps1, snapprobe.exe, 라벨·x64 토큰·고지 3개다. ARM64 snapprobe.exe SHA-256은 CE1623FB0324DC4658C9AF9947F17CB71159DA5666612AB29A205FDB850807EA이다. ARM64에서 실행한 측정값은 아직 없다.
+- 5a8cdcc 당시 전달용 arm64-check.zip은 30,512,422 B, SHA-256 54B957344B0F81435196F5365DEEF7D47A3BD28BCE886F278E0E4E192DE10F4C이다. 이 해시는 이번 전달본에만 해당한다. ZIP CRC와 59개 항목을 확인했다. ARM64 portable 원본 23개와 공개 PCM 30개의 바이트가 일치하며 나머지는 run.cmd, run.ps1, snapprobe.exe, 라벨·x64 토큰·고지 3개다. ARM64 snapprobe.exe SHA-256은 CE1623FB0324DC4658C9AF9947F17CB71159DA5666612AB29A205FDB850807EA이다. ARM64에서 실행한 측정값은 아직 없다.
+
+## 5a8cdcc 이후 설치기 회귀 확인
+
+- a2와 비교해 setup 35개와 update 33개 경로 목록이 동일하다. 두 아키텍처의 payload에서 바뀐 파일은 runtime/paths.ps1과 runtime/setup.ps1뿐이다. 설치기 자체에는 soritype.iss 변경도 들어갔다.
+- Windows PowerShell 5.1에서 값이 없으면 Get-ItemPropertyValue는 SilentlyContinue를 지정해도 PSArgumentException을 던졌다. test-logic은 쓰기 없이 별도 키로 이 오류를 재현했다. 이제 Get-SoriRunValue는 키 또는 값이 없으면 null을 반환한다. Write-SoriOwners와 Stop·Remove는 임시 사본에서 통과했다.
+- 설치기는 ExtractNative, 임시 폴더 교체, BackupRust 백업과 복구, 링크 삭제와 시험 표식 정리에 실패하면 작업별로 최대 15회 시도한다. 대기는 100 ms부터 100 ms씩 늘려 1초로 제한하며 합계는 최대 9.5초다. PowerShell은 GPU 게시·복구·Commit, 모델 교체와 원복, 소유권 표식 삭제, 트리 정리에서 잠금 관련 오류에 같은 간격을 쓴다. 각 실패의 시도 번호와 Windows 오류를 기록한다. 실제 백신 환경 설치는 별도 확인이 필요하다.
 
 ## 0f285c0 이후 회귀 확인
 

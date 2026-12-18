@@ -100,13 +100,14 @@ Type: dirifempty; Name: "{app}"
 
 [Code]
 const
+  IOAttempts = 15;
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#AppGuid}}_is1';
   LinkName = 'soritype 받아쓰기.lnk';
 var
   ReusingGPU, Installing, Broken, GpuPlaced, Probed, Supported: Boolean;
   Arguments: array[0..2] of String;
-  RunArgs: String;
+  RunArgs, IOFailure: String;
   Existing, Relaunch, Extracted, Fetching, Cancelled, Stopped, Finished, Switched: Boolean;
   Chosen, Root, Work, OriginalRun: String;
   RunMine, HadRun, ChangedRun, HasRust: Boolean;
@@ -136,11 +137,15 @@ begin Result := NewInstall and (Chosen = 'cuda'); end;
 
 
 function Helper(const Script, Action: String): Boolean;
-var Rc: Integer;
+var Rc: Integer; Shell, Args: String;
 begin
-  Result := Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+Script+'" -InstallRoot "'+Root+'" -Action '+Action,
-    ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Rc) and (Rc = 0);
+  Shell := ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe');
+  Args := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+Script+'" -InstallRoot "'+Root+'" -Action '+Action;
+  { Never pass the capture pipe on to a long-lived application. }
+  if Pos('Launch',Action)=1 then
+    Result := Exec(Shell,Args,ExpandConstant('{tmp}'),SW_HIDE,ewWaitUntilTerminated,Rc) and (Rc=0)
+  else
+    Result := ExecAndLogOutput(Shell,Args,ExpandConstant('{tmp}'),SW_HIDE,ewWaitUntilTerminated,Rc,nil) and (Rc=0);
 end;
 
 
@@ -204,6 +209,51 @@ begin
 end;
 
 
+function NativeCreateDir(Path: String; Security: Integer): Boolean;
+  external 'CreateDirectoryW@kernel32.dll stdcall';
+function NativeRemoveDir(Path: String): Boolean;
+  external 'RemoveDirectoryW@kernel32.dll stdcall';
+function NativeMove(Source, Dest: String): Boolean;
+  external 'MoveFileW@kernel32.dll stdcall';
+function NativeDelete(Path: String): Boolean;
+  external 'DeleteFileW@kernel32.dll stdcall';
+function NativeCopy(Source, Dest: String; FailIfExists: Boolean): Boolean;
+  external 'CopyFileW@kernel32.dll stdcall';
+
+{ 100..1000 ms, capped at 9.5 seconds of sleep per operation. }
+function RetryIO(Op, Source, Dest: String): Boolean;
+var Attempt, Delay, Code: Integer;
+begin
+  Delay := 100;
+  for Attempt := 1 to IOAttempts do begin
+    if Op='move' then Result := NativeMove(Source,Dest)
+    else if Op='copy' then Result := NativeCopy(Source,Dest,False)
+    else if Op='delete' then Result := NativeDelete(Source)
+    else if Op='mkdir' then begin
+      Result := ForceDirectories(Source);
+      if not Result then Result := NativeCreateDir(Source,0);
+    end else begin
+      Result := DelTree(Source,True,True,True);
+      if not Result then Result := NativeRemoveDir(Source);
+    end;
+    if Result then exit;
+    Code := DLLGetLastError;
+    if ((Op='delete') or (Op='tree')) and ((Code=2) or (Code=3)) then begin Result := True; exit; end;
+    IOFailure := 'Win32 '+IntToStr(Code)+' '+SysErrorMessage(Code);
+    Log(Op+' '+Source+' -> '+Dest+' attempt '+IntToStr(Attempt)+': '+IOFailure);
+    if Attempt<IOAttempts then Sleep(Delay);
+    if Delay<1000 then Delay := Delay+100;
+  end;
+end;
+function RetryDelete(Path: String): Boolean;
+begin
+  Result := RetryIO('delete',Path,'');
+end;
+function RetryCopy(Source, Dest: String): Boolean;
+begin
+  Result := RetryIO('copy',Source,Dest);
+end;
+
 procedure RestoreError(const Name: String);
 begin
   Broken := True;
@@ -215,13 +265,13 @@ begin
   FromPath := Root+'\'+Name;
   ToPath := Work+'\old\'+Name;
   if Save then begin
-    if FileExists(ToPath) and not DeleteFile(ToPath) then RaiseException('백업 초기화 실패');
-    if FileExists(FromPath) and (not ForceDirectories(ExtractFileDir(ToPath)) or
-       not CopyFile(FromPath,ToPath,False)) then RaiseException('이전 파일 보관 실패: '+Name);
+    if FileExists(ToPath) and not RetryDelete(ToPath) then RaiseException('백업 초기화 실패: '+IOFailure);
+    if FileExists(FromPath) and (not RetryIO('mkdir',ExtractFileDir(ToPath),'') or
+       not RetryCopy(FromPath,ToPath)) then RaiseException('이전 파일 보관 실패: '+Name+': '+IOFailure);
   end else if FileExists(ToPath) then begin
-    if (not ForceDirectories(ExtractFileDir(FromPath)) or not CopyFile(ToPath,FromPath,False)) then
+    if (not RetryIO('mkdir',ExtractFileDir(FromPath),'') or not RetryCopy(ToPath,FromPath)) then
       if not FileExists(FromPath) or (GetSHA256OfFile(FromPath)<>GetSHA256OfFile(ToPath)) then RestoreError(Name);
-  end else if FileExists(FromPath) and not DeleteFile(FromPath) then RestoreError(Name);
+  end else if FileExists(FromPath) and not RetryDelete(FromPath) then RestoreError(Name);
 end;
 #include Stage + "\backup.iss"
 
@@ -248,7 +298,7 @@ begin
       if Changed[I] then begin
         if Owned[I] then begin
           if not SaveStringToFile(Links[I],Old[I],False) then RestoreError(Links[I]);
-        end else if FileExists(Links[I]) and not DeleteFile(Links[I]) then RestoreError(Links[I]);
+        end else if FileExists(Links[I]) and not RetryDelete(Links[I]) then RestoreError(Links[I]);
       end;
     if ChangedRun then begin
       if HadRun then begin
@@ -417,20 +467,14 @@ begin
 end;
 procedure ExtractNative(Name, Subdir: String);
 var Src, Dir, Dest: String;
-    Attempt: Integer;
 begin
   if IsArm64 then Src := 'arm64-'+Name else Src := 'x64-'+Name;
   ExtractTemporaryFile(Src);
   Dir := ExpandConstant('{tmp}\')+'{app}'+Subdir;
   Dest := Dir+'\'+Name;
-  for Attempt := 1 to 2 do begin
-    if ForceDirectories(Dir) then begin
-      if FileExists(Dest) then DeleteFile(Dest);
-      if RenameFile(ExpandConstant('{tmp}\')+Src,Dest) then exit;
-    end;
-    if Attempt=1 then Sleep(100);
-  end;
-  RaiseException('파일 준비 실패 '+Name);
+  if not RetryIO('mkdir',Dir,'') or not RetryDelete(Dest) or
+     not RetryIO('move',ExpandConstant('{tmp}\')+Src,Dest) then
+    RaiseException('파일 준비 실패 '+Name+': '+IOFailure);
 end;
 
 procedure CurPageChanged(PageID: Integer);
@@ -468,8 +512,8 @@ var Args, Models: String; Rc: Integer;
 begin
   ReusingGPU := Mode='reuse';
   CheckSpace(True);
-  DeleteFile(Work+'\self-test.sha256');
-  DeleteFile(Work+'\cancel');
+  RetryDelete(Work+'\self-test.sha256');
+  RetryDelete(Work+'\cancel');
   StopButton.Enabled := True;
   Fetching := True;
   Cancelled := False;
@@ -549,8 +593,8 @@ begin
       ExtractNative('onnxruntime_providers_shared.dll','\runtime');
       ExtractTemporaryFiles('{app}\models\silero_vad.onnx');
       Temp := ExpandConstant('{tmp}\')+'{app}';
-      if DirExists(Work) and not DelTree(Work,True,True,True) then RaiseException('이전 임시 폴더 정리 실패');
-      if not RenameFile(Temp,Work) then RaiseException('임시 폴더 준비 실패');
+      if DirExists(Work) and not RetryIO('tree',Work,'') then RaiseException('이전 임시 폴더 정리 실패: '+IOFailure);
+      if not RetryIO('move',Temp,Work) then RaiseException('임시 폴더 준비 실패: '+IOFailure);
       Extracted := True;
     end;
     Stopped := False;
@@ -573,7 +617,7 @@ begin
         if (Rc=13) and not WizardSilent then
           if MsgBox('GPU 라이브러리를 최대 952 MB 받습니다. 계속할까요?',mbConfirmation,MB_YESNO or MB_DEFBUTTON2)=IDYES then Rc := Fetch('download');
       end else begin
-        DeleteFile(Work+'\self-test.sha256');
+        RetryDelete(Work+'\self-test.sha256');
         if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
           '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+Work+'\runtime\setup.ps1" -InstallRoot "'+Root+'" -Action Test',Work,SW_HIDE,ewWaitUntilTerminated,Rc) then Rc := 3;
         { self-test code 6 is distinct from fetch network error 6. }
@@ -625,8 +669,8 @@ begin
         GpuPlaced := True;
       end;
       if FileExists(Work+'\self-test.sha256') then begin
-        if GpuPlaced then CopyFile(Work+'\self-test.sha256',Root+'\runtime\{#AppVersion}\win-x64-gpu\self-test.sha256',False)
-        else CopyFile(Work+'\self-test.sha256',Root+'\runtime\self-test.sha256',False);
+        if GpuPlaced then RetryCopy(Work+'\self-test.sha256',Root+'\runtime\{#AppVersion}\win-x64-gpu\self-test.sha256')
+        else RetryCopy(Work+'\self-test.sha256',Root+'\runtime\self-test.sha256');
       end;
       SwitchLinks;
     except
@@ -666,6 +710,6 @@ begin
     if not SaveStringToFile(Work+'\uninstall-only','1',False) or not Helper(Work+'\setup.ps1','Remove') then RaiseException('기존 앱 또는 데이터 폴더 정리 실패. 잠금을 해제한 뒤 다시 시도하세요.');
     Snapshot;
     if RunMine then RegDeleteValue(HKCU,RunKey,'soritype');
-    for I := 0 to 2 do if Owned[I] then DeleteFile(Links[I]);
+    for I := 0 to 2 do if Owned[I] then RetryDelete(Links[I]);
   end;
 end;

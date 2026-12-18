@@ -96,6 +96,23 @@ function Start-SoriAndWait($Root,[bool]$Show) {
     }
 }
 
+# Retry a single operation, never replay a publish or rollback transaction.
+function Invoke-SoriIO([scriptblock]$Operation) {
+    for ($attempt=1; ; $attempt++) {
+        try {& $Operation;return}
+        catch {
+            $cause=$_.Exception.GetBaseException()
+            $code=$cause.HResult -band 0xffff
+            if ($cause -is [ComponentModel.Win32Exception]) {$code=$cause.NativeErrorCode}
+            if ($code -notin 5,32,33,145,1224) {throw}
+            $message="Attempt $attempt (Win32 $code): $($cause.Message) - $([ComponentModel.Win32Exception]::new($code).Message)"
+            Write-Warning $message
+            if ($attempt -ge 15) {throw $message}
+            Start-Sleep -Milliseconds ([Math]::Min(1000,100*$attempt))
+        }
+    }
+}
+
 function Remove-SoriTree([string]$Root,[string]$Path) {
     $base=Get-SoriPath $Root
     $path=Get-SoriPath $Path
@@ -160,7 +177,7 @@ public static class SoriCleanup {
 '@
     }
     if ($path.StartsWith('\\')) {$path='UNC\'+$path.Substring(2)}
-    [SoriCleanup]::Remove('\\?\'+$path)
+    Invoke-SoriIO { [SoriCleanup]::Remove('\\?\'+$path) }
 }
 function Test-SoriArm64([string]$Exe) {
     if ($Exe -and [IO.File]::Exists($Exe)) {
@@ -227,6 +244,12 @@ function Get-SoriLaunchArgs($Root,$Line,$Arm=(Test-SoriArm64 "$Root\soritype.exe
     }
     return ($safe -join ' ')
 }
+function Get-SoriRunValue($Key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run') {
+    try {$item=Get-Item -LiteralPath $Key -ErrorAction Stop}
+    catch [Management.Automation.ItemNotFoundException] {return $null}
+    try {return $item.GetValue('soritype')}
+    finally {$item.Close()}
+}
 function Write-SoriOwners($Root,$Dest) {
     # Snapshot runs before [Files]. Use the staged application, not an older installation.
     $arm=Test-SoriArm64 "$Dest\..\soritype.exe"
@@ -241,7 +264,7 @@ function Write-SoriOwners($Root,$Dest) {
         }
         $i++
     }
-    $line=Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name soritype -ErrorAction SilentlyContinue
+    $line=Get-SoriRunValue
     $a=Get-SoriLaunchArgs $Root $line $arm
     if ($null -ne $a) {[IO.File]::WriteAllText("$Dest\owner3","!$a",[Text.Encoding]::UTF8)}
 }
@@ -270,9 +293,9 @@ function Publish-SoriGPU($Root,$Source,$Version,$Action) {
         Remove-SoriTree $parent $tmp
         if ([IO.Directory]::Exists($old)) {
             if ([IO.Directory]::Exists($dest)) {Remove-SoriTree $parent $old}
-            else {[IO.Directory]::Move($old,$dest)}
+            else {Invoke-SoriIO { [IO.Directory]::Move($old,$dest) }}
         }
-        [IO.File]::Delete($flag)
+        Invoke-SoriIO { [IO.File]::Delete($flag) }
         [void][IO.Directory]::CreateDirectory($tmp)
         try {
             $from="$Source\runtime\$Version\win-x64-gpu"
@@ -281,13 +304,13 @@ function Publish-SoriGPU($Root,$Source,$Version,$Action) {
                 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($out))
                 if (![SoriLink]::CreateHardLink($out,$file,[IntPtr]::Zero)) { [IO.File]::Copy($file,$out) }
             }
-            if ([IO.Directory]::Exists($dest)) {[IO.Directory]::Move($dest,$old)}
+            if ([IO.Directory]::Exists($dest)) {Invoke-SoriIO { [IO.Directory]::Move($dest,$old) }}
             try {[IO.File]::WriteAllText($flag,'1')}
-            catch {if ([IO.Directory]::Exists($old)) {[IO.Directory]::Move($old,$dest)};throw}
-            [IO.Directory]::Move($tmp,$dest)
+            catch {if ([IO.Directory]::Exists($old)) {Invoke-SoriIO { [IO.Directory]::Move($old,$dest) }};throw}
+            Invoke-SoriIO { [IO.Directory]::Move($tmp,$dest) }
         } finally {Remove-SoriTree $parent $tmp}
     } elseif ($Action -eq 'Undo') {
-        if ([IO.File]::Exists($flag)) {Remove-SoriTree $parent $dest;[IO.File]::Delete($flag)}
-        if ([IO.Directory]::Exists($old)) {[IO.Directory]::Move($old,$dest)}
-    } elseif ($Action -eq 'Commit') {Remove-SoriTree $parent $old;[IO.File]::Delete($flag)}
+        if ([IO.File]::Exists($flag)) {Remove-SoriTree $parent $dest;Invoke-SoriIO { [IO.File]::Delete($flag) }}
+        if ([IO.Directory]::Exists($old)) {Invoke-SoriIO { [IO.Directory]::Move($old,$dest) }}
+    } elseif ($Action -eq 'Commit') {Remove-SoriTree $parent $old;Invoke-SoriIO { [IO.File]::Delete($flag) }}
 }
