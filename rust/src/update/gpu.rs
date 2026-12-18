@@ -255,6 +255,17 @@ impl Preparation<'_> {
         progress: &mut Progress<'_>,
         test: impl FnOnce(&Path) -> Result<()>,
     ) -> Result<()> {
+        self.prepare_from(self.base, net, allow_download, progress, test)
+            .await
+    }
+    pub async fn prepare_from(
+        &self,
+        source: &Path,
+        net: &Http,
+        allow_download: bool,
+        progress: &mut Progress<'_>,
+        test: impl FnOnce(&Path) -> Result<()>,
+    ) -> Result<()> {
         let parent = self.target.parent().context("runtime 경로")?;
         recover(parent, &["win-x64-gpu"])?;
         let stage = Stage::new(parent)?;
@@ -279,7 +290,16 @@ impl Preparation<'_> {
             self.core.to_owned(),
         ];
         // Earlier application versions keep the same win-x64-gpu layout.
-        for entry in fs::read_dir(self.core)?.flatten() {
+        let previous = source.join("runtime");
+        let previous = if source == self.base {
+            self.core
+        } else {
+            &previous
+        };
+        if previous != self.core {
+            sources.push(previous.to_owned());
+        }
+        for entry in fs::read_dir(previous)?.flatten() {
             if entry.file_type().is_ok_and(|t| t.is_dir())
                 && entry
                     .file_name()
@@ -299,7 +319,7 @@ impl Preparation<'_> {
                 let dst = dir.join(&m.to);
                 let mut found = false;
                 for src in sources.iter().map(|s| s.join(&m.to)).chain(std::iter::once(
-                    self.base.join(".venv/Lib/site-packages").join(&m.name),
+                    source.join(".venv/Lib/site-packages").join(&m.name),
                 )) {
                     if reuse(&src, &dst, m, true)? {
                         found = true;

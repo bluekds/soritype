@@ -193,6 +193,7 @@ pub(crate) fn worker(
     let mut desk = win::Windows::new(start);
     let mut cleaner = Cleaner::new(&settings.replacements);
     let mut history = History::default();
+    let mut marked = false;
     loop {
         let work = if listening.load(Ordering::Acquire) {
             match rx.recv_timeout(Duration::ZERO) {
@@ -235,6 +236,20 @@ pub(crate) fn worker(
                             .log
                             .emit(crate::ui::UiEvent::Warning(e.to_string()));
                         feedback.log.send(true, e.to_string());
+                    }
+                    if !marked
+                        && !item.text.is_empty()
+                        && matches!(item.how, "pasted" | "typed")
+                        && let Ok(exe) = std::env::current_exe()
+                        && let Some(dir) = exe.parent()
+                        && dir.join("soritype.install").is_file()
+                    {
+                        let flag = dir
+                            .join("runtime")
+                            .join(env!("CARGO_PKG_VERSION"))
+                            .join("dictation-ok");
+                        marked = std::fs::create_dir_all(flag.parent().unwrap()).is_ok()
+                            && (flag.is_file() || std::fs::File::create_new(flag).is_ok());
                     }
                     history.push(item);
                 }),

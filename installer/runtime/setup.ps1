@@ -1,0 +1,166 @@
+﻿[CmdletBinding(PositionalBinding=$false)]
+param([Parameter(Position=0)][string]$Models,[string]$ModelRepo,[string]$ModelRevision='main',
+      [switch]$StartMenu,[switch]$Desktop,[switch]$Autostart,[switch]$Stop,[string]$Log,
+      [string]$InstallRoot,[ValidateSet('Stop','Launch','Remove')][string]$Action,[switch]$ShowSettings)
+$ErrorActionPreference='Stop'
+. "$PSScriptRoot\paths.ps1"
+$base=Get-SoriPath ([IO.Path]::GetDirectoryName($PSScriptRoot))
+if ($InstallRoot) {
+    if (!$Action) {throw 'Action required'}
+    $base=Get-SoriPath $InstallRoot
+}
+if (!$base -or !$base.Contains('\') -or $base -eq [IO.Path]::GetPathRoot($base).TrimEnd('\')) {throw '설치 경로 오류'}
+$exe="$base\soritype.exe"
+$registry='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$name='soritype 받아쓰기.lnk'
+function Set-SoriShortcut($path) {
+    $link=(New-Object -ComObject WScript.Shell).CreateShortcut($path)
+    if ([IO.File]::Exists($path) -and !(Test-SoriOwner $base $link.TargetPath @(Split-SoriCommand ('app '+$link.Arguments)|Select-Object -Skip 1))) {throw "다른 바로 가기: $path"}
+    $link.TargetPath=$exe
+    $link.WorkingDirectory=$base
+    $link.Arguments=''
+    $link.IconLocation="$exe,0"
+    $link.Description='soritype 받아쓰기: 단축키를 누른 채 말하고 떼기'
+    $link.Save()
+}
+function Copy-SoriModel($Path,$New,$Id) {
+    $allowed='encoder.onnx','decoder.onnx','mel_filters.npy','vocab.json','LICENSE.txt','NOTICE.txt','SOURCE.txt'
+    $dir="$New\$Id"
+    [void][IO.Directory]::CreateDirectory($dir)
+    if ([IO.Directory]::Exists($Path)) {
+        foreach ($file in $allowed) {
+            if ([IO.File]::Exists("$Path\$file")) {[IO.File]::Copy("$Path\$file","$dir\$file")}
+        }
+    } else {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive=[IO.Compression.ZipFile]::OpenRead($Path)
+        try {
+            foreach ($entry in $archive.Entries) {
+                $relative=$entry.FullName.Replace('\','/')
+                if ($relative -ceq "$Id/") {continue}
+                if (($entry.ExternalAttributes -band 1024) -or (($entry.ExternalAttributes -shr 16) -band 0xf000) -eq 0xa000 -or $entry.Name -cnotin $allowed -or $relative -cne "$Id/$($entry.Name)" -or $entry.Length -gt 1GB) {throw '잘못된 ZIP 항목'}
+                $output=[IO.File]::Open("$dir\$($entry.Name)",'CreateNew','Write','None')
+                try {
+                    $inputStream=$entry.Open()
+                    try {
+                        $buffer=[byte[]]::new(65536)
+                        while (($n=$inputStream.Read($buffer,0,$buffer.Length)) -gt 0) {
+                            if ($output.Position+$n -gt $entry.Length) {throw 'ZIP 크기 초과'}
+                            $output.Write($buffer,0,$n)
+                        }
+                        if ($output.Position -ne $entry.Length) {throw 'ZIP 길이 오류'}
+                    } finally {$inputStream.Dispose()}
+                } finally {$output.Dispose()}
+            }
+        } finally {$archive.Dispose()}
+    }
+    foreach($file in $allowed[0..3]) {
+        if ((Get-Item -LiteralPath "$dir\$file").Length -le 0) {throw "모델 오류: $file"}
+    }
+    if (![IO.File]::Exists("$dir\SOURCE.txt")) {[IO.File]::WriteAllText("$dir\SOURCE.txt",'Local model')}
+}
+function Install-SoriModels($Path) {
+    $src=(Resolve-Path -LiteralPath $Path.Trim('"')).ProviderPath.TrimEnd('\')
+    $stage="$base\models\.import-$([guid]::NewGuid().ToString('N'))"
+    $ids=@(); $moved=@(); $placed=@()
+    try {
+        foreach ($id in 'int8','gpu_int8') {
+            $candidate=$null
+            if ([IO.Path]::GetFileName($src) -in $id,"$id.zip") {$candidate=$src}
+            elseif ([IO.Directory]::Exists("$src\$id")) {$candidate="$src\$id"}
+            elseif ([IO.File]::Exists("$src\$id.zip")) {$candidate="$src\$id.zip"}
+            if ($candidate) {
+                Copy-SoriModel $candidate "$stage\new" $id
+                $ids+=$id
+            }
+        }
+        if (!$ids.Count) {throw 'int8 또는 gpu_int8 모델이 필요합니다.'}
+        [void][IO.Directory]::CreateDirectory("$stage\old")
+        Stop-SoriApp $base
+        try {
+            foreach($id in $ids) {
+                $dst="$base\models\$id"
+                if ([IO.Directory]::Exists($dst)) {[IO.Directory]::Move($dst,"$stage\old\$id");$moved+=$id}
+                [IO.Directory]::Move("$stage\new\$id",$dst)
+                $placed+=$id
+            }
+        } catch {
+            foreach($id in $placed){[IO.Directory]::Move("$base\models\$id","$stage\new\$id")}
+            foreach($id in $moved){[IO.Directory]::Move("$stage\old\$id","$base\models\$id")}
+            throw
+        }
+        Remove-SoriTree $stage "$stage\old"
+    } finally {
+        if (!(Get-ChildItem -LiteralPath "$stage\old" -Force -ErrorAction SilentlyContinue)) {Remove-SoriTree $base $stage}
+        else {Write-Warning "이전 모델 보관 위치: $stage\old"}
+    }
+}
+function Invoke-SoriFetch($Device) {
+    $p=[Diagnostics.ProcessStartInfo]::new($exe)
+    $p.UseShellExecute=$false
+    $p.RedirectStandardOutput=$true
+    $p.Arguments='--fetch --device '+$Device+' --models "'+$base+'\models" --runtime "'+$base+'\runtime"'
+    if ($ModelRepo) {
+        if ($ModelRepo -notmatch '^[\w.-]+/[\w.-]+$' -or $ModelRevision -notmatch '^[\w./-]+$') {throw '잘못된 저장소 이름이나 revision'}
+        $p.Arguments+=' --model-repo "'+$ModelRepo+'" --model-revision "'+$ModelRevision+'"'
+        if (!$env:HF_TOKEN) {
+            foreach($path in @($env:HF_TOKEN_PATH,$(if($env:HF_HOME){"$env:HF_HOME\token"}),"$env:USERPROFILE\.cache\huggingface\token")) {
+                if ($path -and [IO.File]::Exists($path)) {$p.EnvironmentVariables['HF_TOKEN']=[IO.File]::ReadAllText($path).Trim();break}
+            }
+        }
+    }
+    $child=[Diagnostics.Process]::Start($p)
+    try {
+        while (($line=$child.StandardOutput.ReadLine()) -ne $null) {Write-Host $line}
+        $child.WaitForExit()
+        if ($child.ExitCode) {throw "모델 받기 실패 ($($child.ExitCode))"}
+    } finally {$child.Dispose()}
+}
+if ($Log) {Start-Transcript -LiteralPath $Log -Append | Out-Null}
+try {
+    if ($Stop -or $Action -eq 'Stop') {Stop-SoriApp $base;return}
+    if ($Action -eq 'Launch') {Start-SoriAndWait $base $ShowSettings.IsPresent;return}
+    if ($Action -eq 'Remove') {
+        if ($base -ne [IO.Path]::GetDirectoryName($PSScriptRoot) -or ![IO.File]::Exists("$base\soritype.install")) {throw '설치 표식 오류'}
+        Stop-SoriApp $base
+        $modelsDir="$base\models"
+        if ([IO.Directory]::Exists($modelsDir)) {
+            if ([IO.File]::GetAttributes($modelsDir) -band [IO.FileAttributes]::ReparsePoint) {
+                Remove-SoriTree $base $modelsDir
+            } else {
+                foreach($item in Get-ChildItem -LiteralPath $modelsDir -Force) {
+                    if ($item.Name -in 'gpu_int8','int8','.downloads' -or $item.Name -match '^(?:(int8|gpu_int8)\.previous-)?\.staging-\d+(-\d+){1,2}$|^\.import-[a-f0-9]{32}$') {
+                        Remove-SoriTree $modelsDir $item.FullName
+                    }
+                }
+            }
+        }
+        foreach($dir in '.python','.venv','.tools','.cache','__pycache__','runtime') {Remove-SoriTree $base "$base\$dir"}
+        return
+    }
+    if ($Models -and $ModelRepo) {throw '-Models와 -ModelRepo는 하나만 지정하세요.'}
+    if ($Models) {Install-SoriModels $Models}
+    elseif ($ModelRepo -or (![IO.File]::Exists("$base\models\int8\encoder.onnx") -and ![IO.File]::Exists("$base\models\gpu_int8\encoder.onnx"))) {
+        $probe=(& $exe --gpu-probe | Out-String) | ConvertFrom-Json
+        $policy=Get-Content -LiteralPath "$PSScriptRoot\manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+        $device='cpu'
+        if ($probe.version -ge $policy.driver_min -and $probe.sm -ge $policy.sm_min -and $probe.sm -le $policy.sm_max -and
+            (Read-Host 'NVIDIA 모델과 필요한 라이브러리를 받을까요? 최대 약 1.45 GB (y/N)') -eq 'y') {$device='cuda'}
+        Stop-SoriApp $base
+        Invoke-SoriFetch $device
+        if ($ModelRepo) {
+            $second=if ($device -eq 'cpu') {'cuda'} else {'cpu'}
+            $id=if ($second -eq 'cpu') {'int8'} else {'gpu_int8'}
+            if ([IO.File]::Exists("$base\models\$id\encoder.onnx") -and
+                (Read-Host "기존 $id 모델도 같은 저장소에서 받을까요? (y/N)") -eq 'y') {Invoke-SoriFetch $second}
+        }
+    }
+    Set-SoriShortcut "$base\$name"
+    if ($StartMenu) {Set-SoriShortcut (Join-Path ([Environment]::GetFolderPath('Programs')) $name)}
+    if ($Desktop) {Set-SoriShortcut (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) $name)}
+    if ($Autostart) {
+        $value=Get-ItemPropertyValue -LiteralPath $registry -Name soritype -ErrorAction SilentlyContinue
+        if ($value -and !(Test-SoriRun $base $value)) {throw '다른 설치의 자동 실행 항목입니다.'}
+        New-ItemProperty -LiteralPath $registry -Name soritype -PropertyType String -Value ('"'+$exe+'"') -Force | Out-Null
+    }
+} finally {if ($Log) {Stop-Transcript | Out-Null}}

@@ -223,6 +223,7 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
                     | "--model-repo"
                     | "--model-revision"
                     | "--cancel-file"
+                    | "--runtime-only"
             ),
             "알 수 없는 옵션"
         );
@@ -248,6 +249,17 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
         "절대 경로 필요"
     );
     ensure!(opts.contains_key("--model-repo") || !opts.contains_key("--model-revision"));
+    let mode = opts.get("--runtime-only").copied();
+    if let Some(m) = mode {
+        ensure!(
+            matches!(m, "reuse" | "download")
+                && device == Device::Cuda
+                && !opts.contains_key("--model-repo")
+                && models.parent().is_some()
+                && runtime.parent().is_some(),
+            "invalid runtime-only request"
+        );
+    }
     let private = opts.get("--model-repo").map(|r| Private {
         repo: r.to_string(),
         revision: opts.get("--model-revision").unwrap_or(&"main").to_string(),
@@ -318,13 +330,33 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
         private,
     };
     let result = http::run(async {
+        if let Some(mode) = mode {
+            let root = runtime.parent().unwrap();
+            let dest = gpu::target(root);
+            let job = gpu::Preparation {
+                base: root,
+                core: &runtime,
+                target: &dest,
+                manifest: manifest(),
+            };
+            return job
+                .prepare_from(
+                    models.parent().unwrap(),
+                    &Http::new(60, cancel.clone())?,
+                    mode == "download",
+                    &mut progress,
+                    |rt| gpu::self_test(rt, &models, device, &cancel),
+                )
+                .await;
+        }
         fetch
             .download(&Http::new(60, cancel.clone())?, &mut progress)
             .await
     });
     if cancel.check().is_err() {
         *stage = 7;
-    } else if let Some(d) = driver
+    } else if !result.as_ref().is_err_and(|e| e.is::<gpu::Download>())
+        && let Some(d) = driver
         && let Some(root) = runtime.parent()
     {
         gpu::record(root, &d, result.as_ref().err().map(|e| status(e, 6)))?;
@@ -358,6 +390,9 @@ pub fn status(e: &anyhow::Error, stage: u8) -> i32 {
     }
 }
 pub fn classify(e: &anyhow::Error, stage: u8) -> (u8, &'static str) {
+    if e.is::<gpu::Download>() {
+        return (13, "consent_required");
+    }
     if stage == 2 {
         return (2, "arguments");
     }

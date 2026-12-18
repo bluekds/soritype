@@ -2,11 +2,24 @@
 
 soritype's own code is under the MIT License (`LICENSE`). It ships or downloads the following.
 
-## Shipped with soritype
+## Windows Rust packages
+
+The setup, update and portable packages include the following files. Notices are also available offline in `runtime/licenses/`.
+
+| Component | License and files |
+|---|---|
+| ONNX Runtime 1.32.0 core and shared provider | MIT, `ORT-LICENSE` and `ORT-ThirdPartyNotices.txt` |
+| PortAudio (non-ASIO x64 DLL from sounddevice) | MIT, `PortAudio-LICENSE.txt` ([upstream](https://github.com/PortAudio/portaudio/blob/master/LICENSE.txt)) |
+| Rust standard library and linked crates | `COPYRIGHT-library.html`, `Rust-MIT.txt`, `Rust-Apache-2.0.txt`, `Rust-crates.txt` (generated from the locked Windows dependency graph) |
+| Microsoft Visual C++ 2022 x64 app-local runtime | Unmodified MSVCP140.dll, MSVCP140_1.dll, VCRUNTIME140.dll and VCRUNTIME140_1.dll from Microsoft.VC143.CRT. [Visual Studio redistribution terms](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution) apply. |
+
+Optional GPU downloads include the ORT CUDA provider and NVIDIA CUDA runtime, cuBLAS and cuDNN. Their license files accompany the selected DLLs in `runtime/<version>/win-x64-gpu/licenses/`. The online installer downloads one public ASR model. Its license and notices stay next to the model.
+
+## Models
 
 | Component | Where | License |
 |---|---|---|
-| [Cohere Transcribe 2.0 nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (`CohereLabs/cohere-transcribe-2.0-nano`) | `models/gpu_int8/`, `models/int8/` (Release zips and the full installer) | Apache License 2.0: `models/COHERE_MODEL_LICENSE.txt`, and `LICENSE.txt` + `NOTICE.txt` inside each model folder / zip |
+| [Cohere Transcribe 2.0 nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (`CohereLabs/cohere-transcribe-2.0-nano`) | `models/gpu_int8/`, `models/int8/` (Release zips and the legacy offline installer) | Apache License 2.0: `models/COHERE_MODEL_LICENSE.txt`, and `LICENSE.txt` + `NOTICE.txt` inside each model folder / zip |
 | [Silero VAD](https://github.com/snakers4/silero-vad) v5 | `models/silero_vad.onnx` | MIT: `models/SILERO_VAD_LICENSE.txt` |
 
 **Changes to the Cohere model.** The model is not retrained. They are converted to ONNX with the encoder and decoder split, and quantized:
@@ -15,7 +28,7 @@ soritype's own code is under the MIT License (`LICENSE`). It ships or downloads 
 
 `mel_filters.npy` and `vocab.json` are taken from the original model's processor and tokenizer.
 
-## Downloaded at install time (not redistributed here)
+## Legacy Python setup and Python tools
 
 `setup.ps1` downloads these from their official sources into the app folder. Each one is under its own license.
 
