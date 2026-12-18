@@ -23,8 +23,18 @@ pub struct FileSpec {
 }
 pub type Progress<'a> = dyn FnMut(&str, u64, u64, u8) + 'a;
 #[derive(Clone, Default)]
-pub struct Cancel(Arc<AtomicBool>);
+pub struct Cancel(Arc<AtomicBool>, Option<Arc<PathBuf>>);
 impl Cancel {
+    pub fn with_file(path: PathBuf) -> Self {
+        Self(Arc::default(), Some(Arc::new(path)))
+    }
+    fn before_request(&self) -> Result<()> {
+        // The polling thread may still be asleep at a mirror boundary.
+        if self.1.as_ref().is_some_and(|p| p.exists()) {
+            self.stop();
+        }
+        self.check()
+    }
     pub fn stop(&self) {
         self.0.store(true, Ordering::Release);
     }
@@ -112,6 +122,7 @@ impl Http {
                 next.scheme() == "https" && next.username().is_empty() && next.password().is_none(),
                 "HTTPS 주소만 허용합니다"
             );
+            self.cancel.before_request()?;
             let mut q = self
                 .client
                 .get(next.clone())
@@ -161,6 +172,55 @@ impl Http {
         })
         .await
     }
+    pub async fn fetch_public(
+        &self,
+        spec: &FileSpec,
+        primary: Option<String>,
+        dir: &Path,
+        progress: &mut Progress<'_>,
+    ) -> Result<PathBuf> {
+        spec.validate(dir)?;
+        ensure!(!spec.sha.is_empty(), "missing public digest");
+        let mut peak = 0;
+        let mut last_attempt = 0;
+        let mut report = |id: &str, n: u64, total: u64, attempt: u8| {
+            // OnOutput divides by 1024. Reserve its last step for a verified file.
+            last_attempt = attempt;
+            let limit = if total >= 1024 {
+                total / 1024 * 1024 - 1
+            } else {
+                total.saturating_sub(1)
+            };
+            peak = peak.max(n.min(limit));
+            progress(id, peak, total, attempt);
+        };
+        let path = timeout(Duration::from_secs(3600), async {
+            if let Some(url) = primary {
+                let first = FileSpec {
+                    url,
+                    ..spec.clone()
+                };
+                if let Ok(path) = self.fetch(&first, dir, None, false, &mut report).await {
+                    return Ok(path);
+                }
+                self.cancel.before_request()?;
+                // If-Range validators are scoped to the original resource.
+                let key = spec.cache_key();
+                for suffix in ["validator", "part"] {
+                    if let Err(e) = fs::remove_file(dir.join(format!("{key}.{suffix}")))
+                        && e.kind() != std::io::ErrorKind::NotFound
+                    {
+                        return Err(e.into());
+                    }
+                }
+            }
+            self.fetch(spec, dir, None, false, &mut report).await
+        })
+        .await
+        .context("파일 시간 초과")??;
+        progress(&spec.id, spec.size, spec.size, last_attempt);
+        Ok(path)
+    }
     pub async fn fetch(
         &self,
         s: &FileSpec,
@@ -169,18 +229,11 @@ impl Http {
         installer: bool,
         progress: &mut Progress<'_>,
     ) -> Result<PathBuf> {
-        directory(dir)?;
-        ensure!(
-            s.id.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-                && !s.id.starts_with('.')
-                && s.sha.bytes().all(|b| b.is_ascii_hexdigit()),
-            "manifest ID 오류"
-        );
+        s.validate(dir)?;
         let key = if installer {
             s.id.clone()
         } else {
-            format!("{}-{}-{}", s.id, s.size, s.sha)
+            s.cache_key()
         };
         let part = dir.join(format!("{key}.part"));
         let tag = dir.join(format!("{key}.validator"));
@@ -359,8 +412,23 @@ fn valid(s: &str) -> bool {
 }
 
 impl FileSpec {
+    fn validate(&self, dir: &Path) -> Result<()> {
+        directory(dir)?;
+        ensure!(
+            self.id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                && !self.id.starts_with('.')
+                && self.sha.bytes().all(|b| b.is_ascii_hexdigit()),
+            "manifest ID 오류"
+        );
+        Ok(())
+    }
+    fn cache_key(&self) -> String {
+        format!("{}-{}-{}", self.id, self.size, self.sha)
+    }
     pub fn cached(&self, dir: &Path) -> PathBuf {
-        dir.join(format!("{}-{}-{}", self.id, self.size, self.sha))
+        dir.join(self.cache_key())
     }
 }
 fn authorize(

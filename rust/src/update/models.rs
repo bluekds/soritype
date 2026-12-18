@@ -11,8 +11,10 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-// Set Some(("owner/repo","immutable revision")) after publication.
-const PUBLIC_HF: Option<(&str, &str)> = None;
+const PUBLIC_HF: Option<(&str, &str)> = Some((
+    "bluekds/cohere-transcribe-2.0-nano-onnx",
+    "9f20036dcea6cd9ee9bc4abf7a1c743d4ee1a79e",
+));
 pub fn pack(dev: Device) -> &'static Pack {
     manifest()
         .models
@@ -122,27 +124,12 @@ impl Fetch<'_> {
             net.fetch(&spec.file, &cache, token, false, progress)
                 .await?
         } else {
-            let start = tokio::time::Instant::now();
-            let mut urls = Vec::new();
-            if let Some((repo, rev)) = PUBLIC_HF {
-                urls.push(format!("{}/onnx/{id}.zip", origin(repo, rev)?));
-            }
-            urls.push(spec.file.url.clone());
-            let mut result = Err(anyhow::anyhow!("모델 주소 없음"));
-            for url in urls {
-                net.cancel.check()?;
-                spec.file.url = url;
-                result = tokio::time::timeout_at(
-                    start + Duration::from_secs(3600),
-                    net.fetch(&spec.file, &cache, None, false, progress),
-                )
-                .await
-                .context("파일 시간 초과")?;
-                if result.is_ok() {
-                    break;
-                }
-            }
-            result?
+            let primary = PUBLIC_HF
+                .map(|(repo, rev)| origin(repo, rev))
+                .transpose()?
+                .map(|root| format!("{root}/onnx/{id}.zip"));
+            net.fetch_public(&spec.file, primary, &cache, progress)
+                .await?
         };
         let extracted = (|| -> Result<()> {
             let actual = if self.private.is_some() {
@@ -279,7 +266,7 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty()),
     });
-    let cancel = Cancel::default();
+    let mut cancel = Cancel::default();
     if let Some(path) = opts.get("--cancel-file") {
         let p = PathBuf::from(path);
         ensure!(p.is_absolute());
@@ -287,6 +274,7 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
             *stage = 7;
             anyhow::bail!("취소했습니다");
         }
+        cancel = Cancel::with_file(p.clone());
         let token = cancel.clone();
         std::thread::spawn(move || {
             loop {

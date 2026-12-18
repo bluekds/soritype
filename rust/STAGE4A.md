@@ -28,7 +28,9 @@
 
 - [models-v2](https://github.com/bluekds/soritype/releases/tag/models-v2) 릴리스 API 크기·digest와 `setup.ps1`의 두 modelSha가 일치했다. 각각 마지막 32,768바이트만 Range GET했다. 중앙 디렉터리 경로·크기·CRC32를 로컬 공개 모델 각 6개와 대조하고 그 파일들의 SHA-256을 고정했다. Silero는 설치본의 `models/silero_vad.onnx`에 포함한다.
 - [ORT GPU](https://pypi.org/pypi/onnxruntime-gpu/1.32.0/json), [CUDA runtime](https://pypi.org/pypi/nvidia-cuda-runtime/13.5.76/json), [cuBLAS](https://pypi.org/pypi/nvidia-cublas/13.11.0.59/json), [cuDNN](https://pypi.org/pypi/nvidia-cudnn-cu13/9.29.0.40/json)의 PyPI JSON으로 wheel 4개를 고정했다. 합계 951,747,699바이트다. 같은 버전의 설치된 RECORD에서 이름을 확인하고 실제 파일을 해시했다. CUDA provider 1개·NVIDIA DLL 13개(그중 cuDNN 10개)·LICENSE 및 ThirdPartyNotices 5개다. 별도로 `core` 7개는 개발 CPU runtime의 ORT 코어·shared, VC 4개와 PortAudio다. 4b에서 동일한 바이너리를 사용한다.
-- `src/update/models.rs`의 `PUBLIC_HF`는 현재 None이다. 공개 승인이 나면 `Some(("<공개 HF 저장소>", "<고정 커밋 또는 태그>"))` 한 줄로 바꾼다. 같은 ZIP·해시의 `onnx/<ID>.zip`을 먼저 사용하고 실패 후 GitHub로 한 번 전환한다.
+- `src/update/models.rs`의 `PUBLIC_HF`를 켰다. [bluekds/cohere-transcribe-2.0-nano-onnx](https://huggingface.co/bluekds/cohere-transcribe-2.0-nano-onnx/tree/9f20036dcea6cd9ee9bc4abf7a1c743d4ee1a79e)의 커밋 `9f20036dcea6cd9ee9bc4abf7a1c743d4ee1a79e`에서 `onnx/<ID>.zip`을 익명으로 먼저 받는다. 두 파일 모두 HEAD에서 302로 `us.aws.cdn.hf.co`에 이동한 뒤 200과 표의 크기를 반환했다. HTTPS 이동 대상 호스트를 제한하지 않는다.
+- 공개 모델은 두 공급원에 같은 manifest 크기·SHA-256과 완성본 캐시를 쓴다. HF 실패 시 남은 시간 안에 GitHub models-v2로 한 번 전환한다. 같은 주소의 재시도는 이어받기를 허용하고 공급원 전환 전에는 조각과 validator를 삭제한다. 해시 불일치도 조각을 지운다. 전환과 각 요청 직전에 취소 파일을 확인한다.
+- 설치기에는 모델 ID별 최대 수신량을 표시한다. 재시도 중에는 이전 수신량을 따라잡을 때까지 표시가 멈추고, 검증 성공 후 마지막 KiB 눈금을 채운다. `tests/http_fixture.rs`에서 HF 성공·404·503·HTML·해시 오류·전송 중단·취소 파일을 로컬 HTTPS로 시험한다.
 - 개인 경로는 명시적 `--model-repo`와 `--model-revision`(기본 main)만 사용한다. 비공개 인증은 4b 호출자가 기존 Get-HfToken 방식으로 구한 값을 해당 자식의 HF_TOKEN 환경에만 넣는다. Rust가 로그인 캐시 파일을 직접 탐색하지 않는다. 첫 HF 원본 요청에만 bearer를 붙이고 이동 요청·자체 시험·로그·인자에 넘기지 않는다. SHA256SUMS.txt의 해당 항목이 있으면 확인한다. 없는 경우 1 GiB 상한, 구조 및 자체 시험, 실제 해시를 SOURCE.txt에 기록하는 방식이며 독립적인 게시자 검증은 없다. 개인 ZIP은 고정 길이가 없어 실행 간 재개를 하지 않는다. 공개 모델로 대체하지 않는다.
 
 ## 검수 반영과 호환성
@@ -94,7 +96,7 @@ CUDA 자체 시험이 종료 코드 0을 반환했다. 같은 v1에서 공개 FL
 
 - 기본 73개 통과. 제어 재생 ID 75/75, `tests/update_state.rs` 5개, `http_fixture.rs` 8개, `packages.rs` 8개 포함. 127.0.0.1 TLS와 프록시 CONNECT는 시험 중 생성한 인증서만 시험 클라이언트에 추가했다. 시스템 저장소를 변경하지 않았다. 500·429·느린 본문·HTTPS 하향 이동·우회·206/200/416·크기·해시·취소·가짜 설치기, 중복 작업·시계 역행, 압축 공격·가짜 wheel·링크·복사·게시 실패를 시험했다.
 - 기존 별도 6개와 로컬 manifest 재검증, 검증 비용 측정, GitHub 목록 live 시험을 통과했다. 목록은 0.0.0 기준 정식 1.5.0, 업데이트 파일 4,045,962바이트를 반환했다. 설치 파일은 받지 않았다. 창 시험은 네 배율 잘림 0, 타이머와 창 1→0, 20회 GDI 17→17·USER 7→7이다.
-- fmt, 기본·전체 feature clippy, 측정 빌드 거부, 배포 빌드(7,188,480바이트)와 CPU·CUDA smoke를 확인했다. `check-paths.ps1`은 공개 GitHub 소유자와 로그인 이름의 부분 일치 오탐을 피하려고 두 공식 HTTPS 릴리스 접두사만 사용자 이름 검사에서 제외한다. 별도로 넣은 로그인 이름은 UTF-8·UTF-16LE 모두 거부했다.
+- fmt, 기본·전체 feature clippy, 측정 빌드 거부, 배포 빌드(7,188,480바이트)와 CPU·CUDA smoke를 확인했다. `check-paths.ps1`은 공개 저장소 소유자와 로그인 이름의 부분 일치 오탐을 피하려고 두 공식 HTTPS 릴리스 접두사와 정확한 공개 HF 저장소 이름만 사용자 이름 검사에서 제외한다. 별도로 넣은 로그인 이름은 UTF-8·UTF-16LE 모두 거부했다.
 - 로컬 검증 로그는 `<작업 폴더>\.cache\tmp\s4a`의 basic, replay, window, local, lib, fallback, live, smoke 로그다. 실제 앱, 훅, 입력, 녹음, Run 변경, 설치기 실행은 하지 않았다.
 
 ### 재실행
@@ -160,4 +162,4 @@ foreach ($device in "cpu","cuda") {
 
 - 승인 후 두 ZIP 전체(합계 1,055,242,402바이트)를 한 번씩 수신해 압축본 SHA-256과 실제 추출·설치·장치별 자체 시험을 확인한다. 이번에는 중앙 디렉터리와 설치된 공개 파일을 대조했다.
 - 기존 DLL이 없는 별도 시험 폴더에서 PyPI wheel 4개를 받아 아카이브 내부 실제 경로, 라이선스, 전송 중단·재개, GPU 자체 시험과 자동 전환을 확인한다. 이번에는 메타데이터, 설치된 멤버 해시, 합성 압축 파일로 확인했다.
-- 공개 HF 저장소와 고정 revision은 미정이다. 비공개 인증·리디렉션, 실제 시스템 프록시 변경·기업망, GPU 탈착, 실 앱 업데이트, 설치·제거와 1.5.0 전환은 별도 동의 및 4b 검증 범위다.
+- 비공개 인증·리디렉션, 실제 시스템 프록시 변경·기업망, GPU 탈착, 실 앱 업데이트, 설치·제거와 1.5.0 전환은 별도 동의 및 4b 검증 범위다.

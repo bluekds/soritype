@@ -7,16 +7,18 @@
 
 Inno Setup 6.7.4, x64 Windows, 앱 패키지 1.6.0-alpha.1 기준이다. 실제 설치 기록은 b206a45 기준이며, 수정본(a4)은 다운로드 취소·첫 설정 창 표시·제거 실패 안내를 실제로 다시 확인했다. 현재 출력은 미리보기용이다. Python 1.5.0의 자동 업데이트 목록에 노출할 때는 Cargo 버전을 정식 세 자리 숫자로 올리고 다시 빌드해야 한다. 미리보기 파일의 이름만 바꾸면 안 된다.
 
-작업 폴더의 `.cache/tmp/armbuild/a4`와 `b4`에서 `-Arch both`로 빌드한 네 파일의 크기와 SHA-256이 각각 일치했다. 다른 PC에서의 클린 빌드는 미검증이다.
+공개 모델은 [4a의 고정 HF 커밋](STAGE4A.md)에서 익명으로 먼저 받는다. 실패하면 GitHub models-v2에서 처음부터 다시 받는다. 두 공급원에 같은 크기와 SHA-256을 적용한다. 취소 시 전환하지 않는다.
+
+작업 폴더의 `.cache/tmp/armbuild/a5`와 `b5`에서 `-Arch both`로 빌드한 네 파일의 크기와 SHA-256이 각각 일치했다. 다른 PC에서의 클린 빌드는 미검증이다.
 
 | 파일 | 바이트 | SHA-256 | 내장 파일 |
 |---|---:|---|---:|
-| soritype-portable-1.6.0-alpha.1-arm64.zip | 12,306,053 | `673798358E2A99274EF0305A56DF55568C64D737BE9976153455B8542D38D8D1` | 23 |
-| soritype-portable-1.6.0-alpha.1-x64.zip | 12,863,905 | `9E9984C1C61DF778E886F64910D7E7051DCBDF97BA593180A8E52ED9EE6C7981` | 24 |
-| soritype-setup-1.6.0-alpha.1.exe | 20,813,703 | `C1B8DA73B2C98E57D3C0D25CDA820187D0950425CFBBE8D12B3EEA44B571670F` | 35 |
-| soritype-update-1.6.0-alpha.1.exe | 20,812,601 | `9C229F88A1BB2127EE35564E562DA79250CCED4BA3DDFC52F6D64D6ADCF6058C` | 33 |
+| soritype-portable-1.6.0-alpha.1-arm64.zip | 12,310,399 | `2E6178AA7264841591B5107D5EF435C1D8D8B524F48648755BBAF77DD27167A0` | 23 |
+| soritype-portable-1.6.0-alpha.1-x64.zip | 12,867,450 | `5116E907E3115BEDAAB2D323C964BCEB08A18A63B52F870512B0B54C6F7FBBFA` | 24 |
+| soritype-setup-1.6.0-alpha.1.exe | 20,820,143 | `81E2CB851FD33BAD62BCB7BBD31E5F4FA0ACA5076AC596642990618D21587564` | 35 |
+| soritype-update-1.6.0-alpha.1.exe | 20,819,040 | `FEFBECDC04387B5F4FE7FBEF0276C610C8EBB7BFB0D1713C305BD5B4171FB632` | 33 |
 
-- b206a45(a3)와 비교해 설치 경로는 그대로이며 x64와 ARM64 각각 soritype.exe만 바뀌었다. 공용 설치기에는 다운로드 취소와 제거 오류 처리 변경도 들어갔다.
+- 63ae1e3(a4)와 비교해 setup·update 설치 경로는 그대로이며 x64와 ARM64 각각 soritype.exe만 바뀌었다.
 - 공용 설치기의 내장 파일 수는 양쪽 아키텍처의 파일을 합산하고 공통 파일은 한 번만 센다. 업데이트에는 설치 표식 `soritype.install`이 추가되고 신규 설치에는 기본 사전과 루트 setup.cmd도 들어간다. portable에는 설치 표식이 없다. ASR 가중치·Python·GPU DLL·측정용 바이너리는 네 파일 모두에 넣지 않았다.
 - `installer/check-packages.py`는 Inno 6.7 헤더의 CRC를 확인하고 LZMA 메타데이터를 풀어 목적지 문자열, 파일 수, 원본 크기와 SHA-256 레코드를 비교한다. 실행 파일의 실제 추출 동작은 따로 시험해야 한다. ZIP은 항목별 내용을 직접 읽어 대조했다. `payload-*.json`, `setup-list.txt`, `update-list.txt`, `*-build.log`는 검수용이므로 배포하지 않는다.
 - `-Version 0.0.0` 거부, Rust `-UpdateOnly` 별도 컴파일과 목록 검사, Python `-Python -UpdateOnly` 빌드(1.5.0, 독립 검수 시 4,045,903 B)도 통과했다. Python 판은 재현 빌드 대상이 아니다. 업데이트 상한은 67,108,864 B다. Python 전체판 빌드는 이번에 실행하지 않았다.
@@ -110,13 +112,13 @@ $env:TEMP=$env:TMP="$f\.cache\tmp"
 $env:CARGO_TARGET_DIR="$env:TEMP\soritype-target"
 $env:PYTHONDONTWRITEBYTECODE=1
 $env:CUDA_CACHE_DISABLE=1
-$out="$env:TEMP\armbuild\a4"
+$out="$env:TEMP\armbuild\a5"
 $ver='1.6.0-alpha.1'
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\test-logic.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Version $ver -Out $out
 if ($LASTEXITCODE) { throw 'build failed' }
 & "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" $out $ver
-$second="$env:TEMP\armbuild\b4"
+$second="$env:TEMP\armbuild\b5"
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Version $ver -Out $second
 if ($LASTEXITCODE) { throw 'second build failed' }
 & "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" $second $ver
@@ -160,7 +162,7 @@ $t="$f\.cache\tmp\install-test"
 $b="$t\backup"
 $logs="$t\logs"
 New-Item -ItemType Directory -Force -Path $b,$logs | Out-Null
-$pkg="$f\.cache\tmp\armbuild\a4"
+$pkg="$f\.cache\tmp\armbuild\a5"
 $setup="$pkg\soritype-setup-1.6.0-alpha.1.exe"
 $update="$pkg\soritype-update-1.6.0-alpha.1.exe"
 $legacy="$t\packages\soritype-setup-1.5.0.exe"
@@ -404,4 +406,4 @@ Undo-SoriCase $d timeout-remove
 
 ## 4b-2에 넘길 일
 
-저장소 setup.cmd·setup.ps1의 portable digest 검증과 로컬 빌드 선택, -PythonTools와 학습용 스크립트, run_dictate.cmd, dictate.py 안내 전환, README·ADVANCED·버전/용량 문구를 함께 바꾼다. 이전 버전으로 돌아가는 Python 정식판과 다음 판의 환경 정리 조건, 공개 HF 활성화, 코드 서명은 별도 결정으로 남긴다. 기존 Python 빌드 분기는 stub 전환 전에 원본을 보존하거나 이전 커밋에서 빌드하도록 정리한다.
+저장소 setup.cmd·setup.ps1의 portable digest 검증과 로컬 빌드 선택, -PythonTools와 학습용 스크립트, run_dictate.cmd, dictate.py 안내 전환, README·ADVANCED·버전/용량 문구를 함께 바꾼다. 이전 버전으로 돌아가는 Python 정식판과 다음 판의 환경 정리 조건, 코드 서명은 별도 결정으로 남긴다. 기존 Python 빌드 분기는 stub 전환 전에 원본을 보존하거나 이전 커밋에서 빌드하도록 정리한다.

@@ -19,9 +19,9 @@ foreach ($marker in 'SORITYPE_BENCH','--fake-mic','clip.pcm') {
         throw 'Measurement build is not distributable'
     }
 }
-# A Windows login can be a substring of the public GitHub owner. Only exempt
-# the exact immutable HTTPS release prefixes, never a bare name or a path.
-$public = $raw.Replace('https://api.github.com/repos/bluekds/soritype/releases?', '').Replace('https://github.com/bluekds/soritype/releases/', '')
+# A Windows login can be a substring of the public repository owner. Only exempt
+# the exact immutable release prefixes and pinned HF repo, never a bare name or a path.
+$public = $raw.Replace('https://api.github.com/repos/bluekds/soritype/releases?', '').Replace('https://github.com/bluekds/soritype/releases/', '').Replace('bluekds/cohere-transcribe-2.0-nano-onnx', '')
 foreach ($key in $needles.Keys) {
     $haystack = if ($key -eq 'username') { $public } else { $raw }
     $s = $needles[$key]

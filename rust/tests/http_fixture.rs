@@ -329,3 +329,89 @@ fn release_preserves_policy_errors() {
     let err = run(soritype::update::state::latest(&s.http, &s.url, "0.0.0")).unwrap_err();
     assert!(err.to_string().contains("HTTPS"));
 }
+
+#[test]
+fn public_hf_success() -> Result<()> {
+    let stage = tmp();
+    let s = server(vec![response(200, "", "abc")], false);
+    let file = spec(format!("{}/github", s.url));
+    let path = run(s.http.fetch_public(
+        &file,
+        Some(format!("{}/hf", s.url)),
+        &stage.0,
+        &mut |_, _, _, _| {},
+    ))?;
+    assert_eq!(fs::read(path)?, b"abc");
+    let hits = s.hits.lock().unwrap();
+    assert_eq!(hits.len(), 1);
+    assert!(hits[0].starts_with("get /file/hf "));
+    Ok(())
+}
+
+#[test]
+fn public_hf_fallback() -> Result<()> {
+    for mut replies in [
+        vec![response(404, "", "")],
+        vec![response(503, "", ""); 4],
+        vec![response(200, "", "<html>")],
+        vec![response(200, "ETag: \"bad\"\r\n", "bad")],
+        vec![
+            "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nETag: \"bad\"\r\n\r\nx".into(),
+            response(404, "", ""),
+        ],
+    ] {
+        let stage = tmp();
+        replies.push(response(200, "", "abc"));
+        let count = replies.len();
+        let s = server(replies, false);
+        let file = spec(format!("{}/github", s.url));
+        let mut events = vec![];
+        let path = run(s.http.fetch_public(
+            &file,
+            Some(format!("{}/hf", s.url)),
+            &stage.0,
+            &mut |id, n, total, _| {
+                assert_eq!((id, total), ("fixture", 3));
+                events.push(n);
+            },
+        ))?;
+        assert_eq!(fs::read(path)?, b"abc");
+        assert!(events.is_sorted());
+        assert_eq!(events.pop(), Some(3));
+        assert!(!events.contains(&3));
+        let hits = s.hits.lock().unwrap();
+        assert_eq!(hits.len(), count);
+        let (github, hf) = hits.split_last().unwrap();
+        assert!(hf.iter().all(|r| r.starts_with("get /file/hf ")));
+        if count == 3 {
+            assert!(hf[1].contains("range: bytes=1-"));
+        }
+        assert!(github.starts_with("get /file/github "));
+        assert!(!github.contains("range:"));
+        assert_eq!(fs::read_dir(&stage.0)?.count(), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn public_hf_cancel_file() -> Result<()> {
+    let stage = tmp();
+    let cancel = stage.0.join("cancel");
+    let mut s = server(vec![response(200, "", "bad")], false);
+    s.http.cancel = Cancel::with_file(cancel.clone());
+    let file = spec(format!("{}/github", s.url));
+    let result = run(s.http.fetch_public(
+        &file,
+        Some(format!("{}/hf", s.url)),
+        &stage.0,
+        &mut |_, n, _, _| {
+            if n > 0 {
+                fs::write(&cancel, "").unwrap();
+            }
+        },
+    ));
+    assert!(result.is_err());
+    assert!(s.http.cancel.check().is_err());
+    assert_eq!(s.hits.lock().unwrap().len(), 1);
+    Ok(())
+}
