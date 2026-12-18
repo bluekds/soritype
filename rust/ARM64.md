@@ -13,17 +13,17 @@ $env:TEMP=$env:TMP=$t
 $env:CARGO_TARGET_DIR="$t\soritype-target"
 Set-Location "$w\dist\soritype"
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\test-logic.ps1
-foreach($id in 'a5','b5'){
+foreach($id in 'a6','b6'){
   $env:TEMP=$env:TMP=[IO.Directory]::CreateDirectory("$t\armbuild\iso-$id").FullName
   $dir="$t\armbuild\$id"
   powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Out $dir
   if($LASTEXITCODE){throw 'build'}
-  & "$env:ProgramFiles\Git\bin\bash.exe" "$w/scripts/run.sh" "$PWD/installer/check-packages.py" $dir 1.6.0-alpha.1
+  & "$env:ProgramFiles\Git\bin\bash.exe" "$w/scripts/run.sh" "$PWD/installer/check-packages.py" $dir 1.6.0
   if($LASTEXITCODE){throw 'package check'}
   Get-FileHash "$dir\soritype-*"
 }
 $env:TEMP=$env:TMP=$t
-powershell -NoProfile -ExecutionPolicy Bypass -File rust\tests\snap-kit.ps1 -Packages "$t\armbuild\a5"
+powershell -NoProfile -ExecutionPolicy Bypass -File rust\tests\snap-kit.ps1 -Packages "$t\armbuild\a6"
 ```
 
 release 시험이 일반 빌드 경로의 exe를 바꿀 수 있으므로 cargo test --release 뒤에는 build-release.ps1을 다시 거쳐 smoke를 실행한다. 두 타깃 모두 정적 CRT·경로 치환·/Brepro·PDB 파일명 처리와 금지 문자열 검사, dumpbin /headers 검사를 적용한다. 패키징 중 모든 exe·DLL의 PE machine을 직접 검사한다. check-packages.py는 portable의 바이트를 다시 검사하고 Inno 내부의 임시 이름·설치 경로·크기·SHA-256 레코드를 payload-아키텍처.json과 대조한다. IsArm64 조건에 연결된 파일과 자체 시험용 임시 파일의 데이터 인덱스까지 비교한다. x64 ZIP에 ARM64 PortAudio를 넣은 오류 주입 시험은 machine 검사에서 거부됐다.
@@ -60,14 +60,14 @@ ORT 코어와 shared의 dumpbin /dependents에 따라 ARM64 VC143.CRT에서 msvc
 
 ## 빌드 결과와 검증 범위
 
-작업 폴더의 .cache/tmp/armbuild/a5와 b5에서 -Arch both로 두 차례 빌드했다. 네 파일은 각각 크기와 SHA-256이 같았다. 공용 update는 63ae1e3보다 6,439 B 늘어 64 MiB 상한까지 46,289,824 B 남았다.
+작업 폴더의 .cache/tmp/armbuild/a6와 b6에서 -Arch both로 두 차례 빌드했다. 네 파일은 각각 크기와 SHA-256이 같았다. 공용 update는 a5보다 405 B 줄어 64 MiB 상한까지 46,290,229 B 남았다.
 
 | 배포 파일 | 바이트 | SHA-256 |
 |---|---:|---|
-| soritype-portable-1.6.0-alpha.1-arm64.zip | 12310399 | 2E6178AA7264841591B5107D5EF435C1D8D8B524F48648755BBAF77DD27167A0 |
-| soritype-portable-1.6.0-alpha.1-x64.zip | 12867450 | 5116E907E3115BEDAAB2D323C964BCEB08A18A63B52F870512B0B54C6F7FBBFA |
-| soritype-setup-1.6.0-alpha.1.exe | 20820143 | 81E2CB851FD33BAD62BCB7BBD31E5F4FA0ACA5076AC596642990618D21587564 |
-| soritype-update-1.6.0-alpha.1.exe | 20819040 | FEFBECDC04387B5F4FE7FBEF0276C610C8EBB7BFB0D1713C305BD5B4171FB632 |
+| soritype-portable-1.6.0-arm64.zip | 12310502 | 85F2A7EF4E213CBF93EDD5EF0CBC207227F512AD16D5D5D1B17E72A9EDD897A9 |
+| soritype-portable-1.6.0-x64.zip | 12867792 | 7FC4BE5F24E535F41C6B4B985BD8A94437E2F1F9BDDBC4D343FFA88219F758B8 |
+| soritype-setup-1.6.0.exe | 20819732 | 9BA7AEEB1DFFB83BD546DB09C1CAF5AA3F1C854C3FE3FE5C9502EF4FE08DB2D7 |
+| soritype-update-1.6.0.exe | 20818635 | E8DC2F380F416300EC440A901F15BA04BA3A306F3B29596784A05DADA92AC907 |
 
 x64의 ORT는 기존 PyPI onnxruntime_gpu 1.32.0 cp312 win_amd64에서 가져온 CPU용 코어와 shared, PortAudio는 sounddevice 0.5.6 비 ASIO 파일이다. ARM64는 위 두 wheel을 사용했다. VC는 양쪽 모두 VS 2022 Redist 14.44.35112 Microsoft.VC143.CRT의 파일 버전 14.44.35208.0이다. ARM64 VC 파일은 dumpbin에서 AA64 ARM64X로 표시된다.
 

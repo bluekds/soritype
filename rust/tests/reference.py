@@ -17,7 +17,19 @@ sys.path.insert(0, str(APP))
 import asr_engine as engine
 engine.ort.disable_telemetry_events()
 from vad import SileroVAD, regions_from_probs
-from dictate import resample
+from asr_engine import SR
+
+def resample(x, rate):
+    """To 16 kHz with a windowed-sinc low-pass first (no aliasing from 48 kHz mics)."""
+    if rate == SR or not len(x):
+        return x.astype(np.float32)
+    fc = 0.45 * SR / rate  # cutoff just under 8 kHz, as a fraction of the input rate
+    n = np.arange(-48, 49)
+    h = 2 * fc * np.sinc(2 * fc * n) * np.hamming(len(n))
+    y = np.convolve(x, h / h.sum(), mode="same")
+    if rate % SR == 0:
+        return y[::rate // SR].astype(np.float32)
+    return np.interp(np.arange(0, len(y), rate / SR), np.arange(len(y)), y).astype(np.float32)
 
 def bench(asr, x):
     for _ in range(4):

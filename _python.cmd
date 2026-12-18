@@ -1,5 +1,5 @@
 @echo off
-rem Shared by run_dictate.cmd / run.cmd: find the Python that setup.cmd put in .venv and set up its environment.
+rem Used by run.cmd: find the Python that setup.cmd put in .venv and set up its environment.
 rem The base interpreter + PYTHONPATH is used instead of .venv\Scripts\python.exe: uv's launcher there hangs on
 rem some PCs. Sets PYDIR (folder of python.exe / pythonw.exe).
 set "PYDIR="

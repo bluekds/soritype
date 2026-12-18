@@ -21,3 +21,6 @@ finetune/.venv/
 check_*_hyp.jsonl
 hyp_*.jsonl
 eval_labels*.json
+/soritype.exe
+/runtime/
+/.portable-*/

@@ -108,7 +108,7 @@ var
   ReusingGPU, Installing, Broken, GpuPlaced, Probed, Supported: Boolean;
   Arguments: array[0..2] of String;
   RunArgs, IOFailure: String;
-  Existing, Relaunch, Extracted, Fetching, Cancelled, Stopped, Finished, Switched: Boolean;
+  PostFailed, Existing, Relaunch, Extracted, Fetching, Cancelled, Stopped, Finished, Switched: Boolean;
   Chosen, Root, Work, OriginalRun: String;
   RunMine, HadRun, ChangedRun, HasRust: Boolean;
   Links: array[0..2] of String;
@@ -678,6 +678,11 @@ begin
     end;
   end else Commit;
 end;
+function GetCustomSetupExitCode: Integer;
+begin
+  Result := 0;
+  if PostFailed then Result := 5;
+end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep=ssInstall then Installing := True;
@@ -696,8 +701,11 @@ begin
       end;
       SwitchLinks;
     except
+      PostFailed := True;
+      Log(GetExceptionMessage);
       Restore(Relaunch);
-      RaiseException(GetExceptionMessage);
+      SuppressibleMsgBox('설치를 마치지 못해 이전 상태로 되돌렸습니다. 실행 중인 앱을 닫고 다시 시도하세요.',mbError,MB_OK,IDOK);
+      Abort;
     end;
     if Relaunch then Launch(False);
   end;

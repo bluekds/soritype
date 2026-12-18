@@ -1,4 +1,4 @@
-﻿param([string]$Version,[string]$Iscc,[string]$Models,[string]$Out,[switch]$UpdateOnly,[switch]$Python,
+﻿param([string]$Version,[string]$Iscc,[string]$Models,[string]$Out,[switch]$UpdateOnly,
       [string]$Runtime,[string]$Packages,[switch]$InstallTest,[ValidateSet('both','x64','arm64')][string]$Arch='both',[string]$ArmRedist)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath "$PSScriptRoot\..").ProviderPath
@@ -9,17 +9,13 @@ $cargo="$work\scripts\cargo.cmd"
 $profile='release'
 $extra=@()
 if ($InstallTest) {
-    if (!$UpdateOnly -or $Python -or $Out) {throw 'install-test requires -UpdateOnly and a fixed test output directory (omit -Out)'}
+    if (!$UpdateOnly -or $Out) {throw 'install-test requires -UpdateOnly and a fixed test output directory (omit -Out)'}
     $profile='install-test'
     $extra+='-InstallTest'
     $Out="$env:TEMP\install-test\packages-no-ready"
 }
 if (!$Out) { $Out="$env:TEMP\soritype-packages" }
 $Out=[IO.Directory]::CreateDirectory($Out).FullName
-if ($Python) {
-    & "$PSScriptRoot\build-python.ps1" -Out $Out -Version $Version -Iscc $Iscc -Models $Models -UpdateOnly:$UpdateOnly
-    return
-}
 if (!$Iscc) {
     $Iscc=@("$work\.cache\tools\innosetup\ISCC.exe","$([Environment]::GetFolderPath('ProgramFilesX86'))\Inno Setup 6\ISCC.exe",
             "$env:ProgramFiles\Inno Setup 6\ISCC.exe","$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") |
@@ -113,7 +109,7 @@ try {
         if ($item.Extension -in '.exe','.dll' -or $rel -eq 'runtime\manifest.json') {
             if($item.Extension -ne '.json'){
                 $bytes=[IO.File]::ReadAllBytes($src)
-                if($item.Extension -eq '.exe' -and ![Text.Encoding]::ASCII.GetString($bytes).Contains("soritype $Version")){throw "Embedded version mismatch: $cpu"}
+                if($item.Extension -eq '.exe' -and ![Text.Encoding]::ASCII.GetString($bytes).Contains("soritype $Version`n")){throw "Embedded version mismatch: $cpu"}
                 $machine=[BitConverter]::ToUInt16($bytes,[BitConverter]::ToInt32($bytes,60)+4).ToString('X4')
                 if(($cpu -eq 'arm64' -and $machine -ne 'AA64') -or ($cpu -eq 'x64' -and $machine -ne '8664')){throw "Bad $cpu PE: $rel $machine"}
             }
@@ -178,6 +174,7 @@ try {
         if($kind -eq 'update' -and (Get-Item -LiteralPath $path).Length -gt 64MB){throw 'Update exceeds 64 MiB'}
         $made+=$path
     }
+    $portable=[ordered]@{version=$Version}
     if(!$UpdateOnly){foreach($cpu in $arches){
         $payload="$stage\$cpu"
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -198,7 +195,11 @@ try {
         } finally { $archive.Dispose() }
         [IO.File]::Copy("$stage\portable-$cpu.zip",$zip,$true)
         $made+=$zip
+        $portable[$cpu]=[ordered]@{size=(Get-Item -LiteralPath $zip).Length;sha256=(Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant()}
     }
+    }
+    if (!$UpdateOnly -and $Arch -eq 'both') {
+        [IO.File]::WriteAllText("$PSScriptRoot\portable.json",($portable | ConvertTo-Json -Compress)+[char]10)
     }
     foreach($path in $made){ "$([IO.Path]::GetFileName($path)) $((Get-Item -LiteralPath $path).Length) $((Get-FileHash -LiteralPath $path).Hash)" }
 } finally {

@@ -7,5 +7,3 @@ onnxruntime
 numpy
 soundfile
 sounddevice
-pystray      # dictate.py tray icon (optional: without it the app runs with Ctrl+C to quit)
-pillow

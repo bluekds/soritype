@@ -20,7 +20,7 @@ On x64, optional GPU downloads include the ORT CUDA provider and NVIDIA CUDA run
 
 | Component | Where | License |
 |---|---|---|
-| [Cohere Transcribe 2.0 nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (`CohereLabs/cohere-transcribe-2.0-nano`) | `models/gpu_int8/`, `models/int8/` (Release zips and the legacy offline installer) | Apache License 2.0: `models/COHERE_MODEL_LICENSE.txt`, and `LICENSE.txt` + `NOTICE.txt` inside each model folder / zip |
+| [Cohere Transcribe 2.0 nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (`CohereLabs/cohere-transcribe-2.0-nano`) | `models/gpu_int8/`, `models/int8/` (Hugging Face or GitHub Release zips) | Apache License 2.0: `models/COHERE_MODEL_LICENSE.txt`, and `LICENSE.txt` + `NOTICE.txt` inside each model folder / zip |
 | [Silero VAD](https://github.com/snakers4/silero-vad) v5 | `models/silero_vad.onnx` | MIT: `models/SILERO_VAD_LICENSE.txt` |
 
 **Changes to the Cohere model.** The model is not retrained. They are converted to ONNX with the encoder and decoder split, and quantized:
@@ -29,9 +29,9 @@ On x64, optional GPU downloads include the ORT CUDA provider and NVIDIA CUDA run
 
 `mel_filters.npy` and `vocab.json` are taken from the original model's processor and tokenizer.
 
-## Legacy Python setup and Python tools
+## Optional Python tools
 
-`setup.ps1` downloads these from their official sources into the app folder. Each one is under its own license.
+`setup.cmd -PythonTools` downloads these from their official sources into the app folder. Each one is under its own license.
 
 | Component | License |
 |---|---|
@@ -42,8 +42,6 @@ On x64, optional GPU downloads include the ORT CUDA provider and NVIDIA CUDA run
 | numpy | BSD-3-Clause |
 | soundfile (libsndfile) | BSD-3-Clause (libsndfile: LGPL-2.1) |
 | sounddevice (PortAudio) | MIT |
-| pystray | LGPL-3.0 |
-| Pillow | MIT-CMU (HPND) |
 
 ## Not affiliated
 

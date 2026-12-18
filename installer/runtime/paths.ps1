@@ -220,7 +220,7 @@ function Get-SoriLaunchArgs($Root,$Line,$Arm=(Test-SoriArm64 "$Root\soritype.exe
         $tail=$Line.Trim() -creplace '^(?:"[^"]*"|\S+)\s*',''
         if (!$Arm) {return $tail}
         # Consume quoted strings as units so e.g. --model "dir --device cuda" survives.
-        return [regex]::Replace($tail,'(?<!\S)(--device(?:=|\s+))(?:"cuda"|cuda)(?=\s|$)|"(?:\\.|[^"\\])*"',{
+        return [regex]::Replace($tail,'(?<!\S)("--device=cuda"|(?:--device(?:=|\s+)|"--device"\s+)(?:"cuda"|cuda))(?=\s|$)|"(?:\\.|[^"\\])*"',{
             param($hit)
             if (!$hit.Groups[1].Success) {return $hit.Value}
             return $hit.Value.Replace('cuda','cpu')
@@ -250,9 +250,12 @@ function Get-SoriRunValue($Key='HKCU:\Software\Microsoft\Windows\CurrentVersion\
     try {return $item.GetValue('soritype')}
     finally {$item.Close()}
 }
-function Write-SoriOwners($Root,$Dest) {
-    # Snapshot runs before [Files]. Use the staged application, not an older installation.
-    $arm=Test-SoriArm64 "$Dest\..\soritype.exe"
+function Get-SoriOwnerExe($Root,$Dest,$Action) {
+    if ($Action -eq 'Remove') {return "$Root\soritype.exe"}
+    return "$Dest\..\soritype.exe"
+}
+function Write-SoriOwners($Root,$Dest,$Action) {
+    $arm=Test-SoriArm64 (Get-SoriOwnerExe $Root $Dest $Action)
     $shell=New-Object -ComObject WScript.Shell
     $i=0
     foreach($dir in $Root,[Environment]::GetFolderPath('Programs'),[Environment]::GetFolderPath('DesktopDirectory')) {

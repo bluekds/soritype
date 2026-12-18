@@ -2,11 +2,10 @@
 rem Run any script here with the installed Python, e.g.
 rem   run.cmd transcribe.py lecture.mp4
 rem   run.cmd live.py
-rem   run.cmd dictate.py --verbose      (console, shows what was typed)
 setlocal
 call "%~dp0_python.cmd"
 if not defined PYDIR (
-  echo Run setup.cmd first.
+  echo Run setup.cmd -PythonTools first.
   exit /b 1
 )
 set "S=%~1"

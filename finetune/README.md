@@ -15,7 +15,7 @@ soritype 의 기본 모델을 **내 목소리, 내 마이크, 내가 자주 쓰�
 
 - **NVIDIA GPU, RTX 30 시리즈 이상.** 학습에 bfloat16 을 써서 RTX 20 시리즈 이전 GPU 로는 할 수 없습니다. RTX 4090 에서 학습 약 9분, GPU 메모리는 기본 설정에서 최대 약 14 GB, `--bs 4 --accum 4` 로 줄이면 약 7 GB 였습니다(6단계). GPU 가 없어도 다른 PC 에서 만든 모델을 받아 쓰는 것은 됩니다.
 - **디스크 약 20 GB.** 학습 패키지 4.5 GB와 내려받기 캐시 약 2 GB, 기본 모델 0.9 GB, FLEURS 3.6 GB(내려받은 것 + 푼 것), 학습 결과 1 GB, 변환 중 임시 파일 몇 GB.
-- **soritype 저장소.** 설치 프로그램으로 설치한 폴더에는 이 `finetune` 폴더가 없으니 `git clone https://github.com/bluekds/soritype` 로 받아 저장소 폴더의 `setup.cmd` 를 한 번 실행해 둡니다.
+- **soritype 저장소.** 설치 프로그램으로 설치한 폴더에는 이 `finetune` 폴더가 없으니 `git clone https://github.com/bluekds/soritype` 로 받아 저장소 폴더의 `setup.cmd -PythonTools` 를 한 번 실행해 둡니다.
 - **내 녹음 30~60분**과 **말한 그대로 적은 자막(.srt)**. 1단계에서 자세히 설명합니다.
 - (녹음이 m4a, aac, mp4 같은 형식이면) **ffmpeg**. wav, flac, mp3, ogg 는 없어도 됩니다.
 
@@ -78,7 +78,7 @@ cd finetune
 .\setup_train.cmd
 ```
 
-PyTorch(CUDA 판), transformers 등을 `finetune\.venv` 에 설치합니다. 저장소 폴더의 `setup.cmd` 가 받아 둔 uv 와 Python 을 같이 씁니다. 마지막 줄에 `CUDA True`, GPU 이름, `cc 8.9` 같은 숫자가 나오면 됩니다(cc 가 8 이상이어야 학습할 수 있습니다). `CUDA False` 면 NVIDIA 드라이버를 최신으로 올리고 다시 실행합니다.
+PyTorch(CUDA 판), transformers 등을 `finetune\.venv` 에 설치합니다. 저장소 폴더의 `setup.cmd -PythonTools` 가 받아 둔 uv 와 Python 을 같이 씁니다. 마지막 줄에 `CUDA True`, GPU 이름, `cc 8.9` 같은 숫자가 나오면 됩니다(cc 가 8 이상이어야 학습할 수 있습니다). `CUDA False` 면 NVIDIA 드라이버를 최신으로 올리고 다시 실행합니다.
 
 ## 3. 학습·평가 구간 만들기
 
@@ -185,18 +185,13 @@ gpu_int8 (GPU) | 내 평가 45구간 CER | FLEURS 300문장 CER | 5초 발화
 .\setup.cmd "finetune\work\models\run1"
 ```
 
-모델 파일을 먼저 확인한 뒤, 받아쓰기 앱이 켜져 있으면 끄고 `models\gpu_int8`, `models\int8` 을 바꿉니다. 끝나면 앱을 다시 켜세요. `gpu_int8` 폴더 하나나 `gpu_int8.zip` 만 줘도 됩니다.
+받아쓰기 앱이 켜져 있으면 끄고, 모델 파일을 확인한 뒤 `models\gpu_int8`, `models\int8` 을 바꿉니다. 끝나면 앱을 다시 켜세요. `gpu_int8` 폴더 하나나 `gpu_int8.zip` 만 줘도 됩니다.
 
-설치 프로그램으로 설치한 앱에 넣으려면 그 폴더의 `setup.cmd` 에 **전체 경로**를 줍니다.
+설치판에서는 설치 폴더의 `.\runtime\setup.cmd -Models "모델 상위 폴더의 전체 경로"` 를 씁니다. 1.5.0 에서 업데이트한 경우에도 이 경로를 쓰세요. 새로 설치한 경우 `.\setup.cmd` 도 됩니다. 교체 뒤 앱을 다시 켭니다.
 
-```
-& "$env:LOCALAPPDATA\Programs\soritype\setup.cmd" "D:\작업\soritype\finetune\work\models\run1"
-```
-
-(명령 프롬프트에서는 `"%LOCALAPPDATA%\Programs\soritype\setup.cmd" "D:\작업\soritype\finetune\work\models\run1"`)
-
-- **되돌리기**: 설치 프로그램으로 설치했다면 전체 설치 파일(`soritype-setup-<버전>.exe`)을 다시 실행하면 기본 모델로 돌아갑니다(업데이트용 설치 파일은 모델을 건드리지 않습니다). 저장소에서 설치했다면 앱을 끄고 `models\gpu_int8`, `models\int8` 폴더를 지운 뒤 `.\setup.cmd` 를 실행하면 기본 모델을 다시 받습니다.
-- **다른 PC 에서 쓰기**: `.\run.cmd export_model.py run1 --zip` 은 `work\models\run1\gpu_int8.zip`, `int8.zip` 을 만듭니다. 이 두 파일을 Hugging Face 비공개 저장소의 `onnx/` 폴더에 올리고, 다른 PC 에서 `setup.cmd -ModelRepo 사용자/저장소` 로 받습니다([고급 안내](../docs/ADVANCED.md#직접-학습한-모델-쓰기-hugging-face)). zip 을 USB 등으로 옮겨 `setup.cmd "D:\받은곳"` 으로 넣어도 됩니다.
+- **한 번만 시험하기**: 앱을 끄고 저장소에서 `.\soritype.exe --device cpu --model ".\finetune\work\models\run1\int8"` 으로 실행합니다. NVIDIA 런타임이 준비되어 있으면 `--device cuda` 와 `gpu_int8` 폴더를 씁니다.
+- **되돌리기**: 교체 전에 원래 모델 폴더를 따로 복사해 두고, 같은 `-Models` 옵션으로 다시 넣습니다. 공개 모델 zip 은 [models-v2](https://github.com/bluekds/soritype/releases/tag/models-v2)에서 받을 수 있습니다.
+- **다른 PC 에서 쓰기**: `.\run.cmd export_model.py run1 --zip` 은 `work\models\run1\gpu_int8.zip`, `int8.zip` 을 만듭니다. 이 두 파일을 Hugging Face 비공개 저장소의 `onnx/` 폴더에 올리고, 다른 PC 에서 `setup.cmd -ModelRepo 사용자/저장소` (설치판은 `runtime\setup.cmd -ModelRepo 사용자/저장소`) 로 받습니다([고급 안내](../docs/ADVANCED.md#직접-학습한-모델-쓰기-hugging-face)). zip 을 USB 등으로 옮겨 `setup.cmd "D:\받은곳"` 으로 넣어도 됩니다.
 
 ## 해 보며 배운 것
 

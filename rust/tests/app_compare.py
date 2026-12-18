@@ -20,7 +20,8 @@ WORK = APP.parents[1]
 CACHE = WORK/".cache"
 OUT = CACHE/"tmp/app-compare"
 EXE = CACHE/"tmp/soritype-target/release/soritype.exe"
-sys.path.insert(0, str(APP))
+# Point at a separate v1.5.0 checkout for the Python baseline.
+sys.path.insert(0, os.environ["SORITYPE_PYTHON_BASELINE"])
 U = C.windll.user32
 U.CreateWindowExW.restype = W.HWND
 U.CreateWindowExW.argtypes = [W.DWORD, W.LPCWSTR, W.LPCWSTR, W.DWORD, C.c_int, C.c_int,

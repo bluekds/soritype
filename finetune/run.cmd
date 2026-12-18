@@ -34,7 +34,7 @@ goto run
 :app
 call "%~dp0..\_python.cmd"
 if not defined PYDIR (
-  echo Run setup.cmd in the soritype folder first.
+  echo Run setup.cmd -PythonTools in the soritype folder first.
   exit /b 1
 )
 :run

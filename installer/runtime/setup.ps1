@@ -1,6 +1,6 @@
 ﻿[CmdletBinding(PositionalBinding=$false)]
 param([Parameter(Position=0)][string]$Models,[string]$ModelRepo,[string]$ModelRevision='main',
-      [switch]$StartMenu,[switch]$Desktop,[switch]$Autostart,[switch]$Stop,[string]$Log,
+      [switch]$StartMenu,[switch]$Desktop,[switch]$Autostart,[switch]$MigrateRun,[switch]$Stop,[string]$Log,
       [string]$InstallRoot,[string]$Version,[ValidateSet('Stop','Launch','Remove','Publish','Undo','Commit','Test')][string]$Action,[switch]$ShowSettings)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\paths.ps1"
@@ -16,9 +16,10 @@ $name='soritype 받아쓰기.lnk'
 function Set-SoriShortcut($path) {
     $link=(New-Object -ComObject WScript.Shell).CreateShortcut($path)
     if ([IO.File]::Exists($path) -and !(Test-SoriOwner $base $link.TargetPath @(Split-SoriCommand ('app '+$link.Arguments)|Select-Object -Skip 1))) {throw "다른 바로 가기: $path"}
+    $launch=Get-SoriLaunchArgs $base ('"'+$link.TargetPath+'" '+$link.Arguments)
     $link.TargetPath=$exe
     $link.WorkingDirectory=$base
-    $link.Arguments=''
+    $link.Arguments=[string]$launch
     $link.IconLocation="$exe,0"
     $link.Description='soritype 받아쓰기: 단축키를 누른 채 말하고 떼기'
     $link.Save()
@@ -147,7 +148,7 @@ try {
     }
     if ($Action -in 'Stop','Remove') {
         foreach ($i in 0..3) {Invoke-SoriIO { [IO.File]::Delete("$PSScriptRoot\owner$i") }}
-        Write-SoriOwners $base $PSScriptRoot
+        Write-SoriOwners $base $PSScriptRoot $Action
     }
     if ($Stop -or $Action -eq 'Stop') {Stop-SoriApp $base;return}
     if ($Action -eq 'Launch') {Start-SoriAndWait $base $ShowSettings.IsPresent;return}
@@ -190,10 +191,11 @@ try {
     Set-SoriShortcut "$base\$name"
     if ($StartMenu) {Set-SoriShortcut (Join-Path ([Environment]::GetFolderPath('Programs')) $name)}
     if ($Desktop) {Set-SoriShortcut (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) $name)}
-    if ($Autostart) {
-        $value=Get-SoriRunValue $registry
+    $value=if ($Autostart -or $MigrateRun) {Get-SoriRunValue $registry}
+    if ($Autostart -or ($MigrateRun -and (Test-SoriRun $base $value))) {
+        $launch=Get-SoriLaunchArgs $base $value $arm
         if ($value -and !(Test-SoriRun $base $value)) {throw '다른 설치의 자동 실행 항목입니다.'}
         if (!(Test-Path -LiteralPath $registry)) {New-Item -Path $registry | Out-Null}
-        New-ItemProperty -LiteralPath $registry -Name soritype -PropertyType String -Value ('"'+$exe+'"') -Force | Out-Null
+        New-ItemProperty -LiteralPath $registry -Name soritype -PropertyType String -Value (('"'+$exe+'" '+$launch).TrimEnd()) -Force | Out-Null
     }
 } finally {if ($Log) {Stop-Transcript | Out-Null}}

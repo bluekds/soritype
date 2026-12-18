@@ -9,7 +9,8 @@ if os.environ.get("SORITYPE_INTERACTIVE") != "YES" or not os.environ.get("SORITY
     raise SystemExit("Use app_compare.py on an isolated desktop")
 APP = Path(__file__).resolve().parents[2]
 ROOT = Path(os.environ["SORITYPE_BENCH"])
-sys.path.insert(0, str(APP))
+# Point at a separate v1.5.0 checkout for the Python baseline.
+sys.path.insert(0, os.environ["SORITYPE_PYTHON_BASELINE"])
 import numpy as np
 import dictate as d
 

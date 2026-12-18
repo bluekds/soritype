@@ -1,5 +1,5 @@
 ﻿# soritype 미세조정 준비: 학습용 패키지(PyTorch CUDA 판 등, 약 5 GB)를 finetune\.venv 에 설치합니다.
-# 저장소 폴더의 setup.cmd 를 먼저 실행해 두세요 (그 uv 와 Python 을 같이 씁니다). 다시 실행해도 됩니다.
+# 저장소 폴더의 setup.cmd -PythonTools 를 먼저 실행해 두세요 (그 uv 와 Python 을 같이 씁니다). 다시 실행해도 됩니다.
 $ErrorActionPreference = 'Continue'  # PS 5.1: native stderr (uv progress) must not abort; exit codes are checked
 $here = $PSScriptRoot
 $root = Split-Path $here -Parent
@@ -7,7 +7,7 @@ trap { Write-Host "오류: $_" -ForegroundColor Red; exit 1 }
 function Say($msg, $color = 'Cyan') { Write-Host $msg -ForegroundColor $color }
 
 $uv = "$root\.tools\uv.exe"
-if (-not (Test-Path -LiteralPath $uv)) { throw "먼저 저장소 폴더($root)의 setup.cmd 를 실행하세요 (.tools\uv.exe 가 없습니다)" }
+if (-not (Test-Path -LiteralPath $uv)) { throw "먼저 저장소 폴더($root)의 setup.cmd -PythonTools 를 실행하세요 (.tools\uv.exe 가 없습니다)" }
 $env:UV_PYTHON_INSTALL_DIR = "$root\.python"
 if (-not $env:UV_CACHE_DIR) { $env:UV_CACHE_DIR = "$root\.cache\uv" }
 $env:UV_PYTHON_PREFERENCE = 'only-managed'

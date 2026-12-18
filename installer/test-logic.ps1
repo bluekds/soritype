@@ -29,6 +29,25 @@ foreach($original in $old,$new,$other,$null) {
     $fake=$snapshot
     Assert-Sori ($fake.Run -ceq $original -and $fake.Link -ceq $original) 'restore'
 }
+Assert-Sori ((Get-SoriOwnerExe $base 'temp' 'Remove') -eq "$base\soritype.exe") 'uninstaller uses installed app'
+Assert-Sori ((Get-SoriOwnerExe $base 'temp' 'Stop') -eq 'temp\..\soritype.exe') 'installer uses staged app'
+$iss=[IO.File]::ReadAllText("$PSScriptRoot\soritype.iss")
+Assert-Sori ($iss -match '(?s)ssPostInstall.+?PostFailed := True;.+?Restore\(Relaunch\);\s+SuppressibleMsgBox\([^;]+;\s+Abort;' -and $iss.Contains('if PostFailed then Result := 5;')) 'post-install failure restores, reports and fails'
+$build=[IO.File]::ReadAllText("$PSScriptRoot\build.ps1")
+$check=[scriptblock]::Create($build).Ast.Find({
+    param($node)
+    $node -is [Management.Automation.Language.InvokeMemberExpressionAst] -and
+    $node.Member.Value -eq 'Contains' -and $node.Extent.Text.Contains('soritype $Version')
+},$true)
+Assert-Sori ($null -ne $check) 'embedded version check missing'
+& {
+    $version='1.6.0'
+    $match=[scriptblock]::Create($check.Extent.Text)
+    foreach ($suffix in '','0','-alpha.1') {
+        $bytes=[Text.Encoding]::ASCII.GetBytes("soritype $version$suffix`n")
+        Assert-Sori ((& $match) -eq ($suffix -eq '')) "embedded version suffix $suffix"
+    }
+}
 # Import only the two model functions from the support script.
 $ast=[scriptblock]::Create([IO.File]::ReadAllText("$PSScriptRoot\runtime\setup.ps1")).Ast
 foreach ($def in $ast.EndBlock.Statements) {
@@ -74,7 +93,7 @@ try {
         [IO.File]::WriteAllBytes($pe,$header)
         $expectedArm=$machine -eq 0xAA64
         Assert-Sori ((Test-SoriArm64 $pe) -eq $expectedArm) "PE $machine"
-        foreach($device in '--device cuda','--device=cuda','--device "cuda"','--device=cudart'){
+        foreach($device in '--device cuda','--device=cuda','--device "cuda"','"--device=cuda"','"--device" "cuda"','--device=cudart'){
             $line='--model "a --device cuda b"  '+$device+' --type'
             $want=if ($expectedArm -and !$device.EndsWith('cudart')) {$line.Replace("  $device ",('  '+$device.Replace('cuda','cpu')+' '))}else{$line}
             Assert-Sori ((Get-SoriLaunchArgs $base "$new $line") -ceq $want) "Rust launch $machine $device"
