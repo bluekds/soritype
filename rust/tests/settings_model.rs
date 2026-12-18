@@ -178,6 +178,14 @@ fn run_value() -> anyhow::Result<()> {
     assert!(startup(&f, &exe.to_uppercase(), None)?);
     assert_eq!(f.read()?.unwrap(), format!("\"{exe}\""));
     assert!(!startup(&f, exe, Some(false))?);
+    let migrated = format!("\"{exe}\" --device \"cpu\"");
+    f.write(Some(&migrated))?;
+    assert!(startup(&f, exe, None)?);
+    assert!(startup(&f, exe, Some(true))?);
+    assert_eq!(f.read()?.unwrap(), migrated);
+    assert!(!startup(&f, exe, Some(false))?);
+    assert!(startup(&f, exe, Some(true))?);
+    assert!(!startup(&f, exe, Some(false))?);
     f.1 = true;
     assert!(startup(&f, exe, Some(true)).is_err());
     assert!(!startup(&f, exe, None)?);
@@ -185,7 +193,8 @@ fn run_value() -> anyhow::Result<()> {
     for other in [
         "pythonw.exe dictate.py",
         "\"X:\\other\\soritype.exe\"",
-        &format!("\"{exe}\" --other"),
+        &format!("\"{exe}\".other"),
+        &format!("{exe}.other"),
     ] {
         f.write(Some(other))?;
         assert!(!startup(&f, exe, Some(false))?);

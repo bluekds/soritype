@@ -28,5 +28,46 @@ try {
             if ([IO.Directory]::Exists("$reject\new")) {throw 'extracted before verification'}
         }
     }
+    $stale="$base\.portable-$([guid]::NewGuid().ToString('N'))"
+    $backup="$base\.portable-$([guid]::NewGuid().ToString('N'))"
+    [void][IO.Directory]::CreateDirectory("$stale\new")
+    [void][IO.Directory]::CreateDirectory("$backup\old")
+    Remove-SoriPortableStages $base
+    if ([IO.Directory]::Exists($stale) -or ![IO.Directory]::Exists($backup)) {throw 'stage cleanup'}
+    [IO.File]::WriteAllText("$backup\published","")
+    Remove-SoriPortableStages $base
+    if ([IO.Directory]::Exists($backup)) {throw 'completed stage cleanup'}
+    Add-Type -TypeDefinition @"
+using System;
+using System.Threading;
+public static class SoriTestLock {
+    public static void ReleaseSoon(IDisposable file) {
+        ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(500); file.Dispose(); });
+    }
+}
+"@
+    $root="$base\locks"
+    [void][IO.Directory]::CreateDirectory("$root\runtime")
+    [IO.File]::WriteAllText("$root\soritype.exe",'old')
+    [IO.File]::WriteAllText("$root\runtime\item",'old')
+    foreach ($temporary in $false,$true) {
+        $stage="$base\stage-$temporary"
+        [void][IO.Directory]::CreateDirectory("$stage\new\runtime")
+        [IO.File]::WriteAllText("$stage\new\runtime\item",'new')
+        [IO.File]::WriteAllText("$stage\new\soritype.exe",'new')
+        $lock=[IO.File]::OpenRead("$root\soritype.exe")
+        try {
+            if ($temporary) {[SoriTestLock]::ReleaseSoon($lock)}
+            Install-SoriPortable $root $stage
+            if (!$temporary) {throw 'published locked file'}
+        } catch {
+            if ($temporary -or $_.Exception.Message -notmatch 'Attempt 15 \(Win32 32\)') {throw}
+        } finally {$lock.Dispose()}
+        $expected=if ($temporary) {'new'} else {'old'}
+        foreach ($file in 'runtime\item','soritype.exe') {
+            if ([IO.File]::ReadAllText("$root\$file") -cne $expected) {throw "lock rollback: $file"}
+        }
+    }
+    "PASS stage cleanup, persistent lock rollback and transient lock retry"
     "PASS PowerShell $($PSVersionTable.PSVersion) parse, literal paths, both pinned ZIPs, PE, size/hash rejection before extraction"
 } finally {Remove-SoriTree $env:TEMP $base}

@@ -62,7 +62,7 @@ function Stop-SoriApp($Root) {
             $again=Get-CimInstance Win32_Process -Filter "ProcessId=$($row.ProcessId)"
             if (!$again -or $proc.HasExited) {continue}
             if ($again.CreationDate -ne $row.CreationDate -or $again.ExecutablePath -ne $row.ExecutablePath -or $again.CommandLine -cne $row.CommandLine) {throw 'Process changed'}
-            $proc.Kill()
+            try {$proc.Kill()} catch {if (!$proc.HasExited) {throw}}
             if (!$proc.WaitForExit(15000)) {throw '종료 시간 초과'}
         } finally { $proc.Dispose() }
     }

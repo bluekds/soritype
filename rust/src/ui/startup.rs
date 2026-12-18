@@ -99,9 +99,15 @@ pub fn startup(reg: &impl Registry, exe: &str, set: Option<bool>) -> Result<bool
     let current = reg.read()?;
     let cmd = format!("\"{exe}\"");
     let ours = current.as_ref().is_some_and(|c| {
-        [cmd.as_str(), exe]
-            .iter()
-            .any(|v| v.to_lowercase() == c.trim().to_lowercase())
+        let line = c.trim().to_lowercase();
+        let path = exe.to_lowercase();
+        line == path
+            || [cmd.to_lowercase(), path].iter().any(|v| {
+                (v.starts_with('"') || !v.contains([' ', '\t']))
+                    && line
+                        .strip_prefix(v)
+                        .is_some_and(|tail| tail.is_empty() || tail.starts_with([' ', '\t']))
+            })
     });
     if let Some(on) = set
         && ours != on

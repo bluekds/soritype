@@ -199,7 +199,11 @@ try {
     }
     }
     if (!$UpdateOnly -and $Arch -eq 'both') {
-        [IO.File]::WriteAllText("$PSScriptRoot\portable.json",($portable | ConvertTo-Json -Compress)+[char]10)
+        $pins="$PSScriptRoot\portable.json"
+        $json=($portable | ConvertTo-Json -Compress)+[char]10
+        if (![IO.File]::Exists($pins) -or [IO.File]::ReadAllText($pins) -cne $json) {
+            [IO.File]::WriteAllText($pins,$json)
+        }
     }
     foreach($path in $made){ "$([IO.Path]::GetFileName($path)) $((Get-Item -LiteralPath $path).Length) $((Get-FileHash -LiteralPath $path).Hash)" }
 } finally {

@@ -16,6 +16,7 @@ foreach($cmd in $other,$old.Replace('-s','-c'),$old.Replace('dictate.py','dictat
 }
 $extra=$old.Replace('-s','-u -s -B')+' --device cuda --model "a b" --unknown nope --type --autostart on'
 Assert-Sori ((Get-SoriLaunchArgs $base $extra $false) -ceq '--device "cuda" --model "a b" --type') 'preserve supported options only'
+Assert-Sori ((Get-SoriLaunchArgs $base ($old+' --model "gpu custom"') $false) -ceq '--model "gpu custom"') 'migrate GPU model without explicit device'
 Assert-Sori ((Get-SoriLaunchArgs $base ($old+' --device=cuda --type') $true) -ceq '--device "cpu" --type') 'migrate Python device on ARM64'
 Assert-Sori ($null -eq (Get-SoriLaunchArgs $base $other)) 'ignore foreign invocation'
 Assert-Sori ((Get-SoriLaunchArgs $base ($new+' --device=cpu')) -ceq '--device=cpu') 'rust options'
@@ -23,16 +24,19 @@ Assert-Sori ($null -ne (Get-SoriLaunchArgs $base $old)) 'no extra arguments'
 foreach($original in $old,$new,$other,$null) {
     $fake=[pscustomobject]@{Run=$original;Link=$original;Working='keep';Icon='retain'}
     $snapshot=$fake.PSObject.Copy()
-    if($null -ne (Get-SoriLaunchArgs $base $fake.Run)){$fake.Run=$new;$fake.Link=$new}
-    if($original -eq $old){Assert-Sori ($fake.Link -eq $new -and $fake.Icon -eq 'retain' -and $fake.Working -eq 'keep') 'switch'}
+    if($null -ne (Get-SoriLaunchArgs $base $fake.Run)){$fake.Run=$new;$fake.Link=$new;$fake.Icon="$base\soritype.exe,0"}
+    if($original -eq $old){Assert-Sori ($fake.Link -eq $new -and $fake.Icon -eq "$base\soritype.exe,0" -and $fake.Working -eq 'keep') 'switch'}
     else {Assert-Sori ($fake.Run -eq $original -and $fake.Link -eq $original) 'foreign or absent'}
     $fake=$snapshot
-    Assert-Sori ($fake.Run -ceq $original -and $fake.Link -ceq $original) 'restore'
+    Assert-Sori ($fake.Run -ceq $original -and $fake.Link -ceq $original -and $fake.Icon -eq 'retain') 'restore'
 }
 Assert-Sori ((Get-SoriOwnerExe $base 'temp' 'Remove') -eq "$base\soritype.exe") 'uninstaller uses installed app'
 Assert-Sori ((Get-SoriOwnerExe $base 'temp' 'Stop') -eq 'temp\..\soritype.exe') 'installer uses staged app'
 $iss=[IO.File]::ReadAllText("$PSScriptRoot\soritype.iss")
-Assert-Sori ($iss -match '(?s)ssPostInstall.+?PostFailed := True;.+?Restore\(Relaunch\);\s+SuppressibleMsgBox\([^;]+;\s+Abort;' -and $iss.Contains('if PostFailed then Result := 5;')) 'post-install failure restores, reports and fails'
+Assert-Sori ($iss -match '(?s)ssPostInstall.+?PostFailed := True;.+?Restore\(Relaunch\);\s+if not Broken then SuppressibleMsgBox\(PostFailureText,[^;]+;\s+exit;' -and $iss.Contains('if PostFailed then Result := 5;')) 'post-install failure restores, reports and fails'
+Assert-Sori ($iss -match '(?s)PageID=wpFinished.+?PostFailed then begin\s+LaunchBox.Visible := False;.+?FinishedLabel.Caption := PostFailureText;') 'failure page'
+Assert-Sori ($iss -match 'PostFailed := True;\s+Restore\(True\);') 'ready rollback fails'
+Assert-Sori ($iss -match "Link.IconLocation := Root\+'\\soritype.exe,0';\s+if not Owned") 'migrated link icon'
 $build=[IO.File]::ReadAllText("$PSScriptRoot\build.ps1")
 $check=[scriptblock]::Create($build).Ast.Find({
     param($node)

@@ -16,8 +16,8 @@
 
 ## 저장소에서 설치 (Windows)
 
-1. `git clone https://github.com/bluekds/soritype` 로 받은 폴더에서 `.\setup.cmd` 를 실행합니다. GitHub Releases 에서 이 버전의 portable zip 을 받아 `installer/portable.json` 의 크기와 SHA-256 을 확인하고 풉니다. Windows 10/11 x64 와 ARM64 를 구별합니다. Snapdragon PC 는 ARM64 네이티브 판(CPU)을 쓰세요.
-2. 모델이 없으면 `soritype.exe --fetch` 로 받습니다. 공개 모델은 [Hugging Face](https://huggingface.co/bluekds/cohere-transcribe-2.0-nano-onnx)에서 먼저 받고, 필요하면 [GitHub models-v2](https://github.com/bluekds/soritype/releases/tag/models-v2)에서 받습니다.
+1. `git clone https://github.com/bluekds/soritype` 로 받은 폴더에서 `.\setup.cmd` 를 실행합니다. GitHub Releases 에서 이 버전의 portable zip 을 받아 `installer/portable.json` 의 크기와 SHA-256 을 확인하고 풉니다. Windows 10/11 x64 와 ARM64 를 구별합니다. Snapdragon PC 는 ARM64 네이티브 판(CPU)을 쓰세요. Snapdragon 실기 확인 중이니 문제가 있으면 알려 주세요.
+2. 모델이 없으면 `setup.cmd` 가 받습니다. 공개 모델은 [Hugging Face](https://huggingface.co/bluekds/cohere-transcribe-2.0-nano-onnx)에서 먼저 받고, 필요하면 [GitHub models-v2](https://github.com/bluekds/soritype/releases/tag/models-v2)에서 받습니다.
 3. `.\run_dictate.cmd` 또는 `.\soritype.exe` 를 실행합니다. 저장소를 업데이트한 뒤에도 `.\setup.cmd` 를 한 번 실행하세요.
 
 기존 Python 판의 설정, 사전과 모델은 그대로 씁니다. 이 폴더의 `dictate.py` 를 가리키는 soritype 자동 실행은 새 앱으로 바꿉니다. `.tools`, `.python`, `.venv` 는 지우지 않습니다.
@@ -27,12 +27,12 @@
 | `-PortableZip 경로` | 인터넷에서 앱을 받는 대신 이 버전·아키텍처의 zip 을 같은 기준으로 검사합니다. 로컬 빌드는 `installer/build.ps1 -Arch both` 가 기록을 갱신합니다. |
 | `-Models 경로` | `int8` 또는 `gpu_int8` 폴더나 zip, 또는 이를 담은 상위 폴더를 지정합니다. 첫 번째 인자로 경로만 주어도 됩니다. |
 | `-ModelRepo 사용자/저장소`, `-ModelRevision 버전` | 아래의 개인 모델로 교체합니다. `-Models` 와 함께 쓸 수 없습니다. |
-| `-StartMenu`, `-Desktop`, `-Autostart` | 시작 메뉴, 바탕 화면 바로 가기와 Windows 시작 시 자동 실행을 각각 설정합니다. |
+| `-StartMenu`, `-Desktop`, `-Autostart` | 시작 메뉴, 바탕 화면 바로 가기와 Windows 시작 시 자동 실행을 각각 설정합니다. 이 저장소를 가리키는 기존 항목은 옵션 없이도 갱신합니다. |
 | `-Stop` | 이 폴더에서 실행 중인 앱만 끄고 끝냅니다. |
 | `-Log 파일` | 설치 과정을 지정한 파일에 이어 씁니다. |
 | `-PythonTools` | 파일·마이크 도구와 미세조정 준비에 쓸 Python 3.12 환경도 설치합니다. |
 
-오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.6.0-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
+오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.6.0-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.6.0-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
 
 ### 직접 학습한 모델 쓰기 (Hugging Face)
 

@@ -187,9 +187,9 @@ begin
       Link := Shell.CreateShortcut(Links[I]);
       Link.TargetPath := Root+'\soritype.exe';
       Link.Arguments := Arguments[I];
+      Link.IconLocation := Root+'\soritype.exe,0';
       if not Owned[I] then begin
         Link.WorkingDirectory := Root;
-        Link.IconLocation := Root+'\soritype.exe,0';
         Link.Description := 'soritype 받아쓰기: 단축키를 누른 채 말하고 떼기';
       end;
       Changed[I] := True;
@@ -470,9 +470,21 @@ begin
     RaiseException('파일 준비 실패 '+Name+': '+IOFailure);
 end;
 
+function PostFailureText: String;
+begin
+  if Broken then Result := '일부 파일을 복구하지 못했습니다. 앱을 실행하지 말고 복구 설치하세요.'
+  else if Existing then Result := '업데이트를 마치지 못해 이전 실행 경로로 복귀했습니다. 앱을 닫고 다시 시도하세요.'
+  else Result := '설치를 마치지 못했습니다. 실행 중인 앱을 닫고 설치 프로그램을 다시 실행하세요.';
+end;
+
 procedure CurPageChanged(PageID: Integer);
 var Rc: Integer;
 begin
+  if (PageID=wpFinished) and PostFailed then begin
+    LaunchBox.Visible := False;
+    WizardForm.FinishedHeadingLabel.Caption := '설치를 마치지 못했습니다';
+    WizardForm.FinishedLabel.Caption := PostFailureText;
+  end;
   if (PageID=DevicePage.ID) and NewInstall and not IsArm64 and not Probed then begin
     Supported := False;
     DevicePage.CheckListBox.ItemEnabled[1] := False;
@@ -670,6 +682,7 @@ begin
   if Show then Action := Action+' -ShowSettings';
   if not Helper(Work+'\runtime\setup.ps1',Action) then begin
     if Existing then begin
+      PostFailed := True;
       Restore(True);
       if not Broken then SuppressibleMsgBox('120초 안에 준비되지 않아 이전 실행 경로로 복귀했습니다.',mbError,MB_OK,IDOK);
     end else begin
@@ -704,8 +717,8 @@ begin
       PostFailed := True;
       Log(GetExceptionMessage);
       Restore(Relaunch);
-      SuppressibleMsgBox('설치를 마치지 못해 이전 상태로 되돌렸습니다. 실행 중인 앱을 닫고 다시 시도하세요.',mbError,MB_OK,IDOK);
-      Abort;
+      if not Broken then SuppressibleMsgBox(PostFailureText,mbError,MB_OK,IDOK);
+      exit;
     end;
     if Relaunch then Launch(False);
   end;

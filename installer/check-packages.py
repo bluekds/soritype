@@ -85,6 +85,13 @@ def main(out, version, update_only):
     suffix = "" if arch == "both" else "-"+arch
     bundles = {a: inspect(out, version, update_only, a)
                for a in (["x64", "arm64"] if arch == "both" else [arch])}
+    if not update_only and arch == "both":
+        pins = json.loads((app / "installer/portable.json").read_text(encoding="utf-8-sig"))
+        assert pins["version"] == version
+        for cpu in bundles:
+            path = out / f"soritype-portable-{version}-{cpu}.zip"
+            assert pins[cpu] == {"size": path.stat().st_size,
+                                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}, path
     shared = [{p: item for p, item in bundle.items() if not native(p)}
               for bundle in bundles.values()]
     assert all(items == shared[0] for items in shared), "asymmetric shared payload"

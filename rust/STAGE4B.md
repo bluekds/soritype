@@ -9,16 +9,19 @@ Inno Setup 6.7.4, x64 Windows, 앱 패키지 1.6.0 기준이다. 실제 설치 �
 
 공개 모델은 [4a의 고정 HF 커밋](STAGE4A.md)에서 익명으로 먼저 받는다. 실패하면 GitHub models-v2에서 처음부터 다시 받는다. 두 공급원에 같은 크기와 SHA-256을 적용한다. 취소 시 전환하지 않는다.
 
-작업 폴더의 `.cache/tmp/armbuild/a6`와 `b6`에서 `-Arch both`로 빌드한 네 파일의 크기와 SHA-256이 각각 일치했다. 다른 PC에서의 클린 빌드는 미검증이다.
+작업 폴더의 `.cache/tmp/armbuild/a7`과 `b7`에서 `-Arch both`로 빌드한 네 파일의 크기와 SHA-256이 각각 일치했다. 다른 PC에서의 클린 빌드는 미검증이다.
 
 | 파일 | 바이트 | SHA-256 | 내장 파일 |
 |---|---:|---|---:|
-| soritype-portable-1.6.0-arm64.zip | 12,310,502 | 85F2A7EF4E213CBF93EDD5EF0CBC207227F512AD16D5D5D1B17E72A9EDD897A9 | 23 |
-| soritype-portable-1.6.0-x64.zip | 12,867,792 | 7FC4BE5F24E535F41C6B4B985BD8A94437E2F1F9BDDBC4D343FFA88219F758B8 | 24 |
-| soritype-setup-1.6.0.exe | 20,819,732 | 9BA7AEEB1DFFB83BD546DB09C1CAF5AA3F1C854C3FE3FE5C9502EF4FE08DB2D7 | 35 |
-| soritype-update-1.6.0.exe | 20,818,635 | E8DC2F380F416300EC440A901F15BA04BA3A306F3B29596784A05DADA92AC907 | 33 |
+| soritype-portable-1.6.0-arm64.zip | 12,311,240 | 11D8B3CDC3AABC574959D8D8AC965C7A5A61F83FACFC01A534C2B32FBB573725 | 23 |
+| soritype-portable-1.6.0-x64.zip | 12,868,330 | C93577FFB5E53C5A2D44B90C48DFF205CFC801F8734D6C2D09F47B72D66597B6 | 24 |
+| soritype-setup-1.6.0.exe | 20,821,996 | 3167130C14F075DDED4CB76E9E0292ED5AC80CB98A04AF94209FD7FD3094366A | 35 |
+| soritype-update-1.6.0.exe | 20,820,896 | 58757AEEE26714136DFED3643852FE488BB0E144CE269DAAFA0DFBE31C9A1126 | 33 |
 
-- a5와 비교해 설치 경로는 그대로다. 양쪽 soritype.exe와 runtime의 paths.ps1, setup.ps1, licenses/THIRD_PARTY_NOTICES.md 및 설치 표식의 버전이 바뀌었다.
+- a6와 비교해 설치 경로는 그대로다. 양쪽 soritype.exe와 runtime의 paths.ps1, setup.ps1, 신규 설치의 기본 사전과 설치기 코드가 바뀌었다.
+- 작업반장이 a6(b05ea8e)에서 Python 1.3.1을 거쳐 1.5.0으로 설치한 NVIDIA 환경을 확인했다. 1.5.0 실행 중 /SILENT /SP- /NOCANCEL /relaunch=1로 업데이트를 시작하고 0.7초 후 기존 앱을 닫자 8초 만에 종료 0과 Rust ready를 확인했다. .venv CUDA를 다운로드 없이 재사용했고 설정 창은 “1.6.0 · 음성 인식: GPU”였다. 오른쪽 Alt 설정과 사전 해시, 모델 파일 ID는 그대로였고 Run과 링크 두 개는 soritype.exe를 가리켰다. 제거 후 잔여물은 없었다.
+- Python Run·링크의 --model 인자는 유지한다. x64에서 CUDA를 선택하거나 장치를 생략하고 --runtime이 없으면 관리형 GPU 폴더의 파일을 검증해 사용한다. 준비되지 않았다면 GPU 설치·--runtime 지정 또는 CPU 모델의 --device cpu 사용을 안내하고 종료한다. 인자 변환과 런타임 선택은 합성 시험으로 확인했다.
+- 저장소 설치는 잠긴 파일의 추출·교체·복구를 재시도한다. 다음 실행에서 .portable- 뒤에 32자리 GUID가 붙은 임시 폴더를 정리하되 게시 완료 표시가 없는 old 백업은 남긴다.
 - 공용 설치기의 내장 파일 수는 양쪽 아키텍처의 파일을 합산하고 공통 파일은 한 번만 센다. 업데이트에는 설치 표식 `soritype.install`이 추가되고 신규 설치에는 기본 사전과 루트 setup.cmd도 들어간다. portable에는 설치 표식이 없다. ASR 가중치·Python·GPU DLL·측정용 바이너리는 네 파일 모두에 넣지 않았다.
 - `installer/check-packages.py`는 Inno 6.7 헤더의 CRC를 확인하고 LZMA 메타데이터를 풀어 목적지 문자열, 파일 수, 원본 크기와 SHA-256 레코드를 비교한다. 실행 파일의 실제 추출 동작은 따로 시험해야 한다. ZIP은 항목별 내용을 직접 읽어 대조했다. `payload-*.json`, `setup-list.txt`, `update-list.txt`, `*-build.log`는 검수용이므로 배포하지 않는다.
 - `-Version 0.0.0` 거부, Rust `-UpdateOnly` 별도 컴파일과 목록 검사, Python `-Python -UpdateOnly` 빌드(1.5.0, 독립 검수 시 4,045,903 B)도 통과했다. Python 판은 재현 빌드 대상이 아니다. 업데이트 상한은 67,108,864 B다. Python 전체판 빌드는 이번에 실행하지 않았다.
@@ -33,9 +36,9 @@ Inno Setup 6.7.4, x64 Windows, 앱 패키지 1.6.0 기준이다. 실제 설치 �
 - 개발 앱 실행 중 무인 설치는 5회 모두 다른 앱 종료를 안내했다. CPU 신규 설치는 int8만 받았고 Run·시작 메뉴 등록, 바탕 화면 링크 없음, 설정 창·트레이와 ready를 확인했다. 실행 중 무인 업데이트는 8초가 걸렸다. 모델 전송 없이 파일·Run을 유지했고 설정 창 없이 재시작해 ready에 도달했다.
 - onnxruntime.dll 읽기 잠금 상태에서 업데이트를 취소하면 종료 5, 파일 5개의 해시와 Run·링크가 유지됐다. 제거 거절은 종료 1로 변경이 없었다. .cache 파일을 배타 잠금하면 제거가 실패했고 잠금 해제 후 무인 재시도로 정리됐다.
 - NVIDIA 신규 설치는 약 2분이 걸렸다. gpu_int8만 받았고 CUDA DLL 로드와 전용 VRAM 1,032 MB를 확인했다. 무인 업데이트는 13초가 걸렸다. 전송 없이 onnxruntime_providers_cuda.dll 파일 ID가 유지됐고 .installer-* 잔여물이 없었다. 실행 중 제거에 성공했고 Run 내보내기는 시험 전과 같았다.
-- 진행 중 창이 비활성화되던 문제는 진행 콜백에서 창을 활성화하고 기본 취소 버튼과 닫기를 같은 취소 처리로 연결해 수정했다. 첫 설정 창의 CPU 오표시는 엔진 준비 전 ‘준비 중’, 준비 후 실제 장치를 표시하도록 바꿨다. 제거 실패 시 오류 원문은 로그에 남기고 안내 후 Abort로 중단한다.
+- 진행 중 창이 비활성화되던 문제는 진행 콜백에서 창을 활성화하고 기본 취소 버튼과 닫기를 같은 취소 처리로 연결해 수정했다. 첫 설정 창의 CPU 오표시는 엔진 준비 전 ‘준비 중’, 준비 후 실제 장치를 표시하도록 바꿨다. 제거 준비 오류는 로그와 메시지로 알리고 이후 링크·Run 정리 코드를 건너뛴다.
 - 수정본(a4) 실제 확인: CPU 다운로드 중 ‘다운로드 취소’ 버튼과 창 닫기(X)가 각각 눌렸다. 둘 다 취소 문구를 표시하고 종료 7로 끝났으며 설치 폴더와 등록이 남지 않았다. NVIDIA 신규 설치 직후 첫 설정 창은 ‘음성 인식: GPU’를 표시했다. .cache 파일을 잠그고 제거하면 접두어 없는 안내 후 종료 1로 등록이 유지됐고, 잠금 해제 후 무인 재시도로 정리됐다. Run 내보내기는 시험 전과 같았다.
-- 설치기에서 준비 단계 예외는 PrepareToInstall의 실패 문구로 반환한다. ssPostInstall에서 GPU 런타임 게시, 바로 가기 COM 작업, 자동 실행 등록에 실패하면 복구 후 예외를 다시 던지므로 Inno 오류 접두어가 표시될 수 있다.
+- 설치기에서 준비 단계 예외는 PrepareToInstall의 실패 문구로 반환한다. ssPostInstall에서 GPU 런타임 게시, 바로 가기 COM 작업, 자동 실행 등록에 실패하면 복구를 시도하고 PostFailed를 설정한다. 완료 페이지에서는 실행 상자를 숨기고 신규 설치·기존판 복귀·복구 실패를 구분해 안내한다. 업데이트 후 재실행이 ready 시간 초과 등으로 복귀해도 종료 코드는 5다.
 
 ## FLEURS 정답 확인
 
@@ -97,7 +100,7 @@ Inno는 CPU 사전 시험의 6만 내부 안내 번호 14로 바꿔 --fetch의 6
 - `installer/soritype.iss`는 기존 AppId·기본 경로·x64compatible·lowest·한국어 UI를 유지한다. 새 설치는 빈 폴더에만 한다. CPU를 기본으로 하고 장치 선택 페이지에서 드라이버·SM을 검사한다. 4a와 같이 장치 검사 후 GPU 모델과 라이브러리를 준비한다. CUDA 시험까지 통과하지 못하면 별도로 CPU 560 MB 동의를 받는다. 취소 때 자동으로 다른 모델을 받지 않는다. 무인 설치는 보조 창을 숨기고 추가 동의가 필요하면 중단한다.
 - `PrepareToInstall`은 새 패키지의 exe·기본 runtime과 지원 스크립트를 임시 경로로 추출한다. 등록 경로를 고정하고 기존 링크의 원본 바이트, Run 값과 존재 여부를 메모리에 보관한다. 프로세스 열거·정확한 인자 분리·종료 및 재조회, 준비 신호 대기는 [Code]가 **새로 추출한** `runtime/setup.ps1`과 `paths.ps1`에 맡긴다. 구판 setup.ps1을 호출하지 않는다. PID 재사용을 피하려고 핸들을 잡은 뒤 생성 시각·실행 경로·명령행을 대조한다. 다른 사본의 mutex가 남으면 중단한다. 일반 업데이트는 기존 int8과 Silero를 CPU 자체 시험한다. 실패 시 [Files]로 넘어가지 않는다.
 - `rust/src/update/{models,gpu}.rs`에서 GPU 모델만 있는 기존 설치의 `--fetch --device cuda --runtime-only reuse`를 추가했다. --models는 기존 설치, --runtime은 임시 코어를 가리킨다. 모델 다운로드 없이 기존 runtime과 .venv를 재사용한다. 종료 13일 때만 사용자가 동의한 뒤 `--runtime-only download`로 부족한 wheel을 받는다. 나머지 JSON·종료 코드·취소 파일은 STAGE4A.md와 같다. Inno는 표준 출력에서 파일별·누적 바이트와 시도를 읽는다.
-- 첫 이전은 기존 Python 환경과 도구를 보존한다. 기존 소유 링크만 exe로 바꾸고 작업 폴더·아이콘을 유지한다. 삭제한 링크나 비어 있던 Run은 복원하지 않는다. 자동 재시작은 인자 없이, 수동 설치 후 실행 선택 시에만 --show-settings로 시작한다. 새 manual-reset 이벤트를 만들지 못하거나 자식이 종료되거나 120초를 넘기면 해당 자식만 정리하고 이전 실행 경로로 돌아간다. Rust 재업데이트는 이전 exe와 기본 DLL 및 지원 파일의 임시 사본도 사용한다. Inno 등록 버전과 전체 설치 이력을 되감지 않는다. `rust/src/job.rs`는 설치본에서 비어 있지 않은 pasted·typed 첫 성공에만 `runtime/<버전>/dictation-ok` 빈 파일을 만든다.
+- 첫 이전은 기존 Python 환경과 도구를 보존한다. 기존 소유 링크만 exe로 바꾸고 작업 폴더는 유지하며 아이콘은 soritype.exe,0으로 지정한다. 삭제한 링크나 비어 있던 Run은 복원하지 않는다. 자동 재시작은 인자 없이, 수동 설치 후 실행 선택 시에만 --show-settings로 시작한다. 새 manual-reset 이벤트를 만들지 못하거나 자식이 종료되거나 120초를 넘기면 해당 자식만 정리하고 이전 실행 경로로 돌아간다. Rust 재업데이트는 이전 exe와 기본 DLL 및 지원 파일의 임시 사본도 사용한다. Inno 등록 버전과 전체 설치 이력을 되감지 않는다. `rust/src/job.rs`는 설치본에서 비어 있지 않은 pasted·typed 첫 성공에만 `runtime/<버전>/dictation-ok` 빈 파일을 만든다.
 - 기존 무조건 Run 삭제·재귀 삭제 항목이 이어지지 않도록 UninstallLogMode=overwrite를 쓴다. 제거 시 설치 위치와 표식을 확인하고 이 설치의 링크와 Run만 지운다. 이전 Python 파일은 이름을 지정해 정리하고, 데이터 폴더·모델·runtime은 하위 정션을 따라가지 않는다. 1.5.0 uv 환경의 실제 제거 확인 전에는 RedirectionGuard=no를 유지한다. 설정과 사전 삭제를 안내한다.
 - 신규 설치의 `installer/bootstrap.cmd`는 루트 setup.cmd로 복사된다. 이전 설치의 옛 setup.cmd를 유지하므로 Rust 모델 관리는 `runtime\setup.cmd`를 쓴다. -Models(위치 0)·-ModelRepo·-ModelRevision·-StartMenu·-Desktop·-Autostart·-Stop·-Log를 지원한다. 직접 지정한 로컬 모델은 네 파일을 확인하고 같은 볼륨에서 교체한다. 로컬 출처를 표시해 공개 해시 때문에 덮어쓰지 않는다.
 - `THIRD_PARTY_NOTICES.md`, `installer/notices.ps1`, `PortAudio-LICENSE.txt`에서 직접 배포·다운로드·구판 Python 고지를 구분한다. 잠긴 Windows 일반 의존성 138개의 고지와 Rust 표준 라이브러리, ORT·[PortAudio](https://github.com/PortAudio/portaudio/blob/master/LICENSE.txt) 전문을 포함했다. VC143.CRT의 비디버그 x64 DLL 4개는 [Microsoft Visual Studio 2022 배포 목록](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution#visual-c-runtime-files)의 VC/Redist 출처 파일과 manifest를 사용한다. 게시자는 보유한 Visual Studio 사용권과 재배포 조건을 확인해야 한다.
@@ -112,13 +115,13 @@ $env:TEMP=$env:TMP="$f\.cache\tmp"
 $env:CARGO_TARGET_DIR="$env:TEMP\soritype-target"
 $env:PYTHONDONTWRITEBYTECODE=1
 $env:CUDA_CACHE_DISABLE=1
-$out="$env:TEMP\armbuild\a6"
+$out="$env:TEMP\armbuild\a7"
 $ver='1.6.0'
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\test-logic.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Version $ver -Out $out
 if ($LASTEXITCODE) { throw 'build failed' }
 & "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" $out $ver
-$second="$env:TEMP\armbuild\b6"
+$second="$env:TEMP\armbuild\b7"
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Version $ver -Out $second
 if ($LASTEXITCODE) { throw 'second build failed' }
 & "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" $second $ver
@@ -162,7 +165,7 @@ $t="$f\.cache\tmp\install-test"
 $b="$t\backup"
 $logs="$t\logs"
 New-Item -ItemType Directory -Force -Path $b,$logs | Out-Null
-$pkg="$f\.cache\tmp\armbuild\a6"
+$pkg="$f\.cache\tmp\armbuild\a7"
 $setup="$pkg\soritype-setup-1.6.0.exe"
 $update="$pkg\soritype-update-1.6.0.exe"
 $legacy="$t\packages\soritype-setup-1.5.0.exe"
@@ -398,7 +401,7 @@ Invoke-SoriCase $testUpdate timeout $upArgs
 Compare-Object $before (Get-FileHash -LiteralPath "$d\soritype.exe","$d\runtime\onnxruntime.dll",$links[0]) -Property Path,Hash
 ```
 
-120초 뒤 설치기가 시작한 자식만 종료되고 이전 버전이 다시 실행되는지 확인한다. Run 부재, 해시 차이 없음, 백업·임시 폴더 정리를 확인한다. 제거 등록 버전은 바뀔 수 있다. 이전 앱을 트레이로 종료하고 아래 명령 뒤 공통 원복을 따른다.
+120초 뒤 설치기가 시작한 자식만 종료되고 이전 버전이 다시 실행되며 설치기가 코드 5로 끝나는지 확인한다. Run 부재, 해시 차이 없음, 백업·임시 폴더 정리를 확인한다. 제거 등록 버전은 바뀔 수 있다. 이전 앱을 트레이로 종료하고 아래 명령 뒤 공통 원복을 따른다.
 
 ```powershell
 Undo-SoriCase $d timeout-remove
@@ -407,3 +410,9 @@ Undo-SoriCase $d timeout-remove
 ## 4b-2 저장소 전환
 
 저장소 setup.cmd는 installer/portable.json의 크기와 해시를 검사한다. -Arch both 전체 빌드에서만 이 파일을 갱신한다. 로컬 ZIP 시험과 Python 도구는 [고급 안내](../docs/ADVANCED.md)를 참고한다. 4b-1 당시의 -Python 분기는 삭제했고 Python 앱을 빌드하려면 v1.5.0 태그를 쓴다.
+
+## 다음 판
+
+- 1.5.0의 .venv·.python·루트 setup.ps1 등은 복귀와 개인 도구 보존을 위해 남긴다. gpu.rs의 reuse는 검증된 .venv DLL을 하드 링크로 연결하고 실패하면 복사한다. paths.ps1의 게시 단계도 같은 방식이다. 하드 링크는 원본 이름을 지워도 남고 공유 중인 용량은 반환되지 않는다. 새 런타임의 독립 실행과 받아쓰기 성공, 복귀 불필요, 설치기 소유 및 사용자 변경 여부를 확인한 뒤 정리해야 한다.
+- python-tools.ps1의 irm … | iex는 선택 도구 설치 경로다. 별도 버전 고정·무결성 검사와 기존 Python 환경 호환 시험을 거쳐 교체한다.
+- 첫 progress 전에는 취소 버튼 처리가 늦어진다. 준비 작업을 나누고 자식 회수와 임시 파일 정리가 보장되는 지점에 취소 처리를 추가한다.

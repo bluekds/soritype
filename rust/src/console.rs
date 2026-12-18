@@ -247,6 +247,28 @@ impl<S: Capture> Mic<'_, S> {
         Ok(())
     }
 }
+pub(crate) fn custom_runtime(c: &mut Cli, base: &Path) -> Result<()> {
+    select_runtime(c, base, |dir| {
+        crate::update::gpu::ready(dir, crate::update::archive::manifest())
+    })
+}
+
+fn select_runtime(c: &mut Cli, base: &Path, ready: impl FnOnce(&Path) -> bool) -> Result<()> {
+    if c.model.is_some() && c.runtime.is_none() && !c.list && wants_cuda(c) {
+        let dir = crate::update::gpu::target(base);
+        anyhow::ensure!(
+            ready(&dir),
+            "--model에 필요한 GPU 런타임이 없습니다. NVIDIA GPU 설치를 완료하거나 --runtime 폴더를 지정하세요. CPU 모델은 --device cpu로 실행하세요."
+        );
+        c.runtime = Some(dir);
+    }
+    Ok(())
+}
+
+fn wants_cuda(c: &Cli) -> bool {
+    crate::runtime::CUDA_SUPPORTED && !matches!(c.device.as_deref(), Some("cpu" | "dml"))
+}
+
 fn model_path(c: &Cli, dev: Device) -> std::path::PathBuf {
     c.model.clone().unwrap_or_else(|| {
         let p = c.models.join(dev.folder());
@@ -258,7 +280,7 @@ fn model_path(c: &Cli, dev: Device) -> std::path::PathBuf {
     })
 }
 fn prepare(c: &Cli, dir: &Path, log: &Reporter) -> Result<(Engine, Vad)> {
-    let gpu = crate::runtime::CUDA_SUPPORTED && !matches!(c.device.as_deref(), Some("cpu" | "dml"));
+    let gpu = wants_cuda(c);
     if c.device.as_deref() == Some("dml") {
         status!(log, "DirectML 지원 안 함, CPU 사용")
     }
@@ -318,7 +340,7 @@ pub fn run_with(c: Cli, base: &Path, connect: impl FnOnce(Sender<Input>)) -> Res
     drive(c, base, connect, None, None)
 }
 pub(crate) fn drive(
-    c: Cli,
+    mut c: Cli,
     base: &Path,
     connect: impl FnOnce(Sender<Input>),
     ui: Option<Bus>,
@@ -327,6 +349,7 @@ pub(crate) fn drive(
     STOP.store(false, Ordering::Release);
     let _ = INTERRUPT.1.try_recv();
     c.validate_mode()?;
+    custom_runtime(&mut c, base)?;
     let dir = c.runtime.clone().unwrap_or_else(|| base.join("runtime"));
     if c.list {
         let pa = PortAudio::load(&dir)?;
@@ -646,6 +669,27 @@ mod tests {
         assert!(mic.iteration(&mut ctrl, start) && mic.active.is_some());
         Ok(())
     }
+    #[test]
+    fn migrated_gpu_model() -> Result<()> {
+        let base = Path::new("test-root");
+        let mut c = Cli::parse(["--model".into(), "custom gpu".into()], base)?;
+        if crate::runtime::CUDA_SUPPORTED {
+            assert!(select_runtime(&mut c, base, |_| false).is_err());
+            for device in [None, Some("cuda".into())] {
+                c.device = device;
+                select_runtime(&mut c, base, |_| true)?;
+                assert_eq!(c.runtime.take(), Some(crate::update::gpu::target(base)));
+            }
+            c.runtime = Some("explicit".into());
+            select_runtime(&mut c, base, |_| unreachable!())?;
+            assert_eq!(c.runtime.take(), Some("explicit".into()));
+        }
+        c.device = Some("cpu".into());
+        select_runtime(&mut c, base, |_| unreachable!())?;
+        assert!(c.runtime.is_none());
+        Ok(())
+    }
+
     #[test]
     fn model_selection() -> Result<()> {
         let mut c = Cli::parse([], Path::new("missing-test-root"))?;

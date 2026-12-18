@@ -20,18 +20,29 @@ if ($Log) {Start-Transcript -LiteralPath $Log -Append | Out-Null}
 try {
     $arch=if (Test-SoriArm64 '') {'arm64'} else {'x64'}
     $manifest=Get-Content -LiteralPath "$PSScriptRoot\installer\portable.json" -Raw -Encoding UTF8 | ConvertFrom-Json
-    $published=$false
-    $stage="$PSScriptRoot\.portable-$([guid]::NewGuid().ToString('N'))"
-    [void][IO.Directory]::CreateDirectory($stage)
+    $guard=[Threading.Mutex]::new($false,'Local\soritype_portable_setup')
+    $locked=$false
     try {
-        Expand-SoriPortable $stage $manifest $arch $PortableZip
-        Stop-SoriApp $PSScriptRoot
-        Install-SoriPortable $PSScriptRoot $stage
-        $published=$true
-    } finally {
-        if ($published -or ![IO.Directory]::Exists("$stage\old") -or !(Get-ChildItem -LiteralPath "$stage\old" -File -Recurse -Force)) {
-            Remove-SoriTree $PSScriptRoot $stage
+        try {$locked=$guard.WaitOne(0)} catch [Threading.AbandonedMutexException] {$locked=$true}
+        if (!$locked) {throw '다른 portable 설치가 진행 중입니다.'}
+        Remove-SoriPortableStages $PSScriptRoot
+        $published=$false
+        $stage="$PSScriptRoot\.portable-$([guid]::NewGuid().ToString('N'))"
+        [void][IO.Directory]::CreateDirectory($stage)
+        try {
+            Expand-SoriPortable $stage $manifest $arch $PortableZip
+            Stop-SoriApp $PSScriptRoot
+            Install-SoriPortable $PSScriptRoot $stage
+            $published=$true
+            [IO.File]::WriteAllText("$stage\published","")
+        } finally {
+            if ($published -or ![IO.Directory]::Exists("$stage\old") -or !(Get-ChildItem -LiteralPath "$stage\old" -File -Recurse -Force)) {
+                Remove-SoriTree $PSScriptRoot $stage
+            }
         }
+    } finally {
+        if ($locked) {$guard.ReleaseMutex()}
+        $guard.Dispose()
     }
     # Silero and the model notices are already tracked in this checkout.
     & "$PSScriptRoot\runtime\setup.ps1" -Models $Models -ModelRepo $ModelRepo -ModelRevision $ModelRevision -MigrateRun -StartMenu:$StartMenu -Desktop:$Desktop -Autostart:$Autostart

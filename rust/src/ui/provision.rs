@@ -69,6 +69,7 @@ impl Drop for Plan {
 impl Plan {
     pub fn startup(c: &mut Cli, base: &Path, bus: &Bus, stop: &Cancel) -> Result<Self> {
         if c.model.is_some() || c.runtime.is_some() {
+            crate::console::custom_runtime(c, base)?;
             return Ok(Self::default());
         }
         let mut plan = Self {
