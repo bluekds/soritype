@@ -284,7 +284,7 @@ pub(crate) fn worker(
                             && settings.runtime.as_deref()
                                 == Some(crate::update::gpu::target(dir).as_path())
                         {
-                            let _ = crate::update::gpu::prune(dir);
+                            crate::update::gpu::schedule_prune(dir.to_owned());
                         }
                     }
                     history.push(item);

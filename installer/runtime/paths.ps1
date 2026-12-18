@@ -95,18 +95,149 @@ function Start-SoriAndWait($Root,[bool]$Show) {
         }
     }
 }
+
 function Remove-SoriTree([string]$Root,[string]$Path) {
     $base=Get-SoriPath $Root
     $path=Get-SoriPath $Path
     if (!$base -or !$path.StartsWith("$base\",[StringComparison]::OrdinalIgnoreCase)) {throw '정리 경로 오류'}
-    $item=Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
-    if (!$item) {return}
-    if ($item.PSIsContainer) {
-        if (!($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            foreach($file in $item.GetFileSystemInfos()){Remove-SoriTree $base $file.FullName}
-        }
-        [IO.Directory]::Delete($path,$false)
-    } else {
-        [IO.File]::Delete($path)
+    if (!('SoriCleanup' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public static class SoriCleanup {
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+    struct Entry {
+        public uint attributes;
+        [MarshalAs(UnmanagedType.ByValArray,SizeConst=10)] public uint[] info;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=260)] public string name;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=14)] public string alias;
     }
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern IntPtr FindFirstFile(string path,out Entry e);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool FindNextFile(IntPtr handle,out Entry e);
+    [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr handle);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern uint GetFileAttributes(string path);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool SetFileAttributes(string path,uint attr);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool DeleteFile(string path);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool RemoveDirectory(string path);
+    public static void Remove(string path) {
+        uint attr=GetFileAttributes(path);
+        if(attr==uint.MaxValue) {
+            int error=Marshal.GetLastWin32Error();
+            if(error==2 || error==3) return;
+            throw new Win32Exception(error,path);
+        }
+        bool dir=(attr&16)!=0;
+        if((attr&1024)==0) {
+            if(dir) {
+                Entry e;
+                var h=FindFirstFile(path+@"\*",out e);
+                if(h!=new IntPtr(-1)) {
+                    try {
+                        do {
+                            if(e.name!="." && e.name!="..") Remove(path+@"\"+e.name);
+                        } while(FindNextFile(h,out e));
+                        int err=Marshal.GetLastWin32Error();
+                        if(err!=18) throw new Win32Exception(err,path);
+                    } finally { FindClose(h); }
+                }
+            }
+            if((attr&1)!=0 && !SetFileAttributes(path,128))
+                throw new Win32Exception(Marshal.GetLastWin32Error(),path);
+        }
+        if(!(dir ? RemoveDirectory(path) : DeleteFile(path)))
+            throw new Win32Exception(Marshal.GetLastWin32Error(),path);
+    }
+}
+'@
+    }
+    if ($path.StartsWith('\\')) {$path='UNC\'+$path.Substring(2)}
+    [SoriCleanup]::Remove('\\?\'+$path)
+}
+function Get-SoriLaunchArgs($Root,$Line) {
+    $tokens=@(Split-SoriCommand $Line)
+    if (!$tokens.Count -or !(Test-SoriOwner $Root $tokens[0] @($tokens|Select-Object -Skip 1))) {return $null}
+    if ([IO.Path]::GetFileName($tokens[0]) -eq 'soritype.exe') {
+        return ($Line.Trim() -creplace '^(?:"[^"]*"|\S+)\s*','')
+    }
+    $i=1
+    while ($tokens[$i].StartsWith('-')) {$i++}
+    $safe=@()
+    while (++$i -lt $tokens.Count) {
+        $pair=$tokens[$i].Split([char[]]'=',2)
+        $flag=$pair[0]
+        if ($flag -cin '--type','--no-space','--no-clean','--verbose' -and $pair.Count -eq 1) {$safe+=$flag;continue}
+        if ($flag -cnotin '--model','--device','--settings','--log','--replacements','--threads','--mic','--hold','--restore-delay','--key','--toggle') {continue}
+        if ($pair.Count -eq 2) {$value=$pair[1]}
+        elseif ($i+1 -lt $tokens.Count -and !$tokens[$i+1].StartsWith('--')) {$value=$tokens[++$i]}
+        else {continue}
+        if (!$value -or $value -match '["\x00-\x1f]|^--') {continue}
+        $safe+=$flag
+        $safe+='"'+($value -replace '(\\+)$','$1$1')+'"'
+    }
+    return ($safe -join ' ')
+}
+function Write-SoriOwners($Root,$Dest) {
+    $shell=New-Object -ComObject WScript.Shell
+    $i=0
+    foreach($dir in $Root,[Environment]::GetFolderPath('Programs'),[Environment]::GetFolderPath('DesktopDirectory')) {
+        $path=Join-Path $dir 'soritype 받아쓰기.lnk'
+        if ([IO.File]::Exists($path)) {
+            $link=$shell.CreateShortcut($path)
+            $a=Get-SoriLaunchArgs $Root ('"'+$link.TargetPath+'" '+$link.Arguments)
+            if ($null -ne $a) {[IO.File]::WriteAllText("$Dest\owner$i","!$a",[Text.Encoding]::UTF8)}
+        }
+        $i++
+    }
+    $line=Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name soritype -ErrorAction SilentlyContinue
+    $a=Get-SoriLaunchArgs $Root $line
+    if ($null -ne $a) {[IO.File]::WriteAllText("$Dest\owner3","!$a",[Text.Encoding]::UTF8)}
+}
+function Initialize-SoriLink {
+    if (!('SoriLink' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class SoriLink {
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+    public static extern bool CreateHardLink(string dest, string src, System.IntPtr reserved);
+}
+'@
+    }
+}
+function Publish-SoriGPU($Root,$Source,$Version,$Action) {
+    if ($Version -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$') {throw 'version'}
+    $parent="$Root\runtime\$Version"
+    $dest="$parent\win-x64-gpu"
+    $old="$parent\.installer-old"
+    $tmp="$parent\.installer-new"
+    $flag="$Source\gpu-new"
+    if ($Action -eq 'Publish') {
+        Initialize-SoriLink
+        [void][IO.Directory]::CreateDirectory($parent)
+        if ([IO.Directory]::Exists($old) -or [IO.Directory]::Exists($tmp)) {throw '이전 설치 백업을 확인하세요.'}
+        [void][IO.Directory]::CreateDirectory($tmp)
+        try {
+            $from="$Source\runtime\$Version\win-x64-gpu"
+            foreach($file in [IO.Directory]::EnumerateFiles($from,'*','AllDirectories')) {
+                $out=$tmp+$file.Substring($from.Length)
+                [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($out))
+                if (![SoriLink]::CreateHardLink($out,$file,[IntPtr]::Zero)) { [IO.File]::Copy($file,$out) }
+            }
+            if ([IO.Directory]::Exists($dest)) {[IO.Directory]::Move($dest,$old)}
+            try {[IO.File]::WriteAllText($flag,'1')}
+            catch {if ([IO.Directory]::Exists($old)) {[IO.Directory]::Move($old,$dest)};throw}
+            [IO.Directory]::Move($tmp,$dest)
+        } finally {Remove-SoriTree $parent $tmp}
+    } elseif ($Action -eq 'Undo') {
+        if ([IO.File]::Exists($flag)) {Remove-SoriTree $parent $dest;[IO.File]::Delete($flag)}
+        if ([IO.Directory]::Exists($old)) {[IO.Directory]::Move($old,$dest)}
+    } elseif ($Action -eq 'Commit') {Remove-SoriTree $parent $old;[IO.File]::Delete($flag)}
 }

@@ -200,6 +200,11 @@ pub fn self_test(runtime: &Path, models: &Path, device: Device, cancel: &Cancel)
         .arg(runtime)
         .arg("--models")
         .arg(models)
+        .args(
+            std::env::args_os()
+                .any(|s| s == "--installer-proof")
+                .then_some("--installer-proof"),
+        )
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -299,7 +304,12 @@ impl Preparation<'_> {
         if previous != self.core {
             sources.push(previous.to_owned());
         }
-        for entry in fs::read_dir(previous)?.flatten() {
+        let entries = match fs::read_dir(previous) {
+            Ok(dir) => Some(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        for entry in entries.into_iter().flatten().flatten() {
             if entry.file_type().is_ok_and(|t| t.is_dir())
                 && entry
                     .file_name()
@@ -329,6 +339,11 @@ impl Preparation<'_> {
                 missing |= !found;
             }
             if missing {
+                let unpacked = pack.members.iter().map(|m| m.size).sum::<u64>();
+                if allow_download {
+                    reserve_space(&cache, pack.file.size + 2 * unpacked)?;
+                    reserve_space(parent, 2 * unpacked)?;
+                }
                 let path = if allow_download {
                     net.fetch(&pack.file, &cache, None, false, progress).await?
                 } else {
@@ -395,6 +410,18 @@ pub fn prepare(
         .await
     })?;
     Ok(dest)
+}
+
+pub(crate) fn schedule_prune(base: PathBuf) {
+    let _ = std::thread::Builder::new()
+        .name("runtime-cleanup".into())
+        .spawn(move || {
+            use windows_sys::Win32::System::Threading::*;
+            unsafe {
+                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+            }
+            let _ = prune(&base);
+        });
 }
 
 /// Only remove managed GPU trees strictly older than the working version.

@@ -76,6 +76,12 @@ impl Fetch<'_> {
         );
         regular(&self.models.join("silero_vad.onnx")).context(Failure::Invalid)?;
         recover(self.models, &["int8", "gpu_int8"])?;
+        let required = if self.private.is_some() {
+            4 << 30
+        } else {
+            spec.file.size + spec.members.iter().map(|m| m.size).sum::<u64>()
+        };
+        reserve_space(self.models, required + (8 << 20))?;
         let stage = Stage::new(self.models)?;
         let dir = stage.0.join(&id);
         let cache = self.models.join(".downloads");
@@ -224,10 +230,11 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
                     | "--model-revision"
                     | "--cancel-file"
                     | "--runtime-only"
+                    | "--installer-proof"
             ),
             "알 수 없는 옵션"
         );
-        let value = if key == "--fetch" {
+        let value = if matches!(key, "--fetch" | "--installer-proof") {
             ""
         } else {
             it.next()

@@ -303,3 +303,36 @@ pub fn recover(dir: &Path, names: &[&str]) -> Result<()> {
     }
     Ok(())
 }
+
+pub(crate) fn reserve_space(dir: &Path, bytes: u64) -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide: Vec<_> = dir.as_os_str().encode_wide().chain([0]).collect();
+    let mut free = 0;
+    // SAFETY: nul-terminated path and a writable count for caller-available bytes.
+    if unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if free < bytes {
+        return Err(std::io::Error::from_raw_os_error(112)).with_context(|| {
+            format!(
+                "{} MiB 필요, {} MiB 남음",
+                bytes.div_ceil(1 << 20),
+                free >> 20
+            )
+        });
+    }
+    Ok(())
+}
+#[test]
+fn insufficient_disk_is_classified_before_writing() {
+    let error = reserve_space(&std::env::temp_dir(), u64::MAX).unwrap_err();
+    assert_eq!(super::models::classify(&error, 6).0, 9);
+}

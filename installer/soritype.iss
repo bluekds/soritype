@@ -25,6 +25,7 @@ UninstallDisplayName=soritype 받아쓰기
 WizardStyle=modern
 Compression=lzma2/fast
 SolidCompression=no
+TimeStampsInUTC=yes
 ; Legacy uv junctions. Never recurse through a reparse point.
 RedirectionGuard=no
 CloseApplications=no
@@ -45,8 +46,8 @@ Source: "{#Stage}\payload\runtime\*"; DestDir: "{app}\runtime"; Flags: ignorever
 Source: "{#Stage}\payload\models\*"; DestDir: "{app}\models"; Flags: ignoreversion
 Source: "{#Stage}\soritype.install"; DestDir: "{app}"; Flags: ignoreversion
 #ifndef Update
-Source: "..\replacements.txt"; DestDir: "{app}"; Flags: onlyifdoesntexist; Check: NewInstall
-Source: "bootstrap.cmd"; DestDir: "{app}"; DestName: "setup.cmd"; Flags: onlyifdoesntexist; Check: NewInstall
+Source: "{#Stage}\replacements.txt"; DestDir: "{app}"; Flags: onlyifdoesntexist; Check: NewInstall
+Source: "{#Stage}\bootstrap.cmd"; DestDir: "{app}"; DestName: "setup.cmd"; Flags: onlyifdoesntexist; Check: NewInstall
 #endif
 #include Stage + "\external.iss"
 
@@ -87,6 +88,9 @@ const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#AppGuid}}_is1';
   LinkName = 'soritype 받아쓰기.lnk';
 var
+  Installing, Broken, GpuPlaced, Probed, Supported: Boolean;
+  Arguments: array[0..2] of String;
+  RunArgs: String;
   Existing, Relaunch, Extracted, Fetching, Cancelled, Stopped, Finished, Switched: Boolean;
   Chosen, Root, Work, OriginalRun: String;
   RunMine, HadRun, ChangedRun, HasRust: Boolean;
@@ -113,8 +117,7 @@ function Installint8: Boolean;
 begin Result := NewInstall and (Chosen = 'cpu'); end;
 function Installgpu_int8: Boolean;
 begin Result := NewInstall and (Chosen = 'cuda'); end;
-function InstallRuntime: Boolean;
-begin Result := Chosen = 'cuda'; end;
+
 
 function Helper(const Script, Action: String): Boolean;
 var Rc: Integer;
@@ -124,51 +127,30 @@ begin
     ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Rc) and (Rc = 0);
 end;
 
-function IsMine(Target, Args: String): Boolean;
-begin
-  Result := Norm(Target) = Norm(Root+'\soritype.exe');
-  if Result then exit;
-  Target := Lowercase(ExtractFileName(Target));
-  if (Target <> 'pythonw.exe') and (Target <> 'python.exe') then exit;
-  Args := Trim(Args);
-  if Copy(Args,1,3) = '-s ' then Delete(Args,1,3);
-  Result := Norm(Args) = Norm(Root+'\dictate.py');
-end;
 
-function OwnRun(Line: String): Boolean;
-var K: Integer; Target: String;
+function Owner(Index: Integer; var Args: String): Boolean;
+var Lines: TArrayOfString; Folder: String;
 begin
-  Line := Trim(Line);
-  if Copy(Line,1,1) = '"' then begin
-    Delete(Line,1,1);
-    K := Pos('"',Line);
-    if K = 0 then begin Result := False; exit; end;
-  end else begin
-    K := Pos(' ',Line);
-    if K = 0 then K := Length(Line)+1;
-  end;
-  Target := Copy(Line,1,K-1);
-  Result := IsMine(Target,Copy(Line,K+1,Length(Line)));
+  Folder := Work;
+  if not IsUninstaller then Folder := Work+'\runtime';
+  Result := LoadStringsFromFile(Folder+'\owner'+IntToStr(Index),Lines) and
+            (GetArrayLength(Lines)=1) and (Copy(Lines[0],1,1)='!');
+  if Result then Args := Copy(Lines[0],2,Length(Lines[0]));
 end;
 
 procedure Snapshot;
-var I: Integer; Shell, Link: Variant;
+var I: Integer;
 begin
   Links[0] := Root+'\'+LinkName;
   Links[1] := ExpandConstant('{userprograms}\')+LinkName;
   Links[2] := ExpandConstant('{userdesktop}\')+LinkName;
-  Shell := CreateOleObject('WScript.Shell');
   for I := 0 to 2 do begin
     Changed[I] := False;
-    Owned[I] := False;
-    if FileExists(Links[I]) then begin
-      Link := Shell.CreateShortcut(Links[I]);
-      Owned[I] := IsMine(Link.TargetPath,Link.Arguments);
-      if Owned[I] and not LoadStringFromFile(Links[I],Old[I]) then RaiseException('바로 가기 백업 실패');
-    end;
+    Owned[I] := FileExists(Links[I]) and Owner(I, Arguments[I]);
+    if Owned[I] and not LoadStringFromFile(Links[I],Old[I]) then RaiseException('바로 가기 백업 실패');
   end;
   HadRun := RegValueExists(HKCU,RunKey,'soritype');
-  RunMine := HadRun and RegQueryStringValue(HKCU,RunKey,'soritype',OriginalRun) and OwnRun(OriginalRun);
+  RunMine := HadRun and RegQueryStringValue(HKCU,RunKey,'soritype',OriginalRun) and Owner(3,RunArgs);
 end;
 
 procedure SwitchLinks;
@@ -184,7 +166,7 @@ begin
     if Wanted then begin
       Link := Shell.CreateShortcut(Links[I]);
       Link.TargetPath := Root+'\soritype.exe';
-      Link.Arguments := '';
+      Link.Arguments := Arguments[I];
       if not Owned[I] then begin
         Link.WorkingDirectory := Root;
         Link.IconLocation := Root+'\soritype.exe,0';
@@ -200,38 +182,45 @@ begin
 #endif
   if Wanted then begin
     ChangedRun := True;
-    if not RegWriteStringValue(HKCU,RunKey,'soritype','"'+Root+'\soritype.exe"') then RaiseException('자동 실행 등록 실패');
+    if RunArgs<>'' then RunArgs := ' '+RunArgs;
+    if not RegWriteStringValue(HKCU,RunKey,'soritype','"'+Root+'\soritype.exe"'+RunArgs) then RaiseException('자동 실행 등록 실패');
   end;
 end;
 
+
+procedure RestoreError(const Name: String);
+begin
+  Broken := True;
+  Log('복구 실패: '+Name);
+end;
 procedure SaveOrRestore(const Name: String; Save: Boolean);
 var FromPath, ToPath: String;
 begin
   FromPath := Root+'\'+Name;
   ToPath := Work+'\old\'+Name;
   if Save then begin
+    if FileExists(ToPath) and not DeleteFile(ToPath) then RaiseException('백업 초기화 실패');
     if FileExists(FromPath) and (not ForceDirectories(ExtractFileDir(ToPath)) or
        not CopyFile(FromPath,ToPath,False)) then RaiseException('이전 파일 보관 실패: '+Name);
-  end else if FileExists(ToPath) and not CopyFile(ToPath,FromPath,False) then
-    Log('복구 실패: '+Name);
+  end else if FileExists(ToPath) then begin
+    if (not ForceDirectories(ExtractFileDir(FromPath)) or not CopyFile(ToPath,FromPath,False)) then
+      if not FileExists(FromPath) or (GetSHA256OfFile(FromPath)<>GetSHA256OfFile(ToPath)) then RestoreError(Name);
+  end else if FileExists(FromPath) and not DeleteFile(FromPath) then RestoreError(Name);
 end;
-procedure BackupRust(Save: Boolean);
-var F: TFindRec;
+#include Stage + "\backup.iss"
+
+function GPUAction(Action: String): Boolean;
 begin
-  if not HasRust then exit;
-  SaveOrRestore('soritype.exe',Save);
-  SaveOrRestore('soritype.install',Save);
-  SaveOrRestore('models\silero_vad.onnx',Save);
-  if FindFirst(Work+'\runtime\*', F) then try
-    repeat
-      if (F.Attributes and FILE_ATTRIBUTE_DIRECTORY) = 0 then
-        SaveOrRestore('runtime\'+F.Name, Save);
-    until not FindNext(F);
-  finally FindClose(F); end;
+  Result := Helper(Work+'\runtime\setup.ps1',Action+' -Version {#AppVersion}');
+end;
+procedure Commit;
+begin
+  Finished := True;
+  if GpuPlaced and not GPUAction('Commit') then Log('GPU 백업 정리 실패');
 end;
 
 procedure Restore(StartOld: Boolean);
-var I, Rc: Integer; Target: String;
+var I, Rc, Sep: Integer; Target, Params: String;
 begin
   if Finished then exit;
   Finished := True;
@@ -239,34 +228,44 @@ begin
     for I := 0 to 2 do
       if Changed[I] then begin
         if Owned[I] then begin
-          if not SaveStringToFile(Links[I],Old[I],False) then Log('바로 가기 복구 실패');
-        end else DeleteFile(Links[I]);
+          if not SaveStringToFile(Links[I],Old[I],False) then RestoreError(Links[I]);
+        end else if FileExists(Links[I]) and not DeleteFile(Links[I]) then RestoreError(Links[I]);
       end;
     if ChangedRun then begin
-      if HadRun then RegWriteStringValue(HKCU,RunKey,'soritype',OriginalRun)
-      else RegDeleteValue(HKCU,RunKey,'soritype');
+      if HadRun then begin
+        if not RegWriteStringValue(HKCU,RunKey,'soritype',OriginalRun) then RestoreError('Run');
+      end else if RegValueExists(HKCU,RunKey,'soritype') and not RegDeleteValue(HKCU,RunKey,'soritype') then RestoreError('Run');
     end;
-    BackupRust(False);
+  end;
+  if GpuPlaced and not GPUAction('Undo') then RestoreError('GPU');
+  if Installing and Existing then BackupRust(False);
+  if Broken then begin
+    SuppressibleMsgBox('일부 파일을 복구하지 못했습니다. 앱을 실행하지 말고 복구 설치하세요.',mbError,MB_OK,IDOK);
+    exit;
   end;
   if StartOld and Existing and Stopped and not CheckForMutexes('Local\voice_asr_dictate') then begin
     Target := '';
     for I := 2 downto 0 do if Owned[I] then Target := Links[I];
-    if (Target = '') and HasRust then Target := Root+'\soritype.exe';
-    if (Target = '') and RunMine and (not HasRust) then begin
-      Target := OriginalRun;
+    Params := '';
+    if (Target = '') and RunMine then begin
+      Target := Trim(OriginalRun);
       if Copy(Target,1,1)='"' then begin
         Delete(Target,1,1);
-        Target := Copy(Target,1,Pos('"',Target)-1);
-        if FileExists(Target) then
-          ShellExec('',Target,'-s "'+Root+'\dictate.py"',Root,SW_SHOWNORMAL,ewNoWait,Rc);
+        Sep := Pos('"',Target);
+      end else Sep := Pos(' ',Target);
+      if Sep>0 then begin
+        Params := Trim(Copy(Target,Sep+1,Length(Target)));
+        Target := Copy(Target,1,Sep-1);
       end;
-      exit;
     end;
+    if (Target = '') and HasRust then Target := Root+'\soritype.exe';
+    if (Target = '') and not HasRust then Target := Root+'\run_dictate.cmd';
     if (Target <> '') and FileExists(Target) then
-      ShellExec('',Target,'',Root,SW_SHOWNORMAL,ewNoWait,Rc);
+      ShellExec('',Target,Params,Root,SW_SHOWNORMAL,ewNoWait,Rc);
   end;
 end;
 
+function DirIsEmpty(const Path: String): Boolean; forward;
 function InitializeSetup(): Boolean;
 var Requested: String;
 begin
@@ -274,8 +273,11 @@ begin
   Existing := RegQueryStringValue(HKCU,UninstallKey,'InstallLocation',Root);
   Root := RemoveBackslashUnlessRoot(Root);
   Requested := ExpandConstant('{param:dir|}');
-  Result := not Existing or ((Norm(Root)<>'') and ((Requested='') or (Norm(Requested)=Norm(Root))) and
-    (FileExists(Root+'\dictate.py') or (FileExists(Root+'\soritype.install') and FileExists(Root+'\soritype.exe'))));
+  Result := not Existing or ((Norm(Root)<>'') and ((Requested='') or (Norm(Requested)=Norm(Root))));
+  if Result and Existing and not FileExists(Root+'\dictate.py') and not FileExists(Root+'\soritype.install') then begin
+    Result := not DirExists(Root) or DirIsEmpty(Root);
+    Existing := False;
+  end;
 #ifdef Update
   Result := Result and Existing;
 #endif
@@ -343,6 +345,68 @@ begin
   end;
 end;
 
+
+function GetVolumePathName(const Name: String; Volume: String; Len: DWORD): Boolean;
+  external 'GetVolumePathNameW@kernel32.dll stdcall';
+function VolumeOf(Path: String): String;
+var Buf: String;
+begin
+  while not DirExists(Path) do begin
+    if ExtractFileDir(Path)=Path then RaiseException('설치 드라이브를 확인하세요.');
+    Path := ExtractFileDir(Path);
+  end;
+  SetLength(Buf,1024);
+  if not GetVolumePathName(Path,Buf,1024) then RaiseException('볼륨 조회 실패');
+  if Pos(#0,Buf)>0 then SetLength(Buf,Pos(#0,Buf)-1);
+  if Buf='' then RaiseException('볼륨 경로 조회 실패');
+  Result := Lowercase(Buf);
+end;
+procedure RequireMiB(Path: String; Need: Integer);
+var Free, Total: Int64;
+begin
+  if not GetSpaceOnDisk64(Path,Free,Total) then RaiseException('남은 디스크 공간을 확인할 수 없습니다.');
+  if Free div 1048576 < Need then RaiseException(Path+' 드라이브에 '+IntToStr(Need)+' MiB 이상이 필요합니다. 현재 '+IntToStr(Free div 1048576)+' MiB 남았습니다.');
+end;
+procedure CheckSpace(BeforeFetch: Boolean);
+var Tmp, App: String; T, A: Integer;
+begin
+  Tmp := VolumeOf(ExpandConstant('{tmp}'));
+  App := VolumeOf(Root);
+  T := 96;
+  A := 96;
+  { Retain the old installation. Free space excludes the files already on disk.
+    T covers extraction plus backups, A covers final files and rollback overhead. }
+  if NewInstall then begin
+    A := A+640;
+    if BeforeFetch then T := T+1280;
+  end;
+  if Chosen='cuda' then begin
+    A := A+1408;
+    if BeforeFetch then T := T+2432;
+  end;
+  if App=Tmp then RequireMiB(App,T+A)
+  else begin RequireMiB(Tmp,T); RequireMiB(App,A); end;
+end;
+
+procedure ProbeLine(const S: String; const Error, FirstLine: Boolean);
+var Sm: Integer;
+begin
+  if Error then exit;
+  Sm := StrToIntDef(Field(S,'sm'),0);
+  Supported := (StrToIntDef(Field(S,'version'),0)>={#DriverMin}) and (Sm>={#SmMin}) and (Sm<={#SmMax});
+end;
+procedure CurPageChanged(PageID: Integer);
+var Rc: Integer;
+begin
+  if (PageID=DevicePage.ID) and NewInstall and not Probed then begin
+    Probed := True;
+    ExtractTemporaryFiles('{app}\soritype.exe');
+    if not ExecAndLogOutput(ExpandConstant('{tmp}\')+'{app}\soritype.exe','--gpu-probe',ExpandConstant('{tmp}'),SW_HIDE,ewWaitUntilTerminated,Rc,@ProbeLine) or (Rc<>0) then Supported := False;
+    DevicePage.CheckListBox.ItemEnabled[1] := Supported;
+    if not Supported then DevicePage.SubCaptionLabel.Caption := '지원하는 NVIDIA 장치 또는 드라이버가 없어 CPU를 사용합니다.';
+  end;
+end;
+
 procedure OnOutput(const S: String; const Error, FirstLine: Boolean);
 var N, Total: Integer;
 begin
@@ -350,20 +414,22 @@ begin
   N := StrToIntDef(Field(S,'received'),0);
   Total := StrToIntDef(Field(S,'total'),0);
   Progress.SetText(Field(S,'id')+'   '+IntToStr(N div 1000000)+' / '+IntToStr(Total div 1000000)+' MB',
-    '누적 '+IntToStr(StrToIntDef(Field(S,'aggregate_received'),0) div 1000000)+' MB · 시도 '+Field(S,'attempt'));
+    '누적 '+IntToStr(StrToInt64Def(Field(S,'aggregate_received'),0) div 1000000)+' MB · 시도 '+Field(S,'attempt'));
   Progress.SetProgress(N div 1024,Total div 1024);
 end;
 
 function Fetch(Mode: String): Integer;
 var Args, Models: String; Rc: Integer;
 begin
+  CheckSpace(True);
+  DeleteFile(Work+'\self-test.sha256');
   DeleteFile(Work+'\cancel');
   StopButton.Enabled := True;
   Fetching := True;
   Cancelled := False;
   Models := Work+'\models';
   if Existing then Models := Root+'\models';
-  Args := '--fetch --models "'+Models+'" --runtime "'+Work+'\runtime" --device '+Chosen+' --cancel-file "'+Work+'\cancel"';
+  Args := '--fetch --installer-proof --models "'+Models+'" --runtime "'+Work+'\runtime" --device '+Chosen+' --cancel-file "'+Work+'\cancel"';
   if Mode<>'' then Args := Args+' --runtime-only '+Mode;
   if not WizardSilent then Progress.Show;
   try
@@ -408,7 +474,7 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
-var Rc: Integer; Args, Temp: String;
+var Rc: Integer; Temp: String;
 begin
   Result := '설치를 준비하지 못했습니다.';
   Finished := False;
@@ -422,7 +488,7 @@ begin
     end;
     if not Extracted then begin
       Work := ExpandConstant('{tmp}\payload');
-      ExtractTemporaryFiles('{app}\soritype.exe');
+      if not Probed then ExtractTemporaryFiles('{app}\soritype.exe');
       ExtractTemporaryFiles('{app}\runtime\setup.cmd');
       ExtractTemporaryFiles('{app}\runtime\manifest.json');
       ExtractTemporaryFiles('{app}\runtime\setup.ps1');
@@ -439,13 +505,17 @@ begin
       if not RenameFile(Temp,Work) then RaiseException('임시 폴더 준비 실패');
       Extracted := True;
     end;
+    Stopped := False;
+    Switched := False;
+    ChangedRun := False;
+    RunArgs := '';
+    Chosen := 'cpu';
+    CheckSpace(False);
+    HasRust := Existing and FileExists(Root+'\soritype.install');
+    if Existing then Stopped := True;
+    if not Helper(Work+'\runtime\setup.ps1','Stop') then RaiseException('기존 앱 종료 실패');
     Snapshot;
-    HasRust := Existing and FileExists(Root+'\soritype.install') and FileExists(Root+'\soritype.exe');
-    if Existing then begin
-      Stopped := True;
-      if not Helper(Work+'\runtime\setup.ps1','Stop') then begin Result := '기존 앱 종료 실패'; exit; end;
-    end;
-    if CheckForMutexes('Local\voice_asr_dictate') then begin Result := '다른 soritype 앱을 먼저 종료하세요.'; exit; end;
+    if CheckForMutexes('Local\voice_asr_dictate') then RaiseException('다른 soritype 앱을 먼저 종료하세요.');
     Chosen := 'cpu';
     if Existing then begin
       BackupRust(True);
@@ -455,8 +525,9 @@ begin
         if (Rc=13) and not WizardSilent then
           if MsgBox('GPU 라이브러리를 최대 952 MB 받습니다. 계속할까요?',mbConfirmation,MB_YESNO or MB_DEFBUTTON2)=IDYES then Rc := Fetch('download');
       end else begin
-        Args := '--self-test --device cpu --runtime "'+Work+'\runtime" --models "'+Root+'\models"';
-        if not Exec(Work+'\soritype.exe',Args,Work,SW_HIDE,ewWaitUntilTerminated,Rc) then Rc := 3;
+        DeleteFile(Work+'\self-test.sha256');
+        if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
+          '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+Work+'\runtime\setup.ps1" -InstallRoot "'+Root+'" -Action Test',Work,SW_HIDE,ewWaitUntilTerminated,Rc) then Rc := 3;
       end;
     end else begin
       if DevicePage.SelectedValueIndex=1 then Chosen := 'cuda';
@@ -468,11 +539,12 @@ begin
         end;
     end;
     Result := Failure(Rc);
+    if Result='' then CheckSpace(False);
     if (Result='') and CheckForMutexes('Local\voice_asr_dictate') then Result := '다른 앱이 실행되었습니다. 종료한 뒤 다시 시도하세요.';
   except
     Result := GetExceptionMessage;
   end;
-  if (Result<>'') and Relaunch then Restore(True);
+  if (Result<>'') and Stopped then Restore(Relaunch);
 end;
 
 procedure Launch(Show: Boolean);
@@ -481,14 +553,31 @@ begin
   Action := 'Launch';
   if Show then Action := Action+' -ShowSettings';
   if not Helper(Work+'\runtime\setup.ps1',Action) then begin
-    if Existing then Restore(True) else Finished := True;
-    SuppressibleMsgBox('120초 안에 soritype 준비를 확인하지 못했습니다. 기존 설치는 이전 실행 경로로 복귀합니다.',mbError,MB_OK,IDOK);
-  end else Finished := True;
+    if Existing then begin
+      Restore(True);
+      if not Broken then SuppressibleMsgBox('120초 안에 준비되지 않아 이전 실행 경로로 복귀했습니다.',mbError,MB_OK,IDOK);
+    end else begin
+      Commit;
+      SuppressibleMsgBox('설치는 끝났지만 앱을 시작하지 못했습니다. 시작 메뉴에서 다시 실행하세요.',mbError,MB_OK,IDOK);
+    end;
+  end else Commit;
 end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep=ssInstall then Installing := True;
   if CurStep=ssPostInstall then begin
     try
+      if Chosen='cuda' then begin
+        if not GPUAction('Publish') then begin
+          if FileExists(Work+'\gpu-new') then GpuPlaced := True;
+          RaiseException('GPU 런타임 교체 실패');
+        end;
+        GpuPlaced := True;
+      end;
+      if FileExists(Work+'\self-test.sha256') then begin
+        if GpuPlaced then CopyFile(Work+'\self-test.sha256',Root+'\runtime\{#AppVersion}\win-x64-gpu\self-test.sha256',False)
+        else CopyFile(Work+'\self-test.sha256',Root+'\runtime\self-test.sha256',False);
+      end;
       SwitchLinks;
     except
       Restore(Relaunch);
@@ -498,31 +587,36 @@ begin
   end;
   if (CurStep=ssDone) and not Finished then begin
     if not WizardSilent and LaunchBox.Checked then Launch(True)
-    else Finished := True;
+    else Commit;
   end;
 end;
 
 procedure DeinitializeSetup;
 begin
-  if not Finished and Stopped then Restore(Relaunch);
+  if not Finished and (Stopped or Installing) then Restore(Relaunch);
 end;
 
 function InitializeUninstall(): Boolean;
 var RegisteredRoot: String;
 begin
   Root := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
-  Result := SuppressibleMsgBox('설정과 바꾸기 사전도 함께 삭제합니다. 사전을 남기려면 먼저 다른 곳에 복사하세요. 계속할까요?',mbConfirmation,MB_YESNO,IDYES)=IDYES;
+  Result := SuppressibleMsgBox('개인 모델을 포함한 음성 인식 모델, 설정과 바꾸기 사전도 함께 삭제합니다. 사전을 남기려면 먼저 다른 곳에 복사하세요. 계속할까요?',mbConfirmation,MB_YESNO,IDYES)=IDYES;
   if not Result then exit;
   Result := RegQueryStringValue(HKCU,UninstallKey,'InstallLocation',RegisteredRoot) and
-    (Norm(Root)=Norm(RegisteredRoot)) and FileExists(Root+'\soritype.install') and Helper(Root+'\runtime\setup.ps1','Stop');
+    (Norm(Root)=Norm(RegisteredRoot)) and (FileExists(Root+'\soritype.install') or FileExists(Root+'\dictate.py'));
   if not Result then SuppressibleMsgBox('설치 위치나 실행 중인 앱을 확인할 수 없습니다.',mbError,MB_OK,IDOK);
 end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var I: Integer;
+var I, Rc: Integer;
 begin
   if CurUninstallStep=usUninstall then begin
+    Work := ExpandConstant('{tmp}');
+    WriteSupport;
+    if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -NonInteractive -Command "$ErrorActionPreference=''Stop''; foreach($n in ''paths.ps1'',''setup.ps1''){[IO.File]::WriteAllBytes((Join-Path $pwd $n),[Convert]::FromBase64String([IO.File]::ReadAllText((Join-Path $pwd ($n+''.b64'')))))}"',
+      Work,SW_HIDE,ewWaitUntilTerminated,Rc) or (Rc<>0) then RaiseException('제거 도구 준비 실패');
+    if not SaveStringToFile(Work+'\uninstall-only','1',False) or not Helper(Work+'\setup.ps1','Remove') then RaiseException('기존 앱 또는 데이터 폴더 정리 실패. 잠금을 해제한 뒤 다시 시도하세요.');
     Snapshot;
-    if not Helper(Root+'\runtime\setup.ps1','Remove') then RaiseException('기존 앱 또는 데이터 폴더 정리 실패');
     if RunMine then RegDeleteValue(HKCU,RunKey,'soritype');
     for I := 0 to 2 do if Owned[I] then DeleteFile(Links[I]);
   end;

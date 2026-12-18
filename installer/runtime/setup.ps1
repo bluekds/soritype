@@ -1,7 +1,7 @@
 ﻿[CmdletBinding(PositionalBinding=$false)]
 param([Parameter(Position=0)][string]$Models,[string]$ModelRepo,[string]$ModelRevision='main',
       [switch]$StartMenu,[switch]$Desktop,[switch]$Autostart,[switch]$Stop,[string]$Log,
-      [string]$InstallRoot,[ValidateSet('Stop','Launch','Remove')][string]$Action,[switch]$ShowSettings)
+      [string]$InstallRoot,[string]$Version,[ValidateSet('Stop','Launch','Remove','Publish','Undo','Commit','Test')][string]$Action,[switch]$ShowSettings)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\paths.ps1"
 $base=Get-SoriPath ([IO.Path]::GetDirectoryName($PSScriptRoot))
@@ -57,7 +57,7 @@ function Copy-SoriModel($Path,$New,$Id) {
     foreach($file in $allowed[0..3]) {
         if ((Get-Item -LiteralPath "$dir\$file").Length -le 0) {throw "모델 오류: $file"}
     }
-    if (![IO.File]::Exists("$dir\SOURCE.txt")) {[IO.File]::WriteAllText("$dir\SOURCE.txt",'Local model')}
+    if (!$script:PublicFetch -and ![IO.File]::Exists("$dir\SOURCE.txt")) {[IO.File]::WriteAllText("$dir\SOURCE.txt",'Local model')}
 }
 function Install-SoriModels($Path) {
     $src=(Resolve-Path -LiteralPath $Path.Trim('"')).ProviderPath.TrimEnd('\')
@@ -99,7 +99,8 @@ function Invoke-SoriFetch($Device) {
     $p=[Diagnostics.ProcessStartInfo]::new($exe)
     $p.UseShellExecute=$false
     $p.RedirectStandardOutput=$true
-    $p.Arguments='--fetch --device '+$Device+' --models "'+$base+'\models" --runtime "'+$base+'\runtime"'
+    $stage="$base\models\.import-$([guid]::NewGuid().ToString('N'))"
+    $p.Arguments='--fetch --device '+$Device+' --models "'+$stage+'" --runtime "'+$base+'\runtime"'
     if ($ModelRepo) {
         if ($ModelRepo -notmatch '^[\w.-]+/[\w.-]+$' -or $ModelRevision -notmatch '^[\w./-]+$') {throw '잘못된 저장소 이름이나 revision'}
         $p.Arguments+=' --model-repo "'+$ModelRepo+'" --model-revision "'+$ModelRevision+'"'
@@ -109,19 +110,46 @@ function Invoke-SoriFetch($Device) {
             }
         }
     }
-    $child=[Diagnostics.Process]::Start($p)
+    if (!$ModelRepo) {$p.EnvironmentVariables.Remove('HF_TOKEN')}
+    [void][IO.Directory]::CreateDirectory($stage)
     try {
-        while (($line=$child.StandardOutput.ReadLine()) -ne $null) {Write-Host $line}
-        $child.WaitForExit()
-        if ($child.ExitCode) {throw "모델 받기 실패 ($($child.ExitCode))"}
-    } finally {$child.Dispose()}
+        [IO.File]::Copy("$base\models\silero_vad.onnx","$stage\silero_vad.onnx")
+        $child=[Diagnostics.Process]::Start($p)
+        try {
+            while (($line=$child.StandardOutput.ReadLine()) -ne $null) {Write-Host $line}
+            $child.WaitForExit()
+            if ($child.ExitCode) {throw "모델 받기 실패 ($($child.ExitCode))"}
+        } finally {
+            try {if (!$child.HasExited) {$child.Kill();$child.WaitForExit()}}
+            finally {$child.Dispose()}
+        }
+        $script:PublicFetch=!$ModelRepo
+        Install-SoriModels $stage
+    } finally {Remove-SoriTree $base $stage}
 }
 if ($Log) {Start-Transcript -LiteralPath $Log -Append | Out-Null}
 try {
+    if ($Action -in 'Publish','Undo','Commit') {Publish-SoriGPU $base ([IO.Path]::GetDirectoryName($PSScriptRoot)) $Version $Action;return}
+    if ($Action -eq 'Test') {
+        $work=[IO.Path]::GetDirectoryName($PSScriptRoot)
+        $p=[Diagnostics.ProcessStartInfo]::new("$work\soritype.exe",'--self-test --device cpu --runtime "'+$PSScriptRoot+'" --models "'+$base+'\models" --installer-proof')
+        $p.UseShellExecute=$false
+        $p.CreateNoWindow=$true
+        $p.EnvironmentVariables.Remove('HF_TOKEN')
+        $child=[Diagnostics.Process]::Start($p)
+        try {
+            if (!$child.WaitForExit(120000)) {$child.Kill();$child.WaitForExit();exit 5}
+            exit $child.ExitCode
+        } finally {$child.Dispose()}
+    }
+    if ($Action -in 'Stop','Remove') {
+        foreach ($i in 0..3) {[IO.File]::Delete("$PSScriptRoot\owner$i")}
+        Write-SoriOwners $base $PSScriptRoot
+    }
     if ($Stop -or $Action -eq 'Stop') {Stop-SoriApp $base;return}
     if ($Action -eq 'Launch') {Start-SoriAndWait $base $ShowSettings.IsPresent;return}
     if ($Action -eq 'Remove') {
-        if ($base -ne [IO.Path]::GetDirectoryName($PSScriptRoot) -or ![IO.File]::Exists("$base\soritype.install")) {throw '설치 표식 오류'}
+        if (!(Test-Path -LiteralPath "$PSScriptRoot\uninstall-only") -or (!(Test-Path -LiteralPath "$base\soritype.install") -and !(Test-Path -LiteralPath "$base\dictate.py"))) {throw '설치 표식 오류'}
         Stop-SoriApp $base
         $modelsDir="$base\models"
         if ([IO.Directory]::Exists($modelsDir)) {
@@ -139,14 +167,14 @@ try {
         return
     }
     if ($Models -and $ModelRepo) {throw '-Models와 -ModelRepo는 하나만 지정하세요.'}
-    if ($Models) {Install-SoriModels $Models}
+    if ($Models) {Install-SoriModels $Models;Write-Host '모델 교체로 앱을 종료했습니다. 다시 켜세요.'}
     elseif ($ModelRepo -or (![IO.File]::Exists("$base\models\int8\encoder.onnx") -and ![IO.File]::Exists("$base\models\gpu_int8\encoder.onnx"))) {
         $probe=(& $exe --gpu-probe | Out-String) | ConvertFrom-Json
         $policy=Get-Content -LiteralPath "$PSScriptRoot\manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
         $device='cpu'
         if ($probe.version -ge $policy.driver_min -and $probe.sm -ge $policy.sm_min -and $probe.sm -le $policy.sm_max -and
             (Read-Host 'NVIDIA 모델과 필요한 라이브러리를 받을까요? 최대 약 1.45 GB (y/N)') -eq 'y') {$device='cuda'}
-        Stop-SoriApp $base
+        Write-Host '모델 준비가 끝나면 앱을 종료합니다. 교체 뒤 다시 켜세요.'
         Invoke-SoriFetch $device
         if ($ModelRepo) {
             $second=if ($device -eq 'cpu') {'cuda'} else {'cpu'}

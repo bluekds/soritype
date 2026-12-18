@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath "$PSScriptRoot\..").ProviderPath
 $work=(Resolve-Path -LiteralPath "$root\..\..").ProviderPath
 $env:TEMP=$env:TMP="$work\.cache\tmp"
-$env:CARGO_TARGET_DIR="$env:TEMP\soritype-target"
+. "$root\rust\target.ps1"
 $cargo="$work\scripts\cargo.cmd"
 if (!$Out) { $Out="$env:TEMP\soritype-packages" }
 $Out=[IO.Directory]::CreateDirectory($Out).FullName
@@ -22,6 +22,7 @@ if (!$Runtime) { $Runtime="$work\.cache\soritype-runtime\cpu" }
 if (!$Packages) { $Packages="$work\.venv\Lib\site-packages" }
 if (!$Models) { $Models="$root\models" }
 $manifest=Get-Content -LiteralPath "$root\rust\src\update\manifest.json" -Encoding UTF8 -Raw | ConvertFrom-Json
+$stage=$null
 Push-Location -LiteralPath "$root\rust"
 try {
     $meta=(& $cargo metadata --locked --offline --format-version 1 --filter-platform x86_64-pc-windows-msvc | Out-String) | ConvertFrom-Json
@@ -59,8 +60,37 @@ try {
     $external=foreach($model in $manifest.models){
         foreach($pin in $model.members){@{path="models\$($pin.name)";size=$pin.size;check="Install$($model.file.id)"}}
     }
-    $gpu=@($manifest.core)+@($manifest.wheels|ForEach-Object {$_.members})
-    foreach($pin in $gpu){$external+=@{path="runtime\$Version\win-x64-gpu\$($pin.to)";size=$pin.size;check="InstallRuntime"}}
+    # Generate a rollback list from the exact package (including nested notices).
+    $backup=@('soritype.install','runtime\self-test.sha256')+@(Get-ChildItem -LiteralPath $payload -File -Recurse | ForEach-Object {$_.FullName.Substring($payload.Length+1)})
+    $code=@('procedure BackupRust(Save: Boolean);','begin')
+    foreach($rel in $backup){$code+="  SaveOrRestore('$rel',Save);"}
+    $code+='end;'
+    # Keep recovery code inside the uninstaller, independent of the installed runtime.
+    $code+='procedure WriteSupport;'
+    $code+='begin'
+    foreach($name in 'paths.ps1','setup.ps1'){
+        $b64=[Convert]::ToBase64String([IO.File]::ReadAllBytes("$payload\runtime\$name"))
+        for($i=0;$i -lt $b64.Length;$i+=512) {
+            $part=$b64.Substring($i,[Math]::Min(512,$b64.Length-$i))
+            $code+="  if not SaveStringToFile(Work+'\$name.b64','$part',True) then RaiseException('Support extraction failed');"
+        }
+    }
+    $code+='end;'
+    [IO.File]::WriteAllLines("$stage\backup.iss",[string[]]$code,[Text.Encoding]::UTF8)
+    foreach($name in 'LICENSE','THIRD_PARTY_NOTICES.md','PortAudio-LICENSE.txt','Rust-crates.txt') {
+        $p="$payload\runtime\licenses\$name"
+        [IO.File]::WriteAllText($p,[IO.File]::ReadAllText($p).Replace(([string][char]13+[char]10),[string][char]10))
+    }
+    $p="$payload\runtime\manifest.json"
+    [IO.File]::WriteAllText($p,[IO.File]::ReadAllText($p).Replace(([string][char]13+[char]10),[string][char]10))
+    foreach($name in 'SILERO_VAD_LICENSE.txt','COHERE_MODEL_LICENSE.txt') {
+        $p="$payload\models\$name"
+        [IO.File]::WriteAllText($p,[IO.File]::ReadAllText($p).Replace(([string][char]13+[char]10),[string][char]10))
+    }
+    Copy-CheckedFile "$root\replacements.txt" "$stage\replacements.txt"
+    Copy-CheckedFile "$PSScriptRoot\bootstrap.cmd" "$stage\bootstrap.cmd"
+    $epoch=[DateTime]::new(2025,1,1,0,0,0,[DateTimeKind]::Utc)
+    foreach($item in Get-ChildItem -LiteralPath $stage -Recurse -File){$item.LastWriteTimeUtc=$epoch}
     $lines=foreach($item in $external){
         $path=$item.path.Replace('/','\')
         'Source: "{tmp}\payload\'+$path+'"; DestDir: "{app}\'+[IO.Path]::GetDirectoryName($path)+'"; ExternalSize: '+$item.size+'; Flags: external ignoreversion; Check: '+$item.check
@@ -69,7 +99,7 @@ try {
     $made=@()
     foreach($kind in 'update','setup'){
         if($UpdateOnly -and $kind -eq 'setup'){continue}
-        $argsIS=@("/DAppVersion=$Version","/DStage=$stage","/DOutDir=$Out")
+        $argsIS=@("/DAppVersion=$Version","/DStage=$stage","/DOutDir=$Out","/DDriverMin=$($manifest.driver_min)","/DSmMin=$($manifest.sm_min)","/DSmMax=$($manifest.sm_max)")
         if($kind -eq 'update'){$argsIS+='/DUpdate'}
         & $Iscc @argsIS "$PSScriptRoot\soritype.iss" | Tee-Object -FilePath "$Out\$kind-build.log" | Out-Null
         if($LASTEXITCODE){throw "ISCC $kind"}
@@ -85,7 +115,13 @@ try {
         try {
             foreach($item in Get-ChildItem -LiteralPath $payload -File -Recurse) {
                 $relative=$item.FullName.Substring($payload.Length+1).Replace('\','/')
-                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$item.FullName,$relative)
+                $entry=$archive.CreateEntry($relative)
+                $entry.LastWriteTime=[DateTimeOffset]::new($epoch)
+                $inputFile=$item.OpenRead()
+                try {
+                    $outputStream=$entry.Open()
+                    try {$inputFile.CopyTo($outputStream)} finally {$outputStream.Dispose()}
+                } finally {$inputFile.Dispose()}
             }
         } finally { $archive.Dispose() }
         [IO.File]::Copy("$stage\portable.zip",$zip,$true)
@@ -95,4 +131,10 @@ try {
         [pscustomobject]@{name=$_.FullName.Substring($payload.Length+1);size=$_.Length;sha=(Get-FileHash -LiteralPath $_.FullName).Hash}
     } | ConvertTo-Json | Set-Content -LiteralPath "$Out\payload.json" -Encoding UTF8
     foreach($path in $made){ "$([IO.Path]::GetFileName($path)) $((Get-Item -LiteralPath $path).Length) $((Get-FileHash -LiteralPath $path).Hash)" }
-} finally { Pop-Location }
+} finally {
+    Pop-Location
+    if ($stage -and [IO.Path]::GetDirectoryName($stage) -eq [IO.Path]::GetFullPath($env:TEMP) -and [IO.Path]::GetFileName($stage) -match '^soritype-pack-[a-f0-9]{32}$') {
+        . "$PSScriptRoot\runtime\paths.ps1"
+        Remove-SoriTree $env:TEMP $stage
+    }
+}

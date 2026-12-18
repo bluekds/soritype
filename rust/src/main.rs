@@ -115,7 +115,12 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
         }
         return soritype::ui::run(cli, base);
     }
-    let opts = parse(args)?;
+    let proof = args.last().is_some_and(|s| s == "--installer-proof");
+    let opts = parse(&args[..args.len() - usize::from(proof)])?;
+    let fingerprint = || {
+        soritype::update::verify::Cache::installer_proof(&opts.runtime, &opts.models, opts.device)
+    };
+    let before = proof.then(|| fingerprint().ok()).flatten();
     *stage = 3;
     let env = runtime::load(&opts.runtime, opts.device)?;
     *stage = 4;
@@ -134,6 +139,13 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
     *stage = 5;
     engine.transcribe(&[0.; 16000])?;
     let p = vad.step(&[0.; 512])?;
+    if let Some(hash) = before
+        && fingerprint().is_ok_and(|after| after == hash)
+        && let Ok(mut file) =
+            std::fs::File::create_new(std::env::current_exe()?.with_file_name("self-test.sha256"))
+    {
+        let _ = file.write_all(hash.as_bytes());
+    }
     let _ = writeln!(
         std::io::stdout(),
         "OK: {:?}, 1 s silence, Silero {p}",

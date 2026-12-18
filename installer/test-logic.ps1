@@ -14,10 +14,15 @@ foreach($cmd in $old,$new,$old.Replace('pythonw.exe','python.exe'),$old.Replace(
 foreach($cmd in $other,$old.Replace('-s','-c'),$old.Replace('dictate.py','dictate.py.bak'),$old.Replace('dictate.py','other.py'),$old.Replace('pythonw.exe','other.exe'),''){
     Assert-Sori (!(Test-SoriRun $base $cmd)) "unexpected owner: $cmd"
 }
+$extra=$old.Replace('-s','-u -s -B')+' --device cuda --model "a b" --unknown nope --type --autostart on'
+Assert-Sori ((Get-SoriLaunchArgs $base $extra) -ceq '--device "cuda" --model "a b" --type') 'preserve supported options only'
+Assert-Sori ($null -eq (Get-SoriLaunchArgs $base $other)) 'ignore foreign invocation'
+Assert-Sori ((Get-SoriLaunchArgs $base ($new+' --device=cpu')) -ceq '--device=cpu') 'rust options'
+Assert-Sori ($null -ne (Get-SoriLaunchArgs $base $old)) 'no extra arguments'
 foreach($original in $old,$new,$other,$null) {
     $fake=[pscustomobject]@{Run=$original;Link=$original;Working='keep';Icon='retain'}
     $snapshot=$fake.PSObject.Copy()
-    if(Test-SoriRun $base $fake.Run){$fake.Run=$new;$fake.Link=$new}
+    if($null -ne (Get-SoriLaunchArgs $base $fake.Run)){$fake.Run=$new;$fake.Link=$new}
     if($original -eq $old){Assert-Sori ($fake.Link -eq $new -and $fake.Icon -eq 'retain' -and $fake.Working -eq 'keep') 'switch'}
     else {Assert-Sori ($fake.Run -eq $original -and $fake.Link -eq $original) 'foreign or absent'}
     $fake=$snapshot
@@ -53,7 +58,36 @@ try {
     $failed=$false
     try {Install-SoriModels "$base\source\int8"} catch {$failed=$true}
     Assert-Sori ($failed -and [IO.File]::ReadAllText("$base\models\int8\encoder.onnx") -eq 'new') 'missing member'
-    'PASS ownership, simulated link/Run, directory/ZIP import and rollback'
+    $v='1.2.3'
+    $rel="runtime\$v\win-x64-gpu"
+    $src="$base\payload"
+    foreach($path in "$base\$rel","$src\$rel") {[void][IO.Directory]::CreateDirectory($path)}
+    [IO.File]::WriteAllText("$base\$rel\a.dll",'old')
+    [IO.File]::WriteAllText("$src\$rel\a.dll",'new')
+    Publish-SoriGPU $base $src $v Publish
+    Assert-Sori ([IO.File]::ReadAllText("$base\$rel\a.dll") -eq 'new') 'publish'
+    [IO.File]::WriteAllText("$src\$rel\a.dll",'linked')
+    Assert-Sori ([IO.File]::ReadAllText("$base\$rel\a.dll") -eq 'linked') 'hard link'
+    Publish-SoriGPU $base $src $v Undo
+    Assert-Sori ([IO.File]::ReadAllText("$base\$rel\a.dll") -eq 'old') 'undo GPU'
+    Publish-SoriGPU $base $src $v Publish
+    Publish-SoriGPU $base $src $v Commit
+    Assert-Sori (![IO.Directory]::Exists("$base\runtime\$v\.installer-old")) 'clean old'
+    [IO.File]::SetAttributes("$base\$rel\a.dll",'ReadOnly')
+    Remove-SoriTree $base "$base\$rel"
+    Assert-Sori (![IO.Directory]::Exists("$base\$rel")) 'readonly cleanup'
+    $retry=[IO.Directory]::CreateDirectory("$base\retry").FullName
+    $lock=[IO.File]::Open("$retry\locked",'CreateNew','Write','None')
+    $failed=$false
+    try {Remove-SoriTree $base $retry} catch {$failed=$true} finally {$lock.Dispose()}
+    Assert-Sori ($failed -and [IO.File]::Exists("$retry\locked")) 'lock preserved'
+    Remove-SoriTree $base $retry
+    Assert-Sori (![IO.Directory]::Exists($retry)) 'retry removal'
+    $iss=[IO.File]::ReadAllText("$PSScriptRoot\soritype.iss")
+    Assert-Sori ($iss.Contains('if Installing and Existing then BackupRust(False)') -and $iss.Contains('if CurStep=ssInstall then Installing := True')) 'rollback before switch'
+    Assert-Sori ($iss.Contains('CheckSpace(True)') -and $iss.Contains("if Result='' then CheckSpace(False)")) 'space gates'
+    Assert-Sori ($iss.Contains('WriteSupport;') -and !$iss.Contains("Helper(Root+'\runtime\setup.ps1'")) 'independent uninstaller'
+    'PASS ownership, link/Run arguments, GPU hard links, locked-file retry, directory/ZIP import and rollback'
 } finally {
     Remove-SoriTree $env:TEMP $base
 }

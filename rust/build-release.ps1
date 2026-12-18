@@ -1,14 +1,14 @@
-# Build in a child powershell.exe so remapping never affects the caller's environment.
+﻿# Build in a child powershell.exe so remapping never affects the caller's environment.
 $ErrorActionPreference = 'Stop'
 $workspace = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 $env:TEMP = $env:TMP = "$workspace\.cache\tmp"
-$env:CARGO_TARGET_DIR = "$env:TEMP\soritype-target"
+. "$PSScriptRoot\target.ps1"
 $cargo = "$workspace\scripts\cargo.cmd"
 Push-Location -LiteralPath $PSScriptRoot
 $previous = $env:CARGO_ENCODED_RUSTFLAGS
 try {
     # Encoded rustflags replace config.toml, including its static CRT option.
-    $flags = @('-C','target-feature=+crt-static','-C','link-arg=/PDBALTPATH:%_PDB%')
+    $flags = @('-C','link-arg=/Brepro','-C','target-feature=+crt-static','-C','link-arg=/PDBALTPATH:%_PDB%')
     # rustc applies the last matching rule. The wrapper may retain scripts\..
     # in paths even when Cargo canonicalizes the registry root.
     foreach ($base in $workspace,"$workspace\scripts\..") {

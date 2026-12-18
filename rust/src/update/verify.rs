@@ -116,6 +116,62 @@ impl Cache {
     pub fn verify(&mut self, dir: &Path, members: &[Member]) -> bool {
         members.iter().all(|m| self.matches(&dir.join(&m.to), m))
     }
+    // Unlike the normal identity cache, an installer result must survive
+    // copying files across volumes. Only compare bytes from the tested inputs.
+    fn proof(&mut self, rt: &Path, models: &Path, dev: crate::runtime::Device) -> Result<String> {
+        let mut hashes = BTreeMap::new();
+        let mut files = vec![std::env::current_exe()?, models.join("silero_vad.onnx")];
+        for e in rt.read_dir()? {
+            let p = e?.path();
+            if p.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
+            {
+                files.push(p);
+            }
+        }
+        for name in [
+            "encoder.onnx",
+            "decoder.onnx",
+            "mel_filters.npy",
+            "vocab.json",
+        ] {
+            files.push(models.join(dev.folder()).join(name));
+        }
+        for p in files {
+            let id = identity(&p)?;
+            let hash = if let Some(h) = self.hashes.get(&id) {
+                h.clone()
+            } else {
+                let h = http::hash(&p)?;
+                self.hashes.insert(id, h.clone());
+                self.dirty = true;
+                h
+            };
+            ensure!(
+                hashes
+                    .insert(p.file_name().unwrap().to_owned(), hash)
+                    .is_none()
+            );
+        }
+        let driver = if dev == crate::runtime::Device::Cuda {
+            driver_key().ok_or_else(|| anyhow::anyhow!("driver fingerprint"))?
+        } else {
+            String::new()
+        };
+        Ok(
+            Sha256::digest(format!("{}:{dev:?}:{driver}:{hashes:?}", revision()))
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect(),
+        )
+    }
+    pub fn installer_proof(
+        rt: &Path,
+        models: &Path,
+        dev: crate::runtime::Device,
+    ) -> Result<String> {
+        Self::default().proof(rt, models, dev)
+    }
     pub fn tested(
         &mut self,
         rt: &Path,
@@ -135,10 +191,12 @@ impl Cache {
                 }
             }
             Ok(format!(
-                "{}:{}:{files:?}:{}",
+                "{}:{}:{files:?}:{}:{:?}:{}",
                 revision(),
                 driver,
-                identity(&models.join("silero_vad.onnx"))?
+                identity(&models.join("silero_vad.onnx"))?,
+                if driver != 0 { driver_key() } else { None },
+                identity(&std::env::current_exe()?)?
             ))
         })();
         if let Ok(k) = &key
@@ -146,7 +204,14 @@ impl Cache {
         {
             return Ok(());
         }
-        run()?;
+        let receipt = rt.join("self-test.sha256");
+        let accepted = archive::regular(&receipt).is_ok()
+            && receipt.metadata().is_ok_and(|m| m.len() == 64)
+            && fs::read_to_string(&receipt)
+                .is_ok_and(|saved| self.proof(rt, models, dev).is_ok_and(|h| h == saved));
+        if !accepted {
+            run()?;
+        }
         if let Ok(k) = key {
             self.dirty = true;
             self.tests.insert(k);
@@ -205,4 +270,37 @@ fn driver_change() {
     );
     assert_eq!(c.lookup_driver(Some("b".into()), Default::default).build, 0);
     assert_eq!(c.lookup_driver(Some("b".into()), good).build, 1);
+}
+
+#[test]
+fn transferred_proof_is_bound_to_content() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("sori-receipt-{}", std::process::id()));
+    let rt = dir.join("runtime");
+    let dev = crate::runtime::Device::Cpu;
+    let model = dir.join(dev.folder());
+    fs::create_dir_all(&model)?;
+    fs::create_dir_all(&rt)?;
+    for name in [
+        "encoder.onnx",
+        "decoder.onnx",
+        "mel_filters.npy",
+        "vocab.json",
+    ] {
+        fs::write(model.join(name), b"one")?;
+    }
+    fs::write(dir.join("silero_vad.onnx"), b"vad")?;
+    fs::write(rt.join("a.dll"), b"dll")?;
+    fs::write(
+        rt.join("self-test.sha256"),
+        Cache::installer_proof(&rt, &dir, dev)?,
+    )?;
+    Cache::default().tested(&rt, &dir, dev, 0, || panic!("repeat"))?;
+    fs::write(rt.join("a.dll"), b"new")?;
+    assert!(
+        Cache::default()
+            .tested(&rt, &dir, dev, 0, || anyhow::bail!("must retest"))
+            .is_err()
+    );
+    fs::remove_dir_all(dir)?;
+    Ok(())
 }
