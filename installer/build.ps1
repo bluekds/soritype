@@ -1,11 +1,19 @@
 ﻿param([string]$Version,[string]$Iscc,[string]$Models,[string]$Out,[switch]$UpdateOnly,[switch]$Python,
-      [string]$Runtime,[string]$Packages)
+      [string]$Runtime,[string]$Packages,[switch]$InstallTest)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath "$PSScriptRoot\..").ProviderPath
 $work=(Resolve-Path -LiteralPath "$root\..\..").ProviderPath
 $env:TEMP=$env:TMP="$work\.cache\tmp"
 . "$root\rust\target.ps1"
 $cargo="$work\scripts\cargo.cmd"
+$profile='release'
+$extra=@()
+if ($InstallTest) {
+    if (!$UpdateOnly -or $Python -or $Out) {throw 'install-test requires -UpdateOnly and a fixed test output directory (omit -Out)'}
+    $profile='install-test'
+    $extra+='-InstallTest'
+    $Out="$env:TEMP\install-test\packages-no-ready"
+}
 if (!$Out) { $Out="$env:TEMP\soritype-packages" }
 $Out=[IO.Directory]::CreateDirectory($Out).FullName
 if ($Python) {
@@ -30,10 +38,10 @@ try {
     $v=($meta.packages | Where-Object id -eq $meta.resolve.root).version
     if (!$v -or ($Version -and $v -cne $Version) -or $v -cnotmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$') {throw "Version mismatch: $Version / $v"}
     $Version=$v
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$root\rust\build-release.ps1"
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$root\rust\build-release.ps1" @extra
     if ($LASTEXITCODE) {throw 'build-release'}
-    $exe="$env:CARGO_TARGET_DIR\release\soritype.exe"
-    & "$root\rust\tests\check-paths.ps1" -Exe $exe -Workspace $work
+    $exe="$env:CARGO_TARGET_DIR\$profile\soritype.exe"
+    & "$root\rust\tests\check-paths.ps1" -Exe $exe -Workspace $work -InstallTest:$InstallTest
     $reported=(& $exe --version | Out-String).Trim()
     if ($LASTEXITCODE -or $reported -cne "soritype $Version") {throw "Binary mismatch: $reported"}
     $stage=[IO.Directory]::CreateDirectory("$env:TEMP\soritype-pack-$([guid]::NewGuid().ToString('N'))").FullName
@@ -101,9 +109,11 @@ try {
         if($UpdateOnly -and $kind -eq 'setup'){continue}
         $argsIS=@("/DAppVersion=$Version","/DStage=$stage","/DOutDir=$Out","/DDriverMin=$($manifest.driver_min)","/DSmMin=$($manifest.sm_min)","/DSmMax=$($manifest.sm_max)")
         if($kind -eq 'update'){$argsIS+='/DUpdate'}
+        if($InstallTest){$argsIS+='/DNoReadyTest'}
         & $Iscc @argsIS "$PSScriptRoot\soritype.iss" | Tee-Object -FilePath "$Out\$kind-build.log" | Out-Null
         if($LASTEXITCODE){throw "ISCC $kind"}
         $path="$Out\soritype-$kind-$Version.exe"
+        if($InstallTest){$path="$Out\TEST-ONLY-no-ready-$Version.exe"}
         if($kind -eq 'update' -and (Get-Item -LiteralPath $path).Length -gt 64MB){throw 'Update exceeds 64 MiB'}
         $made+=$path
     }

@@ -62,6 +62,9 @@ impl Wait {
         }
     }
     pub fn mark(&self) -> Result<()> {
+        #[cfg(feature = "install-test")]
+        std::hint::black_box("SORITYPE_INSTALL_TEST_NO_READY");
+        #[cfg(not(feature = "install-test"))]
         ensure!(unsafe { SetEvent(self.ready.0) } != 0, "준비 신호 실패");
         Ok(())
     }

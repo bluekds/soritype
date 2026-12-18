@@ -217,7 +217,6 @@ pub(crate) fn worker(
     let mut cleaner = Cleaner::new(&settings.replacements);
     let mut history = History::default();
     let mut marked = false;
-    let managed_gpu = engine.device() == crate::runtime::Device::Cuda && settings.model.is_none();
     loop {
         let work = if listening.load(Ordering::Acquire) {
             match rx.recv_timeout(Duration::ZERO) {
@@ -279,11 +278,7 @@ pub(crate) fn worker(
                             .join("dictation-ok");
                         marked = std::fs::create_dir_all(flag.parent().unwrap()).is_ok()
                             && (flag.is_file() || std::fs::File::create_new(flag).is_ok());
-                        if marked
-                            && managed_gpu
-                            && settings.runtime.as_deref()
-                                == Some(crate::update::gpu::target(dir).as_path())
-                        {
+                        if marked {
                             crate::update::gpu::schedule_prune(dir.to_owned());
                         }
                     }

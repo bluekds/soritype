@@ -222,7 +222,13 @@ function Publish-SoriGPU($Root,$Source,$Version,$Action) {
     if ($Action -eq 'Publish') {
         Initialize-SoriLink
         [void][IO.Directory]::CreateDirectory($parent)
-        if ([IO.Directory]::Exists($old) -or [IO.Directory]::Exists($tmp)) {throw '이전 설치 백업을 확인하세요.'}
+        # A previous process may have stopped between the two directory renames.
+        Remove-SoriTree $parent $tmp
+        if ([IO.Directory]::Exists($old)) {
+            if ([IO.Directory]::Exists($dest)) {Remove-SoriTree $parent $old}
+            else {[IO.Directory]::Move($old,$dest)}
+        }
+        [IO.File]::Delete($flag)
         [void][IO.Directory]::CreateDirectory($tmp)
         try {
             $from="$Source\runtime\$Version\win-x64-gpu"

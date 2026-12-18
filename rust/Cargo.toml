@@ -6,6 +6,7 @@ default-run = "soritype"
 
 [features]
 measure = []
+install-test = []
 
 [dependencies]
 anyhow = "1"
@@ -33,3 +34,6 @@ rustls = { version="0.23",default-features=false,features=["ring","std","tls12"]
 lto = true
 codegen-units = 1
 strip = "symbols"
+
+[profile.install-test]
+inherits = "release"

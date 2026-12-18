@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Workspace)
+﻿param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Workspace,[switch]$InstallTest)
 $ErrorActionPreference = 'Stop'
 $bytes = [IO.File]::ReadAllBytes($Exe)
 $needles = [ordered]@{
@@ -11,6 +11,9 @@ $needles = [ordered]@{
 # Latin-1 keeps the byte offsets intact. UTF-16LE strings may start on either parity.
 $latin = [Text.Encoding]::GetEncoding(28591)
 $raw = $latin.GetString($bytes)
+$isTest=$raw.Contains('SORITYPE_INSTALL_TEST_NO_READY')
+if ($isTest -and !$InstallTest) {throw 'install-test build is not distributable'}
+if ($InstallTest -and !$isTest) {throw 'Missing install-test marker'}
 foreach ($marker in 'SORITYPE_BENCH','--fake-mic','clip.pcm') {
     if ($raw.Contains($marker) -or $raw.Contains($latin.GetString([Text.Encoding]::Unicode.GetBytes($marker)))) {
         throw 'Measurement build is not distributable'

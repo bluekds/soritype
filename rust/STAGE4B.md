@@ -4,26 +4,28 @@
 
 Inno Setup 6.7.4, x64 Windows, 앱 패키지 1.6.0-alpha.1 기준이다. 이번 작업은 컴파일과 정적 검사, 분리한 기능 시험까지 진행했다. **설치기·제거기와 실제 앱은 실행하지 않았다.** 현재 출력은 미리보기용이다. Python 1.5.0의 자동 업데이트 목록에 노출할 때는 Cargo 버전을 정식 세 자리 숫자로 올리고 다시 빌드해야 한다. 미리보기 파일의 이름만 바꾸면 안 된다.
 
-작업 폴더의 `.cache/tmp/fix4b/a`와 `b`에 같은 도구·입력·Cargo 캐시로 build.ps1을 두 번 실행했다. 아래 세 파일 모두 두 번의 크기와 SHA-256이 같았다. 다른 PC에서의 클린 빌드는 미검증이다.
+작업 폴더의 `.cache/tmp/finish4b/a`와 `b`에 같은 도구·입력·Cargo 캐시로 build.ps1을 두 번 실행했다. 아래 세 파일 모두 두 번의 크기와 SHA-256이 같았다. 다른 PC에서의 클린 빌드는 미검증이다.
 
 | 파일 | 바이트 | SHA-256 | 내장 파일 |
 |---|---:|---|---:|
-| soritype-setup-1.6.0-alpha.1.exe | 12,487,076 | `94021F625C2CBE957DAA4A6D19375EE1DAFEFC0C71082241605FBED718703278` | 27 |
-| soritype-update-1.6.0-alpha.1.exe | 12,485,972 | `6FC5EBA746287C8B8811EA6FBA2A72D517D54CAAB5E72DF54A90AB57006F0BB4` | 25 |
-| soritype-portable-1.6.0-alpha.1.zip | 12,735,405 | `C078880F5BF0B881ABB9E5D48BC856F951285AF0FA8601D36BD7F3FF81894875` | 24 |
+| soritype-setup-1.6.0-alpha.1.exe | 12,487,876 | `C0A5D33471F2C5D249D268B02AE2FC642DD0DD5DD0D3110E75A625C93E09FF5B` | 27 |
+| soritype-update-1.6.0-alpha.1.exe | 12,486,745 | `B5CF9CA3D4E3B5D131AF3B5E71E0A4C929F5516AD3816409EDEF515A4CDB9225` | 25 |
+| soritype-portable-1.6.0-alpha.1.zip | 12,735,818 | `C7A44A0E6DAAC320FBEFBA2F9C8896C4729B31A9B298982162E5BE3F258DCE13` | 24 |
 
-- 공통 24개(35,218,120 B)는 exe, ORT 코어와 shared, VC DLL 4개, PortAudio, manifest, 설치 지원 파일 3개, 고지 9개, Silero와 모델 고지 2개다. 업데이트에는 설치 표식 `soritype.install`이 추가되고 신규 설치에는 기본 사전과 루트 setup.cmd도 들어간다. portable에는 설치 표식이 없다. ASR 가중치·Python·GPU DLL·측정용 바이너리는 세 파일 모두에 넣지 않았다.
+- 공통 24개(35,220,383 B)는 exe, ORT 코어와 shared, VC DLL 4개, PortAudio, manifest, 설치 지원 파일 3개, 고지 9개, Silero와 모델 고지 2개다. 업데이트에는 설치 표식 `soritype.install`이 추가되고 신규 설치에는 기본 사전과 루트 setup.cmd도 들어간다. portable에는 설치 표식이 없다. ASR 가중치·Python·GPU DLL·측정용 바이너리는 세 파일 모두에 넣지 않았다.
 - `installer/check-packages.py`는 Inno 6.7 헤더의 CRC를 확인하고 LZMA 메타데이터를 풀어 목적지 문자열, 파일 수, 원본 크기와 SHA-256 레코드를 비교한다. 실행 파일의 실제 추출 동작은 따로 시험해야 한다. ZIP은 항목별 내용을 직접 읽어 대조했다. `payload.json`, `setup-list.txt`, `update-list.txt`, `*-build.log`는 검수용이므로 배포하지 않는다.
-- `-Version 0.0.0` 거부, Rust `-UpdateOnly` 별도 컴파일과 목록 검사, Python `-Python -UpdateOnly` 빌드(1.5.0, 4,045,963 B)도 통과했다. 업데이트 상한은 67,108,864 B다. Python 전체판 빌드는 이번에 실행하지 않았다.
-- Rust 기본 77개, 재생 ID 75개, 기존 별도 6개와 manifest·기동 비용, GitHub 목록 GET 통과. 숨김 창 96/120/144/192 DPI 잘림 0, 타이머·창 1→0, GDI/USER 17/7→17/7. fmt, clippy 전체 기능, release 경로 검사, CPU·CUDA smoke 통과. 기록은 `.cache/tmp/fix4b/`에 있다.
+- `-Version 0.0.0` 거부, Rust `-UpdateOnly` 별도 컴파일과 목록 검사, Python `-Python -UpdateOnly` 빌드(1.5.0, 독립 검수 시 4,045,903 B)도 통과했다. Python 판은 재현 빌드 대상이 아니다. 업데이트 상한은 67,108,864 B다. Python 전체판 빌드는 이번에 실행하지 않았다.
+- Rust 기본 77개, 재생 ID 75개, 기존 별도 6개와 manifest·기동 비용, GitHub 목록 GET 통과. 숨김 창 96/120/144/192 DPI 잘림 0, 타이머·창 1→0, GDI/USER 17/7→17/7. fmt, clippy 전체 기능, release 경로 검사, CPU·CUDA smoke 통과. 기록은 `.cache/tmp/finish4b/`에 있다.
 - `installer/test-logic.ps1`은 가짜 경로(한글·공백·대괄호), 타 설치·인자 구별, 링크·Run 소유 판정과 옵션 변환(PowerShell), 실제 임시 GPU 하드 링크·교체·복구, 읽기 전용 파일·잠금 해제 후 재시도, 합성 모델 폴더와 ZIP, 두 번째 배치 실패 및 필수 파일 누락 시 보존을 확인했다. 실제 COM·레지스트리와 Pascal 코드를 실행한 시험은 아니다.
 - GPU 단독 업데이트 경로는 별도 임시 폴더에서 4a의 공개 v1과 개발 DLL·라이선스 파일로 확인했다. 기존 라이브러리가 없으면 `--runtime-only reuse`가 종료 13과 `consent_required`를 반환했다. 임시 이전 버전 아래에 검증된 멤버를 연결하자 다운로드 없이 자식 CUDA 자체 시험 및 새 runtime 게시가 종료 0으로 완료됐다.
+
+- 마무리 검수 N1~6에서 시험용 업데이트 `TEST-ONLY-no-ready-1.6.0-alpha.1.exe`(12,487,061 B, SHA-256 `B507D6214EFE64F7FACC34F8BAB2F92CA37A6ABA73E39F5D76256148F150A632`)를 별도로 컴파일했다. 일반 check-paths와 배포 출력 폴더 지정은 모두 거부됐다. test-logic으로 중단된 GPU 교체와 미완료 Commit을 복구했고 공간 검사 순서와 단일 확인 문구는 소스에서 검사했다. 실제 공간 부족·제거 동작과 120초 대기는 미검증이다.
 
 ## 검수 반영과 복구 범위
 
 - **opus I1, M5~7, M14 / agy 중요 1·3**. 설치 표식이 남은 등록 경로라면 exe가 격리된 상태에서도 업데이트한다. 경로까지 사라졌으면 전체 setup으로 빈 폴더에서 시작한다. 다른 파일이 든 미확인 폴더는 거부한다. CPU 자체 시험과 앱 ready 대기에는 각각 120초를 준다. [Files] 시작부터 기존 설치 전체에 대해 빌드 때 생성한 대상 목록으로 복구한다. 기존 파일은 백업에서 되돌리고 원래 없던 파일은 지운다. 표식·Silero·고지·지원 스크립트·시험 기록도 포함한다. 변경한 링크만 원본 바이트로 되돌리고 Run 값과 부재도 복구한다. 복구 오류는 기록하고 혼합된 앱을 실행하지 않는다. 신규 설치의 첫 실행 실패는 설치 완료와 앱 시작 실패를 나눠 안내한다. 강제 전원 차단과 Inno 자체 제거 등록 이력까지 되감는 기능은 없다.
-- **opus I2 / agy 중요 2**. 다운로드 직전과 [Files] 진입 전에 tmp와 app 볼륨의 여유 공간을 검사한다. 기존 설치분은 이미 가용량에서 빠져 있다. 각 위치 기본 96 MiB에 새 모델이면 임시 1,280 MiB(압축·해제), 최종 640 MiB를 더한다. GPU면 추가로 임시 2,432 MiB(wheel·DLL), 최종 1,408 MiB(복사 대체 포함)를 잡는다. 같은 볼륨은 합산하고 두 번째 검사 때 이미 점유한 임시 다운로드분은 다시 더하지 않는다. 링크를 쓸 수 있는 시스템에서는 보수적인 상한이다. Rust도 모델·wheel을 받기 전에 잔여량을 검사하고 부족하면 9로 끝난다.
-- **opus I3 / agy 사소 3**. 이전 runtime이 없어도 재사용 후보 탐색을 계속한다. GPU 폴더를 같은 볼륨에서 파일별 하드 링크로 구성하고 실패하면 복사한다. 같은 버전 재설치 백업은 게시 실패 때 되돌린다. 다른 구버전은 새 관리형 GPU로 실제 글을 입력한 뒤에만 저우선 스레드의 단일 prune 함수로 정리한다.
+- **opus I2 / agy 중요 2**. 다운로드 직전과 [Files] 진입 전에 tmp와 app 볼륨의 여유 공간을 검사한다. 기존 설치분은 이미 가용량에서 빠져 있다. 각 위치 기본 96 MiB에 새 모델이면 임시 1,280 MiB(압축·해제), 최종 640 MiB를 더한다. 신규 GPU 또는 download 동의 시 추가로 임시 2,432 MiB(wheel·DLL), 최종 1,408 MiB(복사 대체 포함)를 잡는다. 같은 볼륨은 합산하고 두 번째 검사 때 이미 점유한 임시 다운로드분은 다시 더하지 않는다. 기존 GPU의 reuse 단계와 그 뒤 파일 복사는 기본량만 검사한다. 종료 13 후 download 동의 시 큰 용량을 다시 검사한다. Rust도 모델·wheel을 받기 전에 잔여량을 검사하고 부족하면 9로 끝난다.
+- **opus I3 / agy 사소 3**. 이전 runtime이 없어도 재사용 후보 탐색을 계속한다. GPU 폴더를 같은 볼륨에서 파일별 하드 링크로 구성하고 실패하면 복사한다. 같은 버전 재설치 백업은 게시 실패 때 되돌린다. 이전 게시가 중단되면 남은 .installer-new를 지우고 현재 폴더가 없을 때 .installer-old를 복구한다. 현재 폴더가 있으면 미완료 Commit을 정리한다. 설치판에서 CPU·GPU 어느 쪽이든 글 입력에 성공하면 저우선 스레드에서 구버전 관리형 GPU 폴더와 그 뒤 빈 버전 폴더만 정리한다. 현재 버전은 보존한다.
 - **opus I4, M8·9·13 / agy 중요 4**. 제거기에 지원 스크립트 원본을 내장해 임시 경로에서 실행한다. 설정·사전·개인 모델 삭제 안내와 확인 뒤 앱을 종료한다. Win32 긴 경로로 읽기 전용을 풀고 정션을 따라가지 않는다. 잠긴 항목은 잠금을 풀고 재시도한다.
 - **agy 중요 5 / opus M11**. 프로세스·링크·Run의 소유 판정은 paths.ps1에서 같은 절대 경로와 CommandLineToArgvW를 쓴다. Python 인터프리터 옵션은 제거하고 --type, --no-space, --no-clean, --verbose, --model, --device, --settings, --log, --replacements, --threads, --mic, --hold, --restore-delay, --key, --toggle만 넘긴다. 모르는 옵션·단발성 명령·따옴표나 제어 문자가 든 Python 값은 버린다. 기존 Rust 인자는 유지한다. 실제 COM·Run 변경과 복구는 아래 4·6번에서 필수로 확인한다.
 - **opus M1~4 / agy 사소 1**. rust/target.ps1에서 호출자의 CARGO_TARGET_DIR를 우선한다. 빌드 작업 폴더는 finally에서 정리한다. 텍스트 줄바꿈, PE 재현 링크 옵션, 파일과 ZIP 시각을 고정했다. -Python은 1.5.0 당시 고지를 별도로 사용한다. 게시본과 동일한 서명·압축 바이트를 보증하지 않는다.
@@ -52,43 +54,296 @@ $env:TEMP=$env:TMP="$f\.cache\tmp"
 $env:CARGO_TARGET_DIR="$env:TEMP\soritype-target"
 $env:PYTHONDONTWRITEBYTECODE=1
 $env:CUDA_CACHE_DISABLE=1
-$out="$env:TEMP\fix4b\a"
+$out="$env:TEMP\finish4b\a"
 $ver='1.6.0-alpha.1'
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\test-logic.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Version $ver -Out $out
 if ($LASTEXITCODE) { throw 'build failed' }
 & "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" $out $ver
-$second="$env:TEMP\fix4b\b"
+$second="$env:TEMP\finish4b\b"
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Version $ver -Out $second
 if ($LASTEXITCODE) { throw 'second build failed' }
 & "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" $second $ver
 foreach ($file in Get-ChildItem -LiteralPath $out -Filter 'soritype-*') {
     if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path $second $file.Name)).Hash) {throw $file.Name}
 }
-powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Version $ver -UpdateOnly -Out "$env:TEMP\fix4b\update"
-& "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" "$env:TEMP\fix4b\update" $ver --update-only
-powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Python -UpdateOnly -Out "$env:TEMP\fix4b\legacy"
+powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Version $ver -UpdateOnly -Out "$env:TEMP\finish4b\update"
+& "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" "$env:TEMP\finish4b\update" $ver --update-only
+powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Python -UpdateOnly -Out "$env:TEMP\finish4b\legacy"
 ```
 
 Rust 회귀 검사는 `rust/STAGE4A.md`의 재실행 블록을 따른다. 측정용 빌드 후 배포 빌드를 다시 만들어야 한다. --ignored는 문서에 지정한 대상에 한정한다.
 
-## 작업반장의 실제 시험 절차
+## 실제 시험 절차 (N1)
 
-**사용자와 일정을 잡은 뒤 별도 Windows 테스트 사용자 또는 VM 스냅샷을 권장한다.** 폴더만 달리해도 HKCU의 같은 AppId, Run, 시작 메뉴, 바탕 화면, 세션 mutex는 공유된다. 실제 등록 설치가 있는 계정에서 다른 /DIR로 덮어쓰지 않는다. 각 유형은 깨끗한 상태에서 시작한다. 마이크·입력·클립보드 시험은 추가 동의를 받은 경우에만 한다.
+### 내일 필수 묶음 · 약 2~2.5시간
 
-별도 계정은 시험 계정이 읽을 수 있는 패키지 사본과 그 계정의 `%LOCALAPPDATA%\soritype-install-test\<유형>`을 쓴다. NVIDIA는 실물 GPU가 연결된 PC에서 한다. 기존 계정은 등록 설치가 없을 때만 진행한다. 모든 유형마다 테스트 전 스냅샷을 만들고 유형 종료 시 초기화한다. 같은 계정이라면 HKCU의 Run\\soritype 값과 형식·부재, Uninstall\\{6C1E2B7A-4F0D-4C8E-9B3A-50524F494E54}_is1의 InstallLocation·DisplayVersion, 앱·시작 메뉴·바탕 화면 링크 원본과 전체 파일 목록을 따로 보관한다. 시험과 무관한 Run 값은 건드리지 않는다.
+100 Mbps·NVMe에서 준비 15분, CPU 25분, GPU 25분, Python 1.5.0 직행 30분, 잠금·제거와 정리 30~50분을 잡는다. 구판 전체 설치 파일을 미리 준비한다. 각 유형은 같은 계정에서 한 번에 하나만 진행한다. 아래 명령은 설치·제거, 실제 단축키 훅과 시작 메뉴·레지스트리 변경을 수반한다. 사용자와 정한 시간에만 실행한다. 키 주입·녹음·붙여넣기는 이 묶음에 없다.
 
-1. 사용자 Python 앱은 트레이로 정상 종료한다. 원래 실행 명령과 시작 위치를 기록한다. 테스트 계정의 Run·제거 키와 링크를 확인한다. 임시 설치 위치는 작업 폴더 아래 `.cache\tmp\install-test\<유형>`으로 하고 한글·공백·대괄호를 포함한 경로도 시험한다. 각 실행에 `/LOG="<시험 폴더 밖의 로그 경로>"`를 준다. 등록 위치, 설정, 사전, 모델 SHA-256과 링크의 대상·인자·아이콘·작업 위치를 직전과 비교한다. 앱 가동 후 update_* 자동 기록은 구분한다.
-2. **신규 CPU** (100 Mbps에서 약 2~4분). setup에 /DIR을 주고 CPU를 선택한다. 파일별·누적 진행률·시도 수와 취소 코드 7을 확인한다. 같은 볼륨과 분리한 볼륨 각각 공간이 부족하면 필요량을 표시하고 받기 전에 멈춰야 한다. 무인 신규 설치는 /MERGETASKS="!autostart,!desktopicon"으로 보조 창과 두 항목이 없는지 확인한다. 취소 시 제거 키·링크·Run과 새 설치가 남지 않는지 확인한 후 다시 시도한다. int8만 있고 Silero와 고지가 있는지, 자동 실행 기본 켬·바탕 화면 기본 끔인지 확인한다. 수동 실행을 선택하면 설정이 열리고 트레이와 ready가 정상이어야 한다. 선택하지 않으면 실행하지 않아야 한다.
-3. **신규 NVIDIA** (약 4~8분). 같은 절차로 GPU를 선택해 최대 약 1.45 GB를 받는 데 동의한다. GPU 모델 한 종류와 버전별 runtime만 확인한다. 장치 미지원 또는 CUDA 실패 시 CPU 추가 전송에 동의하기 전에 멈추는지 확인한다. 실패·취소 후 재시도도 확인한다.
-4. **Python 1.5.0 직행** (구판 준비 별도, 전환 약 1~3분). 이전 정식 setup 또는 `-Python` 전체 빌드를 설치하고 사용자 변경 사전과 가짜 설정을 준비한다. 한 링크는 지우고 다른 링크는 아이콘을 바꾼다. Run 유무와 Run만 있는 경우, -u -s 및 공백 있는 --model, --device cpu, 알 수 없는 인자를 섞은 경우를 나눠 시험한다. 먼저 잘못된 /DIR 거부를 확인하고, 정확한 설치본에 update를 `/SILENT /SP- /NOCANCEL /relaunch=1`로 실행한다. 기존 설치 위 setup도 별도 복제 상태에서 시험한다. Python을 끄고 CPU 시험이 성공한 뒤 새 exe로 전환해야 한다. 모델 전송 0, 기존 파일·툴·설정·사전 보존, 링크·Run 소유권, 설정 창 없이 ready를 확인한다. 다른 경로의 앱이 mutex를 가진 경우에는 그 앱을 끄지 않고 중단해야 한다.
-5. **Rust 재업데이트** (약 1~3분, 필요한 wheel 전송 시간 별도). CPU 설치와 GPU 전용 설치 각각에서 재실행한다. exe를 격리한 뒤 표식만으로 복구하고 폴더까지 없애면 빈 경로에서 전체 설치한다. 같은 볼륨일 때 구·신 DLL의 파일 ID를 비교한다. 첫 GPU 받아쓰기 성공 전후의 구버전 보존·정리는 별도 동의 후 확인한다. GPU 전용은 int8을 새로 받지 않고 이전 DLL을 재사용해야 한다. 임시 복제본에서 필요한 DLL을 빼면 무인 업데이트는 전송 없이 중단하고 기존 앱을 다시 켜야 한다. 수동은 추가 전송 동의를 확인한다. 로그인·업데이트 자동 실행에서 설정 창이 열리지 않는지 확인한다.
-6. **실패 복귀** (사례별 1~3분). Python과 Rust 양쪽에서 [Files] 도중 DLL 잠금·취소를 유도한다. 원본 파일 해시·표식 유무·링크·Run과 임시 GPU 백업 정리를 비교한다. Python 복귀 직후 재업데이트도 시험한다. 테스트 사본에서만 int8의 vocab.json을 임시 이동해 사전 실패를 유도하고 [Files] 전후의 파일과 등록이 같은지 확인한 뒤 원복한다. 준비 실패는 시험 세션에서만 기존 ready 이벤트를 별도로 만든 상태로 유도한다. 시간 초과는 시험용 빌드에서 ready 신호를 생략해 확인한다. 120초 뒤 설치기가 시작한 자식만 정리되고 기존 링크·Run과 옛 앱이 돌아오는지 확인한다. 준비 성공 후에만 정상 상태로 간주한다. 문제가 있으면 스냅샷으로 복귀한다.
-7. **제거** (약 1~3분). 설정·사전·개인 모델을 미리 백업한다. 제거 취소 때 앱이 계속 도는지 확인한다. 실제 uv 정션이 있는 이전 설치에서 runtime/setup.ps1 부재, 260자 초과, 읽기 전용, 파일 잠금 후 해제·재시도를 각각 시험한다. 테스트 경계 안의 별도 디렉터리를 가리키는 하위 정션과 표식 파일, 다른 설치를 가리키는 링크·Run도 시험한다. Windows 앱 제거로 두 앱 종료와 등록·소유 링크·모델·runtime·캐시 제거를 확인한다. 정션 대상과 타 설치 항목은 살아 있어야 한다. 각 유형 뒤 스냅샷 또는 별도 테스트 계정을 초기화하고 원 사용자 세션에서 원래 명령으로 Python 앱을 다시 켠다.
+| 같은 계정의 위험 | 예방과 원복 |
+|---|---|
+| 개발 앱 mutex | 첫 사례만 켜 둔다. 이후 트레이로 종료하고 마지막에 원래 run_dictate.cmd를 다시 실행한다. |
+| 같은 AppId 및 제거 이력 | InstallLocation이 정확히 해당 시험 폴더일 때만 제거한다. 유형마다 제거 키·Run·링크가 모두 없어야 다음으로 넘어간다. |
+| 자동 실행 | 무인 신규 설치는 /MERGETASKS="!autostart,!desktopicon"을 준다. 재부팅·로그아웃을 피하고 인자 시험의 Run은 제거 직후 다시 조회한다. |
+| 시작 메뉴·바탕 화면 | 시험 폴더 안의 대상을 가리키는 링크만 제거한다. |
+| 키 훅·클립보드 | ready 대기 중 키보드와 마이크를 사용하지 않는다. 확인 후 시험 앱은 트레이로 종료한다. |
+| ready 이벤트 | 별도 핸들은 finally에서 닫는다. 이전 시험 프로세스를 남기지 않는다. |
+| 정션 | 대상은 시험 루트 아래 junction-target으로 한정하고 링크 자체만 해제한다. |
+| 공간 | 설치·임시 볼륨 여유 10 GB 이상 권장. 전체 GPU 설치와 구판을 겹치지 않는다. |
+| 등록 정보 복구 | Run·Uninstall을 먼저 내보낸다. 전체 reg 파일을 일괄 병합하면 다른 앱의 변경도 되돌리므로 대조용으로만 둔다. |
 
-**공통 원복(agy 사소 5)**. 시험 경로가 일치하는 프로세스만 종료하고 시험 설치의 `unins000.exe /VERYSILENT /SUPPRESSMSGBOXES`를 실행한다. 실패하면 VM 스냅샷으로 복귀한다. 수동 복구 시 시험 경로를 가리키는 제거 키, Run 값과 링크만 정리한다. 정션 자체를 먼저 해제하고 대상의 keep.txt가 보존됐는지 확인한다. 백업한 원래 값과 링크를 복원하고 시험 앱과 ready·mutex가 남지 않았는지 확인한다. 원래 사용자의 작업 폴더에서 원래 명령(run_dictate.cmd 등)으로 재시작한다.
+#### 준비 및 공통 명령
 
-시간은 네트워크와 디스크에 따른 추정이다. Win10/11, 실제 자동 업데이트 버튼, 부팅 직후의 120초 예산과 1.5.0 uv 정션 제거는 미검증이다. 준비 신호 실패 시 설치 등록 정보까지 완전히 복원하지 않으므로 실제 배포 전 반드시 격리된 상태에서 확인한다.
+일반 권한 Windows PowerShell 한 창에서 실행한다. <작업 폴더>는 finetune 폴더다. 현재 원복 목표는 **제거 키, Run의 soritype 값, 시작 메뉴·바탕 화면 링크 모두 없음**이다. 사전 조회가 다르면 중단하고 별도 계정 또는 VM에서 진행한다. 이때 패키지는 시험 계정이 읽을 수 있는 위치에 복사하고 시험 폴더는 그 계정의 쓰기 가능한 위치에 둔다.
+
+```powershell
+$ErrorActionPreference='Stop'
+$f=(Resolve-Path '<작업 폴더>').Path
+$dev="$f\dist\soritype"
+$t="$f\.cache\tmp\install-test"
+$b="$t\backup"
+$logs="$t\logs"
+New-Item -ItemType Directory -Force -Path $b,$logs | Out-Null
+$pkg="$f\.cache\tmp\finish4b\a"
+$setup="$pkg\soritype-setup-1.6.0-alpha.1.exe"
+$update="$pkg\soritype-update-1.6.0-alpha.1.exe"
+$legacy="$t\packages\soritype-setup-1.5.0.exe"
+$cv='Software\Microsoft\Windows\CurrentVersion'
+$uk="HKCU:\$cv\Uninstall\{6C1E2B7A-4F0D-4C8E-9B3A-50524F494E54}_is1"
+$rk="HKCU:\$cv\Run"
+$links=foreach($k in 'Programs','DesktopDirectory'){
+    Join-Path ([Environment]::GetFolderPath($k)) 'soritype 받아쓰기.lnk'
+}
+function Assert-SoriClean {
+    if ((Test-Path -LiteralPath $uk) -or
+        ((Test-Path -LiteralPath $rk) -and ((Get-Item $rk).GetValueNames() -contains 'soritype')) -or
+        ($links | Where-Object {Test-Path -LiteralPath $_})) {throw '제거 키·Run·링크 확인 필요'}
+}
+Assert-SoriClean
+foreach($key in 'Run','Uninstall'){
+    if(Test-Path "HKCU:\$cv\$key"){
+        reg.exe export "HKCU\$cv\$key" "$b\$key.reg" /y
+        if($LASTEXITCODE){throw '백업 실패'}
+    }
+}
+Get-PSDrive -PSProvider FileSystem
+Get-FileHash -LiteralPath $setup,$update,$legacy
+function Invoke-SoriCase($exe,$tag,$options) {
+    $line=$options+' /LOG="'+$logs+'\'+$tag+'.log"'
+    $p=Start-Process -FilePath $exe -ArgumentList $line -PassThru
+    $p.WaitForExit()
+    "$tag exit=$($p.ExitCode)"
+}
+function Assert-SoriLocation($dir) {
+    $where=(Get-ItemPropertyValue -LiteralPath $uk -Name InstallLocation).TrimEnd('\')
+    if ($where -ne $dir -or $dir -notin "$t\cpu","$t\gpu","$t\py") {throw '시험 경로 불일치'}
+}
+function Undo-SoriCase($dir,$tag) {
+    Assert-SoriLocation $dir
+    Invoke-SoriCase "$dir\unins000.exe" $tag '/VERYSILENT /SUPPRESSMSGBOXES'
+    Assert-SoriClean
+}
+function Test-SoriReady {
+    $h=[Threading.EventWaitHandle]::OpenExisting('Local\soritype_ready')
+    try {if (!$h.WaitOne(0)) {throw 'ready 실패'}} finally {$h.Dispose()}
+}
+$silent='/VERYSILENT /SP- /SUPPRESSMSGBOXES /MERGETASKS="!autostart,!desktopicon"'
+$upArgs='/SILENT /SP- /NOCANCEL /relaunch=1 /MERGETASKS="!autostart,!desktopicon"'
+```
+
+구판은 실제 정식 1.5.0 전체 파일을 위 $legacy 위치에 두고 출처와 크기를 대조한다. 백업에는 다른 프로그램 정보도 있으므로 외부에 공유하지 않는다. 각 실행 직후 종료 코드와 로그를 검사한다. 정상 설치는 0이어야 하며 준비 실패 복귀 여부는 코드 외에 파일과 링크까지 확인한다.
+
+#### 1. 다른 사본 중단 → 개발 앱 종료
+
+```powershell
+$d="$t\mutex"
+Invoke-SoriCase $setup mutex ($silent+' /DIR="'+$d+'"')
+Assert-SoriClean
+```
+
+개발 앱이 켜진 상태에서 다른 앱 종료 안내와 설치 중단, 모델 전송 없음, 개발 트레이 유지가 정상이다. 예기치 않게 설치되면 다음 단계로 넘어가지 말고 아래 공통 원복을 따른다. 이제 개발 앱을 트레이에서 종료한다. 이후 중단하더라도 마지막 개발 앱 재실행까지 마친다.
+
+#### 2. CPU 기본·취소 → Rust CPU 업데이트 → 파일 잠금·제거 재시도
+
+```powershell
+$d="$t\cpu"
+Invoke-SoriCase $setup cpu-cancel ('/DIR="'+$d+'"')
+Assert-SoriClean
+Invoke-SoriCase $setup cpu-new ('/DIR="'+$d+'"')
+Assert-SoriLocation $d
+Test-SoriReady
+```
+
+첫 실행은 CPU 받기 중 취소 후 마법사도 닫는다. 로그와 진행률, 취소 7, 폴더가 없거나 비었는지 확인한다. 두 번째는 CPU 기본값, 자동 실행 켬·바탕 화면 끔, 실행 선택으로 설정 창과 트레이, int8만 설치, Silero·고지를 확인한다. 앱을 트레이로 종료한다.
+
+```powershell
+Invoke-SoriCase $update cpu-update $upArgs
+Test-SoriReady
+```
+
+모델 전송이 없고 설정 창이 열리지 않아야 한다. 시험 앱을 트레이에서 종료한 다음 실행한다. 잠금은 읽기 공유만 허용해 사전 백업은 되지만 [Files] 덮어쓰기는 실패하게 한다.
+
+```powershell
+$files=@("$d\soritype.exe","$d\soritype.install","$d\runtime\onnxruntime.dll","$d\replacements.txt",$links[0])
+$before=Get-FileHash -LiteralPath $files
+$lock=[IO.File]::Open("$d\runtime\onnxruntime.dll",'Open','Read','Read')
+try {Invoke-SoriCase $update cpu-lock '/SP-'} finally {$lock.Dispose()}
+Compare-Object $before (Get-FileHash -LiteralPath $files) -Property Path,Hash
+Assert-SoriLocation $d
+```
+
+잠금 오류에서 **중단**을 고른다. 로그에서 [Files] 진입 후 중단을 확인하고 해시 차이가 없고 Run·링크가 유지되는지 본다. 같은 버전이라 실패가 나지 않으면 다른 버전으로 나중에 다시 시험한다. 이어 제거기를 열어 안내가 한 번인지 보고 먼저 취소한다. 그다음 시험 캐시를 잠그고 제거에 동의한 뒤 잠금을 풀고 재시도한다.
+
+```powershell
+Invoke-SoriCase "$d\unins000.exe" remove-cancel '/NORESTART'
+Assert-SoriLocation $d
+New-Item -Type Directory -Force "$d\.cache" | Out-Null
+$lock=[IO.File]::Open("$d\.cache\locked.test",'CreateNew','Write','None')
+try {Invoke-SoriCase "$d\unins000.exe" remove-lock '/NORESTART'} finally {$lock.Dispose()}
+Undo-SoriCase $d remove-retry
+```
+
+#### 3. NVIDIA 기본 → Rust GPU 재사용 → 일반 제거
+
+```powershell
+$d="$t\gpu"
+Invoke-SoriCase $setup gpu-new ('/DIR="'+$d+'"')
+Assert-SoriLocation $d
+Test-SoriReady
+$dll="$d\runtime\1.6.0-alpha.1\win-x64-gpu\onnxruntime_providers_cuda.dll"
+fsutil.exe file queryfileid $dll
+```
+
+수동 NVIDIA 선택과 전송에 동의한다. gpu_int8만 설치되고 설정에서 GPU 사용을 확인한 뒤 트레이에서 종료한다.
+
+```powershell
+Invoke-SoriCase $update gpu-update $upArgs
+Test-SoriReady
+fsutil.exe file queryfileid $dll
+Get-ChildItem -Force "$d\runtime\1.6.0-alpha.1"
+```
+
+같은 NTFS 볼륨에서는 재사용 DLL의 ID 유지, 추가 전송·설정 창·.installer-old·.installer-new 없음이 정상이다. 트레이로 종료한 다음 일반 제거한다.
+
+```powershell
+Assert-SoriLocation $d
+Invoke-SoriCase "$d\unins000.exe" gpu-remove '/NORESTART'
+Assert-SoriClean
+```
+
+#### 4. 1.5.0 인자 있는 링크와 Run → Rust 직행
+
+```powershell
+$d="$t\py"
+Invoke-SoriCase $legacy py-new ($silent+' /DIR="'+$d+'"')
+Assert-SoriLocation $d
+$sh=New-Object -ComObject WScript.Shell
+$l=$sh.CreateShortcut($links[0])
+if(!$l.TargetPath.StartsWith("$d\",[StringComparison]::OrdinalIgnoreCase) -or !$l.Arguments.Contains('dictate.py')){throw '시험 링크 아님'}
+$l.Arguments+=' --device cpu --type'
+$l.Save()
+if(!(Test-Path -LiteralPath $rk)){throw 'Run 키가 없어 중단'}
+if((Get-Item $rk).GetValueNames() -contains 'soritype'){throw '예상 밖의 기존 Run'}
+New-ItemProperty -LiteralPath $rk -Name soritype -PropertyType String -Value ('"'+$l.TargetPath+'" '+$l.Arguments)
+$files=@("$d\replacements.txt","$d\models\int8\encoder.onnx","$d\models\int8\decoder.onnx")
+$before=Get-FileHash -LiteralPath $files
+Invoke-SoriCase $update py-direct $upArgs
+Test-SoriReady
+Compare-Object $before (Get-FileHash -LiteralPath $files) -Property Path,Hash
+$sh.CreateShortcut($links[0]) | Select-Object TargetPath,Arguments,WorkingDirectory,IconLocation
+Get-ItemPropertyValue -LiteralPath $rk -Name soritype
+```
+
+구판 설치 중 인터넷 연결과 패키지 설치 종료를 확인한다. 구판 설치기와 새 앱이 같은 위치에 있고 모델 재전송과 차이가 없으며 링크·Run 모두 시험 exe와 --device cpu, --type을 가리켜야 한다. 설정 창은 자동으로 열리지 않는다. 구판 .venv와 .python이 보존되는지 확인한다. 시험 앱 종료 후 원복한다. 실제 uv 정션의 경계·잠금 변형은 나중 묶음에서 추가 확인한다.
+
+```powershell
+Undo-SoriCase $d py-remove
+```
+
+#### 공통 원복과 개발 앱 재시작 · 중단해도 필수
+
+시험 앱을 트레이에서 종료하고 해당 시험 폴더의 제거기를 우선 쓴다. 잠금이 있으면 해제한 뒤 다시 실행한다. 다음은 제거기가 실패해 잔여 등록만 정리할 때의 명령이다. $d는 직전 사례에서 사용한 정확한 경로다. 다른 앱의 등록이나 시험 경계 밖 파일은 그대로 둔다. 재설치·재시도가 필요하면 수동 등록 정리 전에 마친다.
+
+```powershell
+if ($d -notin "$t\mutex","$t\cpu","$t\gpu","$t\py"){throw '시험 경계 밖'}
+if (Test-Path -LiteralPath $uk) {
+    $loc=(Get-ItemPropertyValue -LiteralPath $uk -Name InstallLocation).TrimEnd('\')
+    if ($loc -ne $d) {throw '다른 설치'}
+    Remove-Item -LiteralPath $uk -Recurse
+}
+. "$dev\installer\runtime\paths.ps1"
+$line=Get-ItemPropertyValue -LiteralPath $rk -Name soritype -ErrorAction SilentlyContinue
+if ($line -and (Test-SoriRun $d $line)){Remove-ItemProperty -LiteralPath $rk -Name soritype}
+$sh=New-Object -ComObject WScript.Shell
+foreach ($p in $links) {
+    if(Test-Path -LiteralPath $p){
+        $l=$sh.CreateShortcut($p)
+        if (Test-SoriRun $d ('"'+$l.TargetPath+'" '+$l.Arguments)){Remove-Item -LiteralPath $p}
+    }
+}
+```
+
+모든 시험 종료 시 잔여 시험 프로세스가 없고 등록 세 항목이 없는지 확인한다. 수동 정리 후에도 시험 폴더에 사본이 남으면 로그와 백업을 보존하고 정션을 확인한 뒤 해당 시험 폴더만 정리한다. 아래 복귀 명령은 오류가 났어도 생략하지 않는다. 개발 앱이 이미 켜져 있는 첫 사례 중단 때만 중복 실행을 피한다.
+
+```powershell
+try { Assert-SoriClean } finally {
+    Push-Location $dev
+    try { & .\run_dictate.cmd } finally { Pop-Location }
+}
+```
+
+개발 앱의 원래 트레이와 준비 안내를 확인한다. 예상과 다른 항목은 백업과 대조하고 남의 값은 바꾸지 않는다.
+
+### 나중 묶음 · 전체 사례 합계 약 4~6시간
+
+위 준비 블록과 같은 세션에서 각 유형을 독립적으로 설치한다. 시험 앱을 종료한 뒤 매번 Undo-SoriCase와 공통 원복으로 끝낸다.
+
+- **공간 부족**. 관리자 권한으로 준비한 소형 VHD가 필요하다. 별도 계정이나 VM에서 임시·설치 볼륨을 같게, 다시 다르게 두고 CPU·GPU 신규 설치를 반복한다. 다운로드 전과 파일 복사 전 필요량 표시를 확인한다. 기존 GPU reuse는 기본 96+96 MiB만 검사하고 종료 13 뒤 수동 download 동의 시 추가 검사하는지 본다. VHD는 시험 뒤 분리한다.
+- **제거 경계**. 실제 1.5.0 uv 환경과 260자 초과 경로, 읽기 전용, 지원 스크립트 부재, 타 설치 링크와 Run을 각각 시험한다. 정션은 아래처럼 시험 안쪽의 별도 대상만 사용한다. 제거 후 keep.txt와 타 설치 항목이 살아 있어야 한다.
+- **추가 설치·전환**. CPU 무인 설치와 수동 실행 미선택, 지원하지 않는 GPU와 실패 후 CPU 동의, 잘못된 /DIR, Run 없음·Run만 있음, setup으로 이전, exe 격리·등록 폴더 삭제, GPU DLL 누락 무인 중단과 수동 동의, vocab.json 누락 시 [Files] 진입 전 복귀, Python과 Rust 각각 파일 복사 중 취소를 시험한다. 별도 사용자 동의 후에만 CPU·GPU 받아쓰기 성공 전후의 구버전 정리와 현재 버전 보존을 확인한다.
+
+```powershell
+$d="$t\cpu"
+Invoke-SoriCase $setup later-cpu ($silent+' /DIR="'+$d+'"')
+Assert-SoriLocation $d
+New-Item -Type Directory -Force "$t\junction-target","$d\.cache" | Out-Null
+Set-Content -LiteralPath "$t\junction-target\keep.txt" -Value 'keep'
+New-Item -ItemType Junction -Path "$d\.cache\external" -Target "$t\junction-target"
+Get-ChildItem -LiteralPath $d -Recurse -Force -Attributes ReparsePoint
+Undo-SoriCase $d later-junction
+Get-Content -LiteralPath "$t\junction-target\keep.txt"
+```
+
+#### ready 시간 초과 시험 전용 빌드
+
+배포와 다른 Cargo 프로필과 폴더를 쓴다. 저장소 루트에서 다음을 실행한다. -InstallTest는 -UpdateOnly만 허용하고 -Out이나 -Python을 거부한다. 별도 검사 모드에서는 시험 표식이 반드시 있어야 하고 일반 check-paths.ps1은 표식이 있으면 실패한다. 이 파일은 배포하지 않는다.
+
+```powershell
+Set-Location $dev
+$env:CARGO_TARGET_DIR="$f\.cache\tmp\soritype-target"
+powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -InstallTest -UpdateOnly
+if ($LASTEXITCODE) {throw '시험 빌드 실패'}
+$testUpdate="$t\packages-no-ready\TEST-ONLY-no-ready-1.6.0-alpha.1.exe"
+powershell -NoProfile -ExecutionPolicy Bypass -File rust\tests\check-paths.ps1 -Exe "$env:CARGO_TARGET_DIR\install-test\soritype.exe" -Workspace $f
+if (!$LASTEXITCODE) {throw '배포 차단 실패'}
+```
+
+격리 시험 때만 이어서 실행한다. 시험판도 실제 훅이 동작하므로 120초 동안 단축키와 마이크를 사용하지 않는다.
+
+```powershell
+$d="$t\cpu"
+Invoke-SoriCase $setup timeout-base ($silent+' /DIR="'+$d+'"')
+Assert-SoriLocation $d
+$before=Get-FileHash -LiteralPath "$d\soritype.exe","$d\runtime\onnxruntime.dll",$links[0]
+Invoke-SoriCase $testUpdate timeout $upArgs
+Compare-Object $before (Get-FileHash -LiteralPath "$d\soritype.exe","$d\runtime\onnxruntime.dll",$links[0]) -Property Path,Hash
+```
+
+120초 뒤 설치기가 시작한 자식만 종료되고 이전 버전이 다시 실행되는지 확인한다. Run 부재, 해시 차이 없음, 백업·임시 폴더 정리를 확인한다. 제거 등록 버전은 바뀔 수 있다. 이전 앱을 트레이로 종료하고 아래 명령 뒤 공통 원복을 따른다.
+
+```powershell
+Undo-SoriCase $d timeout-remove
+```
 
 ## 4b-2에 넘길 일
 

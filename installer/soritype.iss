@@ -15,7 +15,11 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutDir}
 #ifdef Update
+#ifdef NoReadyTest
+OutputBaseFilename=TEST-ONLY-no-ready-{#AppVersion}
+#else
 OutputBaseFilename=soritype-update-{#AppVersion}
+#endif
 #else
 OutputBaseFilename=soritype-setup-{#AppVersion}
 #endif
@@ -33,6 +37,8 @@ RestartApplications=no
 SetupMutex=Local\soritype_install
 ; Do not inherit the Python uninstaller's unconditional Run and recursive deletes.
 UninstallLogMode=overwrite
+[Messages]
+ConfirmUninstall=%1 및 개인 모델을 포함한 음성 인식 모델, 설정과 바꾸기 사전을 삭제합니다.%n남길 파일은 먼저 다른 곳에 복사하세요. 계속할까요?
 [Languages]
 Name: "ko"; MessagesFile: "compiler:Languages\Korean.isl"
 #ifndef Update
@@ -88,7 +94,7 @@ const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#AppGuid}}_is1';
   LinkName = 'soritype 받아쓰기.lnk';
 var
-  Installing, Broken, GpuPlaced, Probed, Supported: Boolean;
+  ReusingGPU, Installing, Broken, GpuPlaced, Probed, Supported: Boolean;
   Arguments: array[0..2] of String;
   RunArgs: String;
   Existing, Relaunch, Extracted, Fetching, Cancelled, Stopped, Finished, Switched: Boolean;
@@ -216,7 +222,10 @@ end;
 procedure Commit;
 begin
   Finished := True;
-  if GpuPlaced and not GPUAction('Commit') then Log('GPU 백업 정리 실패');
+  if GpuPlaced and not GPUAction('Commit') then begin
+    Sleep(500);
+    if not GPUAction('Commit') then Log('GPU 백업 정리를 다음 게시 때 재시도합니다.');
+  end;
 end;
 
 procedure Restore(StartOld: Boolean);
@@ -380,7 +389,7 @@ begin
     A := A+640;
     if BeforeFetch then T := T+1280;
   end;
-  if Chosen='cuda' then begin
+  if (Chosen='cuda') and not ReusingGPU then begin
     A := A+1408;
     if BeforeFetch then T := T+2432;
   end;
@@ -421,6 +430,7 @@ end;
 function Fetch(Mode: String): Integer;
 var Args, Models: String; Rc: Integer;
 begin
+  ReusingGPU := Mode='reuse';
   CheckSpace(True);
   DeleteFile(Work+'\self-test.sha256');
   DeleteFile(Work+'\cancel');
@@ -600,8 +610,6 @@ function InitializeUninstall(): Boolean;
 var RegisteredRoot: String;
 begin
   Root := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
-  Result := SuppressibleMsgBox('개인 모델을 포함한 음성 인식 모델, 설정과 바꾸기 사전도 함께 삭제합니다. 사전을 남기려면 먼저 다른 곳에 복사하세요. 계속할까요?',mbConfirmation,MB_YESNO,IDYES)=IDYES;
-  if not Result then exit;
   Result := RegQueryStringValue(HKCU,UninstallKey,'InstallLocation',RegisteredRoot) and
     (Norm(Root)=Norm(RegisteredRoot)) and (FileExists(Root+'\soritype.install') or FileExists(Root+'\dictate.py'));
   if not Result then SuppressibleMsgBox('설치 위치나 실행 중인 앱을 확인할 수 없습니다.',mbError,MB_OK,IDOK);

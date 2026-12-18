@@ -1,4 +1,5 @@
-﻿# Build in a child powershell.exe so remapping never affects the caller's environment.
+﻿param([switch]$InstallTest)
+# Build in a child powershell.exe so remapping never affects the caller's environment.
 $ErrorActionPreference = 'Stop'
 $workspace = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 $env:TEMP = $env:TMP = "$workspace\.cache\tmp"
@@ -23,9 +24,13 @@ try {
         }
     }
     $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]31
-    & $cargo build --release --locked
+    $profile='release'
+    if ($InstallTest) {
+        $profile='install-test'
+        & $cargo build --profile install-test --features install-test --bin soritype --locked
+    } else { & $cargo build --release --locked }
     if ($LASTEXITCODE) { throw "cargo build failed: $LASTEXITCODE" }
-    & "$PSScriptRoot\tests\check-paths.ps1" -Exe "$env:CARGO_TARGET_DIR\release\soritype.exe" -Workspace $workspace
+    & "$PSScriptRoot\tests\check-paths.ps1" -Exe "$env:CARGO_TARGET_DIR\$profile\soritype.exe" -Workspace $workspace -InstallTest:$InstallTest
 } finally {
     $env:CARGO_ENCODED_RUSTFLAGS = $previous
     Pop-Location

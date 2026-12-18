@@ -454,7 +454,10 @@ pub(crate) fn prune(base: &Path) -> Result<()> {
             && regular(&old.join("onnxruntime_providers_cuda.dll")).is_ok()
         {
             // remove_dir_all does not follow child symlinks or junctions.
-            let _ = fs::remove_dir_all(old);
+            if fs::remove_dir_all(old).is_ok() {
+                // Preserve unrelated files and per-version state.
+                let _ = fs::remove_dir(entry.path());
+            }
         }
     }
     Ok(())
@@ -465,20 +468,38 @@ fn prune_after_success_only() -> Result<()> {
     let root = std::env::temp_dir();
     let stage = Stage::new(&root)?;
     let base = &stage.0;
-    for v in ["1.2.3", "9.9.9", "other", env!("CARGO_PKG_VERSION")] {
+    for v in [
+        "1.2.3",
+        "1.2.4",
+        "9.9.9",
+        "other",
+        env!("CARGO_PKG_VERSION"),
+    ] {
         let dir = base.join("runtime").join(v).join("win-x64-gpu");
         directory(&dir)?;
         for name in ["onnxruntime.dll", "onnxruntime_providers_cuda.dll"] {
             fs::write(dir.join(name), [])?;
         }
     }
+    fs::write(base.join("runtime/1.2.4/keep"), [])?;
     assert!(prune(base).is_err());
     let old = base.join("runtime/1.2.3/win-x64-gpu");
     assert!(old.exists());
     fs::write(target(base).with_file_name("dictation-ok"), [])?;
     prune(base)?;
-    assert!(!old.exists());
-    for v in ["9.9.9", "other", env!("CARGO_PKG_VERSION")] {
+    assert!(!old.parent().unwrap().exists());
+    assert!(base.join("runtime/1.2.4/keep").is_file());
+    assert!(!base.join("runtime/1.2.4/win-x64-gpu").exists());
+    assert!(target(base).exists());
+    // A CPU-only installation has the success marker but no active GPU tree.
+    fs::remove_dir_all(target(base))?;
+    directory(&old)?;
+    for file in ["onnxruntime.dll", "onnxruntime_providers_cuda.dll"] {
+        fs::write(old.join(file), [])?;
+    }
+    prune(base)?;
+    assert!(!old.parent().unwrap().exists());
+    for v in ["9.9.9", "other"] {
         assert!(base.join("runtime").join(v).join("win-x64-gpu").exists());
     }
     Ok(())

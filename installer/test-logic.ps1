@@ -73,6 +73,22 @@ try {
     Publish-SoriGPU $base $src $v Publish
     Publish-SoriGPU $base $src $v Commit
     Assert-Sori (![IO.Directory]::Exists("$base\runtime\$v\.installer-old")) 'clean old'
+    # Interrupted before publication: restore the only copy, then roll back a new attempt.
+    $parent="$base\runtime\$v"
+    [IO.Directory]::Move("$base\$rel","$parent\.installer-old")
+    [IO.File]::WriteAllText("$parent\.installer-old\keep",'original')
+    [void][IO.Directory]::CreateDirectory("$parent\.installer-new")
+    [IO.File]::WriteAllText("$parent\.installer-new\junk",'partial')
+    Publish-SoriGPU $base $src $v Publish
+    Assert-Sori (![IO.File]::Exists("$base\$rel\junk")) 'discard partial stage'
+    Publish-SoriGPU $base $src $v Undo
+    Assert-Sori ([IO.File]::Exists("$base\$rel\keep")) 'restore interrupted rename'
+    # Interrupted Commit: preserve the installed tree, not its stale backup.
+    [void][IO.Directory]::CreateDirectory("$parent\.installer-old")
+    [IO.File]::WriteAllText("$parent\.installer-old\obsolete",'previous')
+    Publish-SoriGPU $base $src $v Publish
+    Publish-SoriGPU $base $src $v Undo
+    Assert-Sori ([IO.File]::Exists("$base\$rel\keep") -and ![IO.File]::Exists("$base\$rel\obsolete")) 'recover interrupted commit'
     [IO.File]::SetAttributes("$base\$rel\a.dll",'ReadOnly')
     Remove-SoriTree $base "$base\$rel"
     Assert-Sori (![IO.Directory]::Exists("$base\$rel")) 'readonly cleanup'
@@ -87,6 +103,10 @@ try {
     Assert-Sori ($iss.Contains('if Installing and Existing then BackupRust(False)') -and $iss.Contains('if CurStep=ssInstall then Installing := True')) 'rollback before switch'
     Assert-Sori ($iss.Contains('CheckSpace(True)') -and $iss.Contains("if Result='' then CheckSpace(False)")) 'space gates'
     Assert-Sori ($iss.Contains('WriteSupport;') -and !$iss.Contains("Helper(Root+'\runtime\setup.ps1'")) 'independent uninstaller'
+    # Inspect both gates and the order in which reuse gives way to a consented download.
+    Assert-Sori ($iss.Contains("ReusingGPU := Mode='reuse';") -and $iss.Contains("if (Chosen='cuda') and not ReusingGPU then begin")) 'reuse must only reserve base space'
+    Assert-Sori ($iss -match "(?s)Mode='reuse';\s+CheckSpace\(True\).*Fetch\('reuse'\).*Rc=13.*Fetch\('download'\).*CheckSpace\(False\)") 'recheck download and file copy'
+    Assert-Sori ($iss.Contains('ConfirmUninstall=') -and !$iss.Contains("SuppressibleMsgBox('개인 모델")) 'single confirmation'
     'PASS ownership, link/Run arguments, GPU hard links, locked-file retry, directory/ZIP import and rollback'
 } finally {
     Remove-SoriTree $env:TEMP $base
