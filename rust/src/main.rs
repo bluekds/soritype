@@ -30,6 +30,62 @@ fn attach_console() {
     }
 }
 
+fn has_output() -> bool {
+    // SAFETY: query only inherited handles, including a newly attached console.
+    unsafe {
+        GetConsoleCP() != 0
+            || [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].into_iter().any(|id| {
+                let h = GetStdHandle(id);
+                !h.is_null() && GetFileType(h) != FILE_TYPE_UNKNOWN
+            })
+    }
+}
+
+fn show_error(stage: u8, args: &[OsString], output: bool) -> bool {
+    matches!(stage, 1 | 2)
+        && !output
+        && !args.iter().any(|s| {
+            matches!(
+                s.to_string_lossy().split('=').next().unwrap_or_default(),
+                "--fetch"
+                    | "--self-test"
+                    | "--gpu-probe"
+                    | "--runtime-only"
+                    | "--version"
+                    | "--list-devices"
+                    | "--console"
+                    | "--autostart"
+                    | "--help"
+                    | "-h"
+                    | "--installer-proof"
+                    | "--cancel-file"
+            )
+        })
+}
+
+#[test]
+fn desktop_errors_only() {
+    let args = ["--device".into(), "cuda".into()];
+    assert!(show_error(2, &args, false));
+    assert!(!show_error(2, &args, true));
+    assert!(!show_error(3, &args, false));
+    for flag in [
+        "--fetch",
+        "--self-test",
+        "--gpu-probe",
+        "--runtime-only=reuse",
+        "--version",
+        "--list-devices",
+        "--console",
+        "--autostart=on",
+        "--help",
+        "-h",
+        "--installer-proof",
+    ] {
+        assert!(!show_error(2, &[flag.into()], false));
+    }
+}
+
 struct Options {
     device: Device,
     runtime: PathBuf,
@@ -67,7 +123,10 @@ fn parse(args: &[OsString]) -> Result<Options> {
 
 fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
     if args.len() == 1 && args[0] == "--version" {
-        let _ = writeln!(std::io::stdout(), "soritype {}", env!("CARGO_PKG_VERSION"));
+        let _ = writeln!(
+            std::io::stdout(),
+            concat!("soritype ", env!("CARGO_PKG_VERSION"))
+        );
         return Ok(());
     }
     if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
@@ -189,14 +248,7 @@ fn main() -> ExitCode {
             if stage == 2 {
                 attach_console()
             }
-            if stage == 1
-                && !args.iter().any(|s| {
-                    s == "--console"
-                        || s == "--list-devices"
-                        || s == "--autostart"
-                        || s.to_string_lossy().starts_with("--autostart=")
-                })
-            {
+            if show_error(stage, &args, has_output()) {
                 soritype::ui::error(&format!("{e:#}"));
             }
             let _ = writeln!(std::io::stderr(), "{e:#}");
@@ -209,7 +261,7 @@ fn main() -> ExitCode {
 fn strict_options() {
     let mut a = vec![
         "--device",
-        "cuda",
+        "cpu",
         "--models",
         "a b",
         "--self-test",
@@ -218,6 +270,9 @@ fn strict_options() {
     ];
     let parse_args = |v: &[&str]| parse(&v.iter().map(OsString::from).collect::<Vec<_>>());
     assert!(parse_args(&a).is_ok());
+    a[1] = "cuda";
+    assert_eq!(parse_args(&a).is_ok(), runtime::CUDA_SUPPORTED);
+    a[1] = "cpu";
     a.push("--device");
     assert!(parse_args(&a).is_err());
 }

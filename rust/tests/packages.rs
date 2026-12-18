@@ -136,6 +136,10 @@ fn malicious() -> Result<()> {
 }
 #[test]
 fn wheel_and_transaction() -> Result<()> {
+    if !soritype::runtime::CUDA_SUPPORTED {
+        assert!(soritype::runtime::Device::parse("cuda").is_err());
+        return Ok(());
+    }
     let t = tmp();
     let root = &t.0;
     let p = root.join("wheel");
@@ -300,6 +304,10 @@ fn recover_stages_and_codes() -> Result<()> {
 }
 #[test]
 fn reuse_only_and_failure_record() -> Result<()> {
+    if !soritype::runtime::CUDA_SUPPORTED {
+        assert!(soritype::runtime::Device::parse("cuda").is_err());
+        return Ok(());
+    }
     let tmp = tmp();
     let base = &tmp.0;
     let driver = Driver {

@@ -47,11 +47,15 @@ def location(meta, path, condition):
     return struct.unpack_from("<I", meta, offset+109)[0]
 
 
+def native(path):
+    return path.endswith((".dll", ".exe", "/manifest.json"))
+
+
 def inspect(out, version, update_only, arch):
     payload = json.loads((out / f"payload-{arch}.json").read_text(encoding="utf-8-sig"))
     expected = {p["name"].replace("\\", "/"): (p["size"], p["sha"].lower()) for p in payload}
     machine = {"x64": "8664", "arm64": "AA64"}[arch]
-    assert len(expected) == len(payload) == (24 if arch == "x64" else 23)
+    assert len(expected) == len(payload)
     for p in payload:
         if p["name"].endswith((".exe", ".dll")):
             assert p["machine"] == machine, p
@@ -81,6 +85,11 @@ def main(out, version, update_only):
     suffix = "" if arch == "both" else "-"+arch
     bundles = {a: inspect(out, version, update_only, a)
                for a in (["x64", "arm64"] if arch == "both" else [arch])}
+    shared = [{p: item for p, item in bundle.items() if not native(p)}
+              for bundle in bundles.values()]
+    assert all(items == shared[0] for items in shared), "asymmetric shared payload"
+    for cpu, bundle in bundles.items():
+        assert len(bundle) == (24 if cpu == "x64" else 23)
     for kind in (["update"] if update_only else ["update", "setup"]):
         exe = out / f"soritype-{kind}-{version}{suffix}.exe"
         if kind == "update":
@@ -90,7 +99,7 @@ def main(out, version, update_only):
         for cpu, expected in bundles.items():
             for path, pair in expected.items():
                 key = path
-                if path.endswith((".dll", ".exe", "/manifest.json")):
+                if native(path):
                     key = cpu + ":" + path
                     assert (cpu+"-"+Path(path).name).encode("utf-16le") in meta
                 assert files.setdefault(key, pair) == pair
@@ -105,6 +114,9 @@ def main(out, version, update_only):
         assert len(locations) == len(files) * 89
         records = [(struct.unpack_from("<Q", locations, i+24)[0], locations[i+40:i+72].hex())
                    for i in range(0, len(locations), 89)]
+        for path, pair in shared[0].items():
+            index = location(meta, "{app}\\" + path.replace("/", "\\"), "")
+            assert records[index] == pair, path
         for name, pair in files.items():
             if ":" in name:
                 cpu, path = name.split(":")

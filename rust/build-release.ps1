@@ -2,7 +2,7 @@
 # Build in a child powershell.exe so remapping never affects the caller's environment.
 $ErrorActionPreference = 'Stop'
 $workspace = (Resolve-Path "$PSScriptRoot\..\..\..").Path
-$env:TEMP = $env:TMP = "$workspace\.cache\tmp"
+. "$PSScriptRoot\temp.ps1"
 . "$PSScriptRoot\target.ps1"
 $cargo = "$workspace\scripts\cargo.cmd"
 Push-Location -LiteralPath $PSScriptRoot

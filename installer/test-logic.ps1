@@ -1,7 +1,7 @@
 ﻿# No real shell links, registry, process enumeration or app. Use only synthetic inputs.
 $ErrorActionPreference='Stop'
 $work=(Resolve-Path -LiteralPath "$PSScriptRoot\..\..\..").ProviderPath
-$env:TEMP=$env:TMP="$work\.cache\tmp"
+. "$PSScriptRoot\..\rust\temp.ps1"
 . "$PSScriptRoot\runtime\paths.ps1"
 $base="$env:TEMP\한 글 [설치] $([guid]::NewGuid().ToString('N'))"
 function Assert-Sori([bool]$ok,$message) {if(!$ok){throw $message}}
@@ -38,6 +38,29 @@ foreach ($def in $ast.EndBlock.Statements) {
 }
 function Stop-SoriApp($Root){Assert-Sori ($Root -eq $base) 'fake stop'}
 try {
+    [void][IO.Directory]::CreateDirectory($base)
+    $pe="$base\soritype.exe"
+    foreach($machine in 0xAA64,0x8664){
+        $header=[byte[]]::new(128)
+        [BitConverter]::GetBytes([uint16]0x5a4d).CopyTo($header,0)
+        [BitConverter]::GetBytes(80).CopyTo($header,60)
+        [BitConverter]::GetBytes(0x4550).CopyTo($header,80)
+        [BitConverter]::GetBytes([uint16]$machine).CopyTo($header,84)
+        [IO.File]::WriteAllBytes($pe,$header)
+        $expectedArm=$machine -eq 0xAA64
+        Assert-Sori ((Test-SoriArm64 $pe) -eq $expectedArm) "PE $machine"
+        foreach($device in '--device cuda','--device=cuda','--device "cuda"','--device=cudart'){
+            $line='--model "a --device cuda b"  '+$device+' --type'
+            $want=if ($expectedArm -and !$device.EndsWith('cudart')) {$line.Replace("  $device ",('  '+$device.Replace('cuda','cpu')+' '))}else{$line}
+            Assert-Sori ((Get-SoriLaunchArgs $base "$new $line") -ceq $want) "Rust launch $machine $device"
+        }
+        if ($expectedArm){
+            [void][IO.Directory]::CreateDirectory("$base\source\gpu_int8")
+            $blocked=$false
+            try {Install-SoriModels "$base\source\gpu_int8"} catch {$blocked=$_.Exception.Message -like '*ARM64*'}
+            Assert-Sori $blocked 'ARM64 import rejects GPU without caller state'
+        }
+    }
     foreach($id in 'int8','gpu_int8'){
         $dir=[IO.Directory]::CreateDirectory("$base\source\$id").FullName
         foreach($name in 'encoder.onnx','decoder.onnx','vocab.json','mel_filters.npy'){[IO.File]::WriteAllText("$dir\$name",'new')}
@@ -105,6 +128,8 @@ try {
     Assert-Sori ($iss.Contains('CheckSpace(True)') -and $iss.Contains("if Result='' then CheckSpace(False)")) 'space gates'
     Assert-Sori ($iss.Contains('WriteSupport;') -and !$iss.Contains("Helper(Root+'\runtime\setup.ps1'")) 'independent uninstaller'
     Assert-Sori ($iss.Contains('x64os or arm64') -and $iss.Contains("if IsArm64 then Src := 'arm64-'") -and $iss.Contains("if not IsArm64 then DevicePage.Add('NVIDIA") -and $iss.Contains("if not IsArm64 and HasRust")) 'ARM64 native extraction and CPU-only selection'
+    Assert-Sori ($iss.Contains('if FileExists(Dest) then DeleteFile(Dest)') -and $iss.Contains('if DirExists(Work) and not DelTree') -and !$iss.Contains('if not Probed then ExtractNative')) 'retry temporary extraction'
+    Assert-Sori ($iss.Contains('Result := Existing and ((PageID=DevicePage.ID)') -and $iss.Contains('인터넷 연결이 필요합니다.')) 'ARM CPU download notice'
     # Inspect both gates and the order in which reuse gives way to a consented download.
     Assert-Sori ($iss.Contains("ReusingGPU := Mode='reuse';") -and $iss.Contains("if (Chosen='cuda') and not ReusingGPU then begin")) 'reuse must only reserve base space'
     Assert-Sori ($iss -match "(?s)Mode='reuse';\s+CheckSpace\(True\).*Fetch\('reuse'\).*Rc=13.*Fetch\('download'\).*CheckSpace\(False\)") 'recheck download and file copy'

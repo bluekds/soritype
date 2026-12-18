@@ -60,6 +60,7 @@ function Copy-SoriModel($Path,$New,$Id) {
     if (!$script:PublicFetch -and ![IO.File]::Exists("$dir\SOURCE.txt")) {[IO.File]::WriteAllText("$dir\SOURCE.txt",'Local model')}
 }
 function Install-SoriModels($Path) {
+    $arm=Test-SoriArm64 "$base\soritype.exe"
     $src=(Resolve-Path -LiteralPath $Path.Trim('"')).ProviderPath.TrimEnd('\')
     $stage="$base\models\.import-$([guid]::NewGuid().ToString('N'))"
     $ids=@(); $moved=@(); $placed=@()
@@ -168,7 +169,7 @@ try {
         foreach($dir in '.python','.venv','.tools','.cache','__pycache__','runtime') {Remove-SoriTree $base "$base\$dir"}
         return
     }
-    $arm=$env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64'
+    $arm=Test-SoriArm64 $exe
     if ($Models -and $ModelRepo) {throw '-Models와 -ModelRepo는 하나만 지정하세요.'}
     if ($Models) {Install-SoriModels $Models;Write-Host '모델 교체로 앱을 종료했습니다. 다시 켜세요.'}
     elseif ($ModelRepo -or (![IO.File]::Exists("$base\models\int8\encoder.onnx") -and ($arm -or ![IO.File]::Exists("$base\models\gpu_int8\encoder.onnx")))) {

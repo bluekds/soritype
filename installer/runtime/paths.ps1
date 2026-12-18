@@ -162,11 +162,52 @@ public static class SoriCleanup {
     if ($path.StartsWith('\\')) {$path='UNC\'+$path.Substring(2)}
     [SoriCleanup]::Remove('\\?\'+$path)
 }
-function Get-SoriLaunchArgs($Root,$Line,$Arm=($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64')) {
+function Test-SoriArm64([string]$Exe) {
+    if ($Exe -and [IO.File]::Exists($Exe)) {
+        try {
+            $reader=[IO.BinaryReader]::new([IO.File]::OpenRead($Exe))
+            try {
+                if ($reader.ReadUInt16() -eq 0x5A4D) {
+                    $reader.BaseStream.Position=60
+                    $reader.BaseStream.Position=$reader.ReadUInt32()
+                    if ($reader.ReadUInt32() -eq 0x4550) {
+                        $machine=$reader.ReadUInt16()
+                        if ($machine -eq 0xAA64) {return $true}
+                        if ($machine -eq 0x8664) {return $false}
+                    }
+                }
+            } finally {$reader.Dispose()}
+        } catch { Write-Verbose 'Cannot read PE machine. Checking native OS.' }
+    }
+    try {
+        if (!('SoriNative' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class SoriNative {
+    [DllImport("kernel32.dll")]
+    public static extern bool IsWow64Process2(IntPtr process, out ushort current, out ushort native);
+}
+'@
+        }
+        [UInt16]$current=0
+        [UInt16]$native=0
+        if ([SoriNative]::IsWow64Process2([IntPtr](-1),[ref]$current,[ref]$native)) {return $native -eq 0xAA64}
+    } catch { Write-Verbose 'Native machine unavailable.' }
+    return ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64')
+}
+function Get-SoriLaunchArgs($Root,$Line,$Arm=(Test-SoriArm64 "$Root\soritype.exe")) {
     $tokens=@(Split-SoriCommand $Line)
     if (!$tokens.Count -or !(Test-SoriOwner $Root $tokens[0] @($tokens|Select-Object -Skip 1))) {return $null}
     if ([IO.Path]::GetFileName($tokens[0]) -eq 'soritype.exe') {
-        return ($Line.Trim() -creplace '^(?:"[^"]*"|\S+)\s*','')
+        $tail=$Line.Trim() -creplace '^(?:"[^"]*"|\S+)\s*',''
+        if (!$Arm) {return $tail}
+        # Consume quoted strings as units so e.g. --model "dir --device cuda" survives.
+        return [regex]::Replace($tail,'(?<!\S)(--device(?:=|\s+))(?:"cuda"|cuda)(?=\s|$)|"(?:\\.|[^"\\])*"',{
+            param($hit)
+            if (!$hit.Groups[1].Success) {return $hit.Value}
+            return $hit.Value.Replace('cuda','cpu')
+        })
     }
     $i=1
     while ($tokens[$i].StartsWith('-')) {$i++}
@@ -187,19 +228,21 @@ function Get-SoriLaunchArgs($Root,$Line,$Arm=($env:PROCESSOR_ARCHITECTURE -eq 'A
     return ($safe -join ' ')
 }
 function Write-SoriOwners($Root,$Dest) {
+    # Snapshot runs before [Files]. Use the staged application, not an older installation.
+    $arm=Test-SoriArm64 "$Dest\..\soritype.exe"
     $shell=New-Object -ComObject WScript.Shell
     $i=0
     foreach($dir in $Root,[Environment]::GetFolderPath('Programs'),[Environment]::GetFolderPath('DesktopDirectory')) {
         $path=Join-Path $dir 'soritype 받아쓰기.lnk'
         if ([IO.File]::Exists($path)) {
             $link=$shell.CreateShortcut($path)
-            $a=Get-SoriLaunchArgs $Root ('"'+$link.TargetPath+'" '+$link.Arguments)
+            $a=Get-SoriLaunchArgs $Root ('"'+$link.TargetPath+'" '+$link.Arguments) $arm
             if ($null -ne $a) {[IO.File]::WriteAllText("$Dest\owner$i","!$a",[Text.Encoding]::UTF8)}
         }
         $i++
     }
     $line=Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name soritype -ErrorAction SilentlyContinue
-    $a=Get-SoriLaunchArgs $Root $line
+    $a=Get-SoriLaunchArgs $Root $line $arm
     if ($null -ne $a) {[IO.File]::WriteAllText("$Dest\owner3","!$a",[Text.Encoding]::UTF8)}
 }
 function Initialize-SoriLink {

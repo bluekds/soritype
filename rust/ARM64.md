@@ -1,6 +1,6 @@
 # Windows x64와 ARM64
 
-기본 빌드는 공용 setup과 update, 각각의 portable을 만든다. 앱과 Python 1.5.0이 찾는 업데이트 이름은 `soritype-update-X.Y.Z.exe` 그대로다. 두 앱 모두 64 MiB 상한을 지키며 미리보기 버전은 정식 업데이트로 배포하지 않는다. Inno Setup 6.7.4의 `x64os or arm64`와 `IsArm64`로 실제 OS를 판정한다. x64 에뮬레이션 가능 여부는 사용하지 않는다. 사전 시험용 파일과 [Files] 대상은 같은 원본에서 가져오며, 임시 이름에만 아키텍처를 붙인다. ARM64는 CPU 전용으로 NVIDIA 페이지·탐지·준비·정리를 건너뛴다. 새 명시적 cuda 요청은 실패한다. Python 바로 가기와 Run 값에 남아 있는 --device cuda는 ARM64 전환 때만 cpu로 바꾼다. 사용자 지정 --model 경로는 유지하므로 해당 모델의 CPU 호환성은 확인해야 한다. 기존 경로만 종료하고 정답 시험 후에만 링크와 Run을 바꾼다. /relaunch=1 준비 대기와 복귀 조건은 STAGE4B와 같다.
+기본 빌드는 공용 setup과 update, 각각의 portable을 만든다. 앱과 Python 1.5.0이 찾는 업데이트 이름은 `soritype-update-X.Y.Z.exe` 그대로다. 두 앱 모두 64 MiB 상한을 지키며 미리보기 버전은 정식 업데이트로 배포하지 않는다. Inno Setup 6.7.4의 `x64os or arm64`와 `IsArm64`로 실제 OS를 판정한다. x64 에뮬레이션 가능 여부는 사용하지 않는다. 사전 시험용 파일과 [Files] 대상은 같은 원본에서 가져오며, 임시 이름에만 아키텍처를 붙인다. ARM64는 CPU 전용으로 NVIDIA 항목·탐지·준비·정리를 건너뛴다. 새 명시적 cuda 요청은 실패한다. Python 및 Rust 바로 가기와 Run 값에 남아 있는 --device cuda는 ARM64 전환 때만 cpu로 바꾼다. 사용자 지정 --model 경로는 유지하므로 해당 모델의 CPU 호환성은 확인해야 한다. 기존 경로만 종료하고 정답 시험 후에만 링크와 Run을 바꾼다. /relaunch=1 준비 대기와 복귀 조건은 STAGE4B와 같다.
 
 ## 빌드와 검사
 
@@ -13,7 +13,8 @@ $env:TEMP=$env:TMP=$t
 $env:CARGO_TARGET_DIR="$t\soritype-target"
 Set-Location "$w\dist\soritype"
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\test-logic.ps1
-foreach($id in 'a','b'){
+foreach($id in 'a2','b2'){
+  $env:TEMP=$env:TMP=[IO.Directory]::CreateDirectory("$t\armbuild\iso-$id").FullName
   $dir="$t\armbuild\$id"
   powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Out $dir
   if($LASTEXITCODE){throw 'build'}
@@ -21,14 +22,15 @@ foreach($id in 'a','b'){
   if($LASTEXITCODE){throw 'package check'}
   Get-FileHash "$dir\soritype-*"
 }
-powershell -NoProfile -ExecutionPolicy Bypass -File rust\tests\snap-kit.ps1 -Packages "$t\armbuild\a"
+$env:TEMP=$env:TMP=$t
+powershell -NoProfile -ExecutionPolicy Bypass -File rust\tests\snap-kit.ps1 -Packages "$t\armbuild\a2"
 ```
 
 release 시험이 일반 빌드 경로의 exe를 바꿀 수 있으므로 cargo test --release 뒤에는 build-release.ps1을 다시 거쳐 smoke를 실행한다. 두 타깃 모두 정적 CRT·경로 치환·/Brepro·PDB 파일명 처리와 금지 문자열 검사, dumpbin /headers 검사를 적용한다. 패키징 중 모든 exe·DLL의 PE machine을 직접 검사한다. check-packages.py는 portable의 바이트를 다시 검사하고 Inno 내부의 임시 이름·설치 경로·크기·SHA-256 레코드를 payload-아키텍처.json과 대조한다. IsArm64 조건에 연결된 파일과 자체 시험용 임시 파일의 데이터 인덱스까지 비교한다. x64 ZIP에 ARM64 PortAudio를 넣은 오류 주입 시험은 machine 검사에서 거부됐다.
 
 ## ARM64 원본
 
-rust/arm-runtime.ps1에 PyPI 원본 URL과 wheel SHA-256을 고정했다. 빌드 캐시는 작업 폴더 .cache/tmp/armbuild에 둔다.
+rust/arm-runtime.ps1에 PyPI 원본 URL과 wheel SHA-256을 고정했다. wheel은 .cache/wheels에 보관하고 동시 다운로드는 각자 임시 이름을 사용한다. TEMP가 .cache/tmp 또는 그 아래면 유지하고 나머지는 .cache/tmp로 제한한다. VC는 VS Redist의 MSVC 버전 디렉터리에서 아래 세 파일의 크기와 SHA-256이 모두 맞는 ARM64 CRT를 찾는다. -ArmRedist도 같은 검사를 받는다.
 
 | 항목 | SHA-256 |
 |---|---|
@@ -39,6 +41,13 @@ rust/arm-runtime.ps1에 PyPI 원본 URL과 wheel SHA-256을 고정했다. 빌드
 | libportaudioarm64.dll → libportaudio64bit.dll (비 ASIO) | E39E95E95C0CB262C70CA4E676E440CF34BE5643FE5A31CDFE23E8AB6F1422CB |
 
 ORT 코어와 shared의 dumpbin /dependents에 따라 ARM64 VC143.CRT에서 msvcp140.dll, msvcp140_1.dll, vcruntime140.dll을 쓴다. x64는 기존 4개를 유지한다.
+
+## 전환과 실제 설치 시험
+
+1. ARM64 신규 설치의 장치 페이지에 인터넷 안내와 CPU 약 560 MB 한 항목만 표시되는지 확인한다. 무인 설치는 CPU를 쓴다. x64에서는 임시 추출 실패 때 NVIDIA 항목이 비활성인지 확인한다. 임시 DLL 잠금을 풀고 뒤로 갔다 다시 진행해 같은 설치기에서 파일 준비가 성공하는지 확인한다.
+2. PowerShell은 실행할 exe의 PE machine, IsWow64Process2의 nativeMachine, 환경 변수 순으로 판정한다. 이전 x64 설치에서 넘어올 때는 설치기가 임시로 푼 새 exe가 기준이다. x64 에뮬레이션 PowerShell에서도 GPU 모델 단독 반입을 거부하고 CPU만 받는지 확인한다.
+3. Python과 Rust 각 기존판의 링크 및 Run 값에 --device cuda, --device=cuda, --device "cuda"를 넣고 전환한다. ARM64에서 장치만 cpu로 바뀌는지, 다시 로그인한 뒤 정상 시작하는지 본다. 장치 인자가 잘못된 바로 가기는 오류 창을 보여야 한다. 콘솔, 리디렉션 또는 기계용 옵션이면 오류 창이 없어야 한다.
+4. 정답 검사 성공과 ready 복귀, 실패 시 원복, 기존 설정·사전·모델 유지, 제거 시 링크·Run 정리를 확인한다. 이 항목들은 실기에서 별도로 수행한다.
 
 ## Snapdragon 확인
 
@@ -51,20 +60,20 @@ ORT 코어와 shared의 dumpbin /dependents에 따라 ARM64 VC143.CRT에서 msvc
 
 ## 빌드 결과와 검증 범위
 
-작업 폴더 .cache/tmp/armbuild/a와 b에 두 차례 빌드했다. 아래 네 파일은 각각 두 빌드와 run_checks4의 별도 출력에서 바이트 수와 SHA-256이 같았다. 공용 update는 직전 x64 전용 12,592,481 B에서 8,214,928 B 늘어 19.84 MiB이며 64 MiB 한도보다 46,301,455 B 작다.
+작업 폴더 .cache/tmp/armbuild/a2와 b2에 두 차례 빌드했다. 아래 네 파일은 각각 두 빌드와 run_checks4의 별도 출력에서 바이트 수와 SHA-256이 같았다. 공용 update는 0f285c0의 20,807,409 B에서 2,417 B 늘어 19.85 MiB이며 64 MiB 한도보다 46,299,038 B 작다.
 
 | 배포 파일 | 바이트 | SHA-256 |
 |---|---:|---|
-| soritype-portable-1.6.0-alpha.1-arm64.zip | 12304623 | 709DF074E13C031235E894E8D1D9A828BD704A3B33631DF704C64034DFBE7A84 |
-| soritype-portable-1.6.0-alpha.1-x64.zip | 12862010 | EAEF175E016764A5063FFDB0AF980040C3000888113A82A7AF62A4BF375900BB |
-| soritype-setup-1.6.0-alpha.1.exe | 20808528 | EB074ABEBDC0C076D438D49A60AD35766ECEB4DCD35E7250A1A2C38F6E5C4D5D |
-| soritype-update-1.6.0-alpha.1.exe | 20807409 | ADF5B24161F583658CBDC1FA1C4580A697C1B4033DC74C504E284DC7C267A691 |
+| soritype-portable-1.6.0-alpha.1-arm64.zip | 12305236 | BF05A54DD5D519FC2FFC2813819F218CA73835C6675BEADD3A9D34A0A728F9FB |
+| soritype-portable-1.6.0-alpha.1-x64.zip | 12862905 | 3149F2119AE4E93FF4972823F7A9AF91D8E37E5F44439FBC44C9C139C9F2CD98 |
+| soritype-setup-1.6.0-alpha.1.exe | 20810902 | 78B125790CD931961500ED4F39E3A80893962C8BF7981CCAB64859D649FE538F |
+| soritype-update-1.6.0-alpha.1.exe | 20809826 | FF40F209E491F00F5CF428122819356BAF88BDC1B72DFAFE7733F5BBB1B51271 |
 
 x64의 ORT는 기존 PyPI onnxruntime_gpu 1.32.0 cp312 win_amd64에서 가져온 CPU용 코어와 shared, PortAudio는 sounddevice 0.5.6 비 ASIO 파일이다. ARM64는 위 두 wheel을 사용했다. VC는 양쪽 모두 VS 2022 Redist 14.44.35112 Microsoft.VC143.CRT의 파일 버전 14.44.35208.0이다. ARM64 VC 파일은 dumpbin에서 AA64 ARM64X로 표시된다.
 
 | 아키텍처 | 파일 | 바이트 | SHA-256 |
 |---|---|---:|---|
-| x64 | soritype.exe | 6968320 | 2BA4600324E9513FE2CA512E114B9DA67EFDAF5EB8DEA7787F0869D385F9A8B6 |
+| x64 | soritype.exe | 6968832 | FCB55FD3A9294B0599E484BF0A289BDAE8E5C7CE611C3D6221C095A5431EB158 |
 | x64 | libportaudio64bit.dll | 307712 | EC080194F01E4095C7FB43DBD7ED05AF922C5B34295056A9FF56782741D65481 |
 | x64 | msvcp140.dll | 557648 | 8F141B4454FA78DB34BC1F28C571B4DA0E00CD2C43F7AD0E282F313036826AAE |
 | x64 | msvcp140_1.dll | 35952 | 4D547DB5EB3AABFB1BBE25604C37FE1C253FBA3BF25FAE654D78D7CD44B7DD3D |
@@ -72,7 +81,7 @@ x64의 ORT는 기존 PyPI onnxruntime_gpu 1.32.0 cp312 win_amd64에서 가져온
 | x64 | onnxruntime_providers_shared.dll | 21816 | 26531E1788DB4652DD47E8C4BF85F47A52C169FADB9C18CA25131F71B455C00B |
 | x64 | vcruntime140.dll | 124496 | 0205071C36C17F1EFBD70178C852CB7D49985C484202752B8704B7AC6B184E60 |
 | x64 | vcruntime140_1.dll | 49744 | 963E45EDD064545962E216C12D68071CED94DC8E11862A18F07F14EB2690A57C |
-| arm64 | soritype.exe | 5423104 | 4F0E121018C3737E483DB285AD0482B97F1FCD2B5FA5DFC159C770B49046B3CF |
+| arm64 | soritype.exe | 5423616 | 1C6BAF95BC8FFD4BCF0FC67953E3CDF3695EA51B929B824AD246BCA80AC35008 |
 | arm64 | libportaudio64bit.dll | 293888 | E39E95E95C0CB262C70CA4E676E440CF34BE5643FE5A31CDFE23E8AB6F1422CB |
 | arm64 | msvcp140.dll | 1372216 | EE918FDE07B3185554DF930E5247C38981476397FACE274A947DBD2F24EB2A52 |
 | arm64 | msvcp140_1.dll | 50760 | 98866E1E7F6FD6C8E5E218BB91610423E0CEA9315212272C78053392F9925C8F |
@@ -80,7 +89,14 @@ x64의 ORT는 기존 PyPI onnxruntime_gpu 1.32.0 cp312 win_amd64에서 가져온
 | arm64 | onnxruntime_providers_shared.dll | 21304 | 130C624880CF5BBC5536202D59C842708C6E0482837409AD151CA9947D7BEEF1 |
 | arm64 | vcruntime140.dll | 199200 | 052D409B2BA20BDF22196AEB27D97EB29B218CF4D0289E9204B958A2E072EF98 |
 
-- run_checks4는 기존 출력 폴더를 지우지 않도록 새 임시 출력 경로를 사용했다. x64 기본 78개 통과(10개 기본 제외), settings_win32 1개(GDI/USER 17/7 유지), heavy 4개, fallback 1개 통과. 기본·전체 기능 clippy, fmt, build-release, smoke, test-logic, 설치기 컴파일, check-packages 모두 종료 0. Inno 경로와 해시 기록은 setup 35개, update 33개, portable x64 24개, ARM64 23개를 확인했다.
+- 작업 폴더의 .cache/tmp/run_checks4.ps1을 수정 없이 실행했다. x64 기본 79개 통과(10개 기본 제외), settings_win32 1개(GDI/USER 17/7 유지), heavy 4개, fallback 1개 통과. 기본·전체 기능 clippy, fmt, build-release, smoke, test-logic, 설치기 컴파일, check-packages 모두 종료 0. Inno 경로와 해시 기록은 setup 35개, update 33개, portable x64 24개, ARM64 23개를 확인했다.
 - run_checks4의 단순 금지 문자열 집계 1건은 공개 GitHub 소유자 이름의 부분 일치다. 두 exe에서 각각 ASCII 5곳이며 정해진 GitHub 릴리스 URL 두 접두사를 빼면 0곳이다. 두 exe와 ARM64 snapprobe 모두 check-paths.ps1의 UTF-8·UTF-16LE 검사를 통과했다.
 - ARM64는 cargo clippy --locked --target aarch64-pc-windows-msvc --lib --bins --all-features -- -D warnings 통과. --all-targets는 테스트용 ring 0.17.14 빌드가 clang을 찾지 못해 미완료다. 배포 빌드는 이 의존성을 쓰지 않는다.
-- 전달용 arm64-check.zip은 30,511,809 B, SHA-256 F9CCAFB51F5AB8D26249FA7783A3169869B7520200968604BDEF07A804CB58E3이다. 이 해시는 이번 전달본에만 해당한다. ZIP CRC와 59개 항목을 확인했다. ARM64 portable 원본 23개와 공개 PCM 30개의 바이트가 일치하며 나머지는 run.cmd, run.ps1, snapprobe.exe, 라벨·x64 토큰·고지 3개다. ARM64 snapprobe.exe SHA-256은 CE1623FB0324DC4658C9AF9947F17CB71159DA5666612AB29A205FDB850807EA이다. ARM64에서 실행한 측정값은 아직 없다.
+- 전달용 arm64-check.zip은 30,512,422 B, SHA-256 54B957344B0F81435196F5365DEEF7D47A3BD28BCE886F278E0E4E192DE10F4C이다. 이 해시는 이번 전달본에만 해당한다. ZIP CRC와 59개 항목을 확인했다. ARM64 portable 원본 23개와 공개 PCM 30개의 바이트가 일치하며 나머지는 run.cmd, run.ps1, snapprobe.exe, 라벨·x64 토큰·고지 3개다. ARM64 snapprobe.exe SHA-256은 CE1623FB0324DC4658C9AF9947F17CB71159DA5666612AB29A205FDB850807EA이다. ARM64에서 실행한 측정값은 아직 없다.
+
+## 0f285c0 이후 회귀 확인
+
+- x64 설치 대상은 setup 27개, update 25개, portable 24개로 이름이 같다. 변경된 세 파일은 soritype.exe(콘솔 없는 오류 안내와 버전 문자열), runtime/setup.ps1 및 runtime/paths.ps1(PE 판정과 전환 인자)이다. ARM64에는 runtime/manifest.json 변경도 있다. DLL 목록은 이름순, JSON은 두 아키텍처 모두 LF와 두 칸 들여쓰기다.
+- build.ps1은 두 exe의 내장 버전과 공용 파일 이름 집합·해시를 확인한다. check-packages.py는 공용 파일 15개의 Check가 비어 있고 각 데이터 인덱스가 올바른지도 검사한다. 빌드 시 ARM64에만 runtime/licenses/ARM-only.txt를 주입하면 Asymmetric shared payload names로 거부했다. payload-arm64.json에만 같은 이름을 추가해도 검사기가 거부했다. 크기를 유지하고 한 바이트 바꾼 msvcp140.dll의 명시적 경로도 해시 검사에서 거부했다.
+- test-logic.ps1은 가짜 PE 헤더 두 종류와 인자 보존, ARM64의 GPU 전용 반입 거부, 임시 준비 재시도 조건을 확인한다. 실제 백신 잠금, 뒤로 가기, 무콘솔 오류 창은 위 실기 절차로 확인해야 한다. ARM64의 명시적 CUDA와 환경 변수 SORITYPE_RETURN_DEVICE=cuda는 기동 장치로 허용하지 않는다.
+- snap-kit.ps1은 공개 int8 멤버 6개의 크기·SHA-256, FLEURS PCM 30개와 라벨 해시를 확인한다. 이미 전달한 ZIP과 비교하면 역슬래시 항목이 55개에서 0개로 줄었고 ARM64용 네 파일만 바뀌었다. 측정 코드·음성·기준 토큰은 동일하다. ZIP 59개 항목의 CRC와 portable 23개 파일의 바이트 일치도 확인했다.

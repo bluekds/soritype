@@ -902,7 +902,7 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
     drop(lock);
     if startup_failed
         && let Ok(back) = std::env::var("SORITYPE_RETURN_DEVICE")
-        && matches!(back.as_str(), "cpu" | "cuda")
+        && (back == "cpu" || (back == "cuda" && crate::runtime::CUDA_SUPPORTED))
     {
         restart_on(back == "cuda", None)?;
     }

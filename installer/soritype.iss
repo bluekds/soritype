@@ -316,7 +316,8 @@ procedure InitializeWizard;
 begin
   if Existing then WizardForm.DirEdit.Text := Root;
   DevicePage := CreateInputOptionPage(wpSelectDir,'음성 인식 장치','이 PC에서 사용할 모델 하나만 받습니다.',
-    '인터넷 연결이 필요합니다. 설치한 뒤 설정에서 장치를 바꿀 수 있습니다.',True,False);
+    '인터넷 연결이 필요합니다.',True,False);
+  if not IsArm64 then DevicePage.SubCaptionLabel.Caption := '인터넷 연결이 필요합니다. 설치한 뒤 설정에서 장치를 바꿀 수 있습니다.';
   DevicePage.Add('CPU (약 560 MB)');
   if not IsArm64 then DevicePage.Add('NVIDIA GPU (CUDA 13, 모델과 라이브러리 최대 1,448 MB)');
   DevicePage.SelectedValueIndex := 0;
@@ -338,7 +339,7 @@ begin
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
-begin Result := (IsArm64 and (PageID=DevicePage.ID)) or Existing and ((PageID=DevicePage.ID) or (PageID=wpSelectDir) or (PageID=wpSelectTasks)); end;
+begin Result := Existing and ((PageID=DevicePage.ID) or (PageID=wpSelectDir) or (PageID=wpSelectTasks)); end;
 
 procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
 begin
@@ -415,22 +416,37 @@ begin
   Supported := (StrToIntDef(Field(S,'version'),0)>={#DriverMin}) and (Sm>={#SmMin}) and (Sm<={#SmMax});
 end;
 procedure ExtractNative(Name, Subdir: String);
-var Src, Dir: String;
+var Src, Dir, Dest: String;
+    Attempt: Integer;
 begin
   if IsArm64 then Src := 'arm64-'+Name else Src := 'x64-'+Name;
   ExtractTemporaryFile(Src);
   Dir := ExpandConstant('{tmp}\')+'{app}'+Subdir;
-  if not ForceDirectories(Dir) or not RenameFile(ExpandConstant('{tmp}\')+Src,Dir+'\'+Name) then
-    RaiseException('파일 준비 실패 '+Name);
+  Dest := Dir+'\'+Name;
+  for Attempt := 1 to 2 do begin
+    if ForceDirectories(Dir) then begin
+      if FileExists(Dest) then DeleteFile(Dest);
+      if RenameFile(ExpandConstant('{tmp}\')+Src,Dest) then exit;
+    end;
+    if Attempt=1 then Sleep(100);
+  end;
+  RaiseException('파일 준비 실패 '+Name);
 end;
 
 procedure CurPageChanged(PageID: Integer);
 var Rc: Integer;
 begin
   if (PageID=DevicePage.ID) and NewInstall and not IsArm64 and not Probed then begin
-    Probed := True;
-    ExtractNative('soritype.exe','');
-    if not ExecAndLogOutput(ExpandConstant('{tmp}\')+'{app}\soritype.exe','--gpu-probe',ExpandConstant('{tmp}'),SW_HIDE,ewWaitUntilTerminated,Rc,@ProbeLine) or (Rc<>0) then Supported := False;
+    Supported := False;
+    DevicePage.CheckListBox.ItemEnabled[1] := False;
+    try
+      ExtractNative('soritype.exe','');
+      Probed := True;
+      if not ExecAndLogOutput(ExpandConstant('{tmp}\')+'{app}\soritype.exe','--gpu-probe',ExpandConstant('{tmp}'),SW_HIDE,ewWaitUntilTerminated,Rc,@ProbeLine) or (Rc<>0) then Supported := False;
+    except
+      Supported := False;
+      Log(GetExceptionMessage);
+    end;
     DevicePage.CheckListBox.ItemEnabled[1] := Supported;
     if not Supported then DevicePage.SubCaptionLabel.Caption := '지원하는 NVIDIA 장치 또는 드라이버가 없어 CPU를 사용합니다.';
   end;
@@ -519,7 +535,7 @@ begin
     end;
     if not Extracted then begin
       Work := ExpandConstant('{tmp}\payload');
-      if not Probed then ExtractNative('soritype.exe','');
+      if not FileExists(ExpandConstant('{tmp}\')+'{app}\soritype.exe') then ExtractNative('soritype.exe','');
       ExtractTemporaryFiles('{app}\runtime\setup.cmd');
       ExtractNative('manifest.json','\runtime');
       ExtractTemporaryFiles('{app}\runtime\setup.ps1');
@@ -533,6 +549,7 @@ begin
       ExtractNative('onnxruntime_providers_shared.dll','\runtime');
       ExtractTemporaryFiles('{app}\models\silero_vad.onnx');
       Temp := ExpandConstant('{tmp}\')+'{app}';
+      if DirExists(Work) and not DelTree(Work,True,True,True) then RaiseException('이전 임시 폴더 정리 실패');
       if not RenameFile(Temp,Work) then RaiseException('임시 폴더 준비 실패');
       Extracted := True;
     end;

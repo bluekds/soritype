@@ -3,7 +3,7 @@
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath "$PSScriptRoot\..").ProviderPath
 $work=(Resolve-Path -LiteralPath "$root\..\..").ProviderPath
-$env:TEMP=$env:TMP="$work\.cache\tmp"
+. "$root\rust\temp.ps1"
 . "$root\rust\target.ps1"
 $cargo="$work\scripts\cargo.cmd"
 $profile='release'
@@ -46,6 +46,7 @@ try {
     $spec=@()
     $names=@()
     $common=@{}
+    $sharedNames=$null
     foreach($cpu in $arches) {
     $dir=$env:CARGO_TARGET_DIR
     if($cpu -eq 'arm64'){$dir+='\aarch64-pc-windows-msvc'}
@@ -63,10 +64,6 @@ try {
     }
     Copy-CheckedFile $exe "$payload\soritype.exe"
     if($cpu -eq 'arm64'){
-        if(!$ArmRedist){
-            $vs=& "$([Environment]::GetFolderPath('ProgramFilesX86'))\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -property installationPath
-            $ArmRedist="$vs\VC\Redist\MSVC\14.44.35112\arm64\Microsoft.VC143.CRT"
-        }
         & "$root\rust\arm-runtime.ps1" -Dest "$payload\runtime" -Redist $ArmRedist
     } else { foreach($pin in $manifest.core){ Copy-CheckedFile "$Runtime\$($pin.name)" "$payload\runtime\$($pin.to)" $pin } }
     foreach($name in 'silero_vad.onnx','SILERO_VAD_LICENSE.txt','COHERE_MODEL_LICENSE.txt'){Copy-CheckedFile "$Models\$name" "$payload\models\$name"}
@@ -91,13 +88,20 @@ try {
         [IO.File]::WriteAllText($p,[IO.File]::ReadAllText($p).Replace(([string][char]13+[char]10),[string][char]10))
     }
     if($cpu -eq 'arm64'){
-        $arm=Get-Content "$payload\runtime\manifest.json" -Raw -Encoding UTF8|ConvertFrom-Json
-        $arm.wheels=@()
-        $arm.core=@(foreach($dll in Get-ChildItem "$payload\runtime\*.dll"){
-            [ordered]@{name=$dll.Name;to=$dll.Name;size=$dll.Length;sha=(Get-FileHash $dll.FullName).Hash.ToLowerInvariant()}
-        })
-        [IO.File]::WriteAllText("$payload\runtime\manifest.json",($arm|ConvertTo-Json -Depth 12))
+        $p="$payload\runtime\manifest.json"
+        $json=[IO.File]::ReadAllText($p)
+        $entries=foreach($dll in Get-ChildItem "$payload\runtime\*.dll" | Sort-Object Name){
+            $hash=(Get-FileHash -LiteralPath $dll.FullName).Hash.ToLowerInvariant()
+            @('    {',('      "name": "'+$dll.Name+'",'),('      "to": "'+$dll.Name+'",'),('      "size": '+$dll.Length+','),('      "sha": "'+$hash+'"'),'    }') -join [char]10
+        }
+        $start=$json.IndexOf('  "wheels":')
+        $end=$json.IndexOf('  "legacy":')
+        if($start -lt 0 -or $end -le $start){throw 'Unexpected runtime manifest schema'}
+        $text=$json.Substring(0,$start)+'  "wheels": [],'+[char]10+'  "core": ['+[char]10+($entries -join (','+[char]10))+[char]10+'  ],'+[char]10+$json.Substring($end)
+        $null=$text|ConvertFrom-Json
+        [IO.File]::WriteAllText($p,$text)
     }
+    $shared=@()
     $listing=foreach($item in Get-ChildItem -LiteralPath $payload -Recurse -File){
         $rel=$item.FullName.Substring($payload.Length+1)
         $names+=$rel
@@ -109,6 +113,7 @@ try {
         if ($item.Extension -in '.exe','.dll' -or $rel -eq 'runtime\manifest.json') {
             if($item.Extension -ne '.json'){
                 $bytes=[IO.File]::ReadAllBytes($src)
+                if($item.Extension -eq '.exe' -and ![Text.Encoding]::ASCII.GetString($bytes).Contains("soritype $Version")){throw "Embedded version mismatch: $cpu"}
                 $machine=[BitConverter]::ToUInt16($bytes,[BitConverter]::ToInt32($bytes,60)+4).ToString('X4')
                 if(($cpu -eq 'arm64' -and $machine -ne 'AA64') -or ($cpu -eq 'x64' -and $machine -ne '8664')){throw "Bad $cpu PE: $rel $machine"}
             }
@@ -117,11 +122,14 @@ try {
         }
         [pscustomobject]@{name=$rel;size=$item.Length;sha=$hash;machine=$machine}
         if(!$condition){
+            $shared+=$rel
             if($common.ContainsKey($rel)){if($common[$rel] -ne $hash){throw "Shared file differs: $rel"};continue}
             $common[$rel]=$hash
         }
         $spec+='Source: "'+$src+'"; DestDir: "'+$dst+'"; Flags: ignoreversion'+$condition
     }
+    if ($null -eq $sharedNames) {$sharedNames=$shared}
+    elseif (Compare-Object $sharedNames $shared -CaseSensitive){throw 'Asymmetric shared payload names'}
     $listing|ConvertTo-Json|Set-Content -LiteralPath "$Out\payload-$cpu.json" -Encoding UTF8
     }
     [IO.File]::WriteAllLines("$stage\files.iss",[string[]]$spec,[Text.Encoding]::UTF8)
