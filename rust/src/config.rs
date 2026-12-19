@@ -68,8 +68,48 @@ pub enum Keyboard {
     Normal,
     NoUp,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModelSize {
+    #[default]
+    Standard,
+    Light,
+    Tiny,
+}
+impl ModelSize {
+    pub fn parse(s: &str) -> Result<Self> {
+        match s {
+            "standard" => Ok(Self::Standard),
+            "light" => Ok(Self::Light),
+            "tiny" => Ok(Self::Tiny),
+            _ => bail!("expected standard, light or tiny"),
+        }
+    }
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Light => "light",
+            Self::Tiny => "tiny",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Standard => "Cohere 표준",
+            Self::Light => "Cohere 경량 · CPU 전용",
+            Self::Tiny => "초경량(Moonshine tiny-ko) · CPU 전용",
+        }
+    }
+    pub fn folder(self, d: crate::runtime::Device) -> &'static str {
+        match self {
+            Self::Standard => d.folder(),
+            Self::Light => "int4",
+            Self::Tiny => "moonshine_tiny",
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
+    pub model_size: ModelSize,
     pub keys: Vec<u8>,
     pub toggle: Chord,
     pub keyboard: Keyboard,
@@ -84,6 +124,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            model_size: ModelSize::Standard,
             keys: group(163),
             toggle: vec![group(163), group(91)],
             keyboard: Keyboard::Auto,
@@ -185,6 +226,7 @@ fn parse_json(s: &str) -> Option<Value> {
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Field {
+    ModelSize,
     Keys,
     Toggle,
     Keyboard,
@@ -205,6 +247,7 @@ impl Settings {
             Field::Clean => self.clean = current.clean,
             Field::Space => self.space = current.space,
             Field::Updates => self.update_check = current.update_check,
+            Field::ModelSize => self.model_size = current.model_size,
             Field::Mic => self.mic = current.mic.clone(),
         }
     }
@@ -232,6 +275,10 @@ impl Settings {
             Some("noup") => Keyboard::NoUp,
             _ => Keyboard::Auto,
         };
+        st.model_size = v["model_size"]
+            .as_str()
+            .and_then(|s| ModelSize::parse(s).ok())
+            .unwrap_or_default();
         st.typing = v["typing"].as_bool().unwrap_or(false);
         st.space = v["space"].as_bool().unwrap_or(true);
         st.clean = v["clean"].as_bool().unwrap_or(true);
@@ -303,7 +350,7 @@ impl Settings {
             Keyboard::Normal => "normal",
             Keyboard::NoUp => "noup",
         };
-        let v = json!({"keys":self.keys,"toggle":self.toggle,"keyboard":mode,"typing":self.typing,"space":self.space,"clean":self.clean,"mic":self.mic,"update_check":self.update_check,"update_checked":self.update_checked,"update_notified":self.update_notified});
+        let v = json!({"model_size":self.model_size,"keys":self.keys,"toggle":self.toggle,"keyboard":mode,"typing":self.typing,"space":self.space,"clean":self.clean,"mic":self.mic,"update_check":self.update_check,"update_checked":self.update_checked,"update_notified":self.update_notified});
         Self::write_json(path, v)
     }
     fn write_json(path: &Path, v: serde_json::Value) -> Result<()> {
@@ -318,13 +365,13 @@ impl Settings {
     }
 }
 pub const HELP: &str =
-    "soritype [--console | --show-settings] [--device cpu|cuda|dml] [--model DIR] [--threads N] [--mic N]
+    "soritype [--console | --show-settings] [--device cpu|cuda|dml] [--model DIR] [--model-size standard|light|tiny] [--threads N] [--mic N]
   [--hold 0.3] [--key A3,19] [--toggle A3,19+5B,5C|off] [--type] [--no-clean]
   [--no-space] [--restore-delay 0.45] [--replacements FILE] [--log FILE]
   [--verbose] [--settings FILE] [--runtime DIR] [--models DIR]
   --autostart on|off | --list-devices | --help | --version
-  --fetch --models DIR --device cpu|cuda [--runtime DIR] [--cancel-file FILE] [--model-repo OWNER/REPO --model-revision REV]
-  --self-test --device cpu|cuda --runtime DIR --models DIR";
+  --fetch --models DIR [--model-size standard|light|tiny] --device cpu|cuda [--runtime DIR] [--cancel-file FILE] [--model-repo OWNER/REPO --model-revision REV]
+  --self-test --device cpu|cuda [--model-size standard|light|tiny] --runtime DIR --models DIR";
 #[derive(Debug, Default)]
 pub struct Cli {
     pub console: bool,
@@ -333,6 +380,7 @@ pub struct Cli {
     pub list: bool,
     pub autostart: Option<bool>,
     pub device: Option<String>,
+    pub model_size: Option<ModelSize>,
     pub model: Option<PathBuf>,
     pub threads: usize,
     pub mic: Option<i32>,
@@ -378,8 +426,41 @@ impl Cli {
     pub fn attach(&self) -> bool {
         self.console || self.verbose || self.list || self.autostart.is_some()
     }
+    pub fn size(&self) -> ModelSize {
+        if let Some(dir) = &self.model {
+            if crate::engine::is_moonshine(dir) {
+                ModelSize::Tiny
+            } else if self.model_size == Some(ModelSize::Light)
+                || !crate::update::models::custom(dir)
+                    && crate::update::models::pack_for(
+                        crate::runtime::Device::Cpu,
+                        ModelSize::Light,
+                    )
+                    .members
+                    .iter()
+                    .find(|m| m.to == "NOTICE.txt")
+                    .is_some_and(|m| {
+                        crate::update::http::matches(&dir.join("NOTICE.txt"), m.size, &m.sha)
+                    })
+            {
+                ModelSize::Light
+            } else {
+                ModelSize::Standard
+            }
+        } else {
+            self.model_size.unwrap_or_default()
+        }
+    }
+    pub fn resolve_size(&mut self) {
+        if self.model.is_none() && self.model_size.is_none() {
+            self.model_size = Some(Settings::load(&self.settings).model_size);
+        }
+    }
     pub fn effective(&self, saved: &Settings) -> Settings {
         let mut s = saved.clone();
+        if self.model_size.is_some() || self.model.is_some() {
+            s.model_size = self.size();
+        }
         if let Some(keys) = &self.keys {
             s.keys = keys.clone()
         }
@@ -423,6 +504,7 @@ impl Cli {
                 "--no-space" if inline.is_none() => c.no_space = true,
                 "--no-clean" if inline.is_none() => c.no_clean = true,
                 "--settings" => c.settings = val()?.into(),
+                "--model-size" => c.model_size = Some(ModelSize::parse(&val()?)?),
                 "--model" => c.model = Some(val()?.into()),
                 "--models" => c.models = val()?.into(),
                 "--runtime" => c.runtime = Some(val()?.into()),
@@ -435,10 +517,7 @@ impl Cli {
                 "--device" => {
                     let d = val()?;
                     ensure!(matches!(d.as_str(), "cpu" | "cuda" | "dml"), "bad device");
-                    ensure!(
-                        d != "cuda" || crate::runtime::CUDA_SUPPORTED,
-                        crate::runtime::CPU_ONLY
-                    );
+
                     c.device = Some(d)
                 }
                 "--autostart" => {
@@ -466,6 +545,10 @@ impl Cli {
                 && std::time::Duration::try_from_secs_f64(c.restore).is_ok(),
             "bad duration"
         );
+        if !crate::runtime::CUDA_SUPPORTED && c.device.as_deref() == Some("cuda") {
+            c.resolve_size();
+            ensure!(c.size() != ModelSize::Standard, crate::runtime::CPU_ONLY);
+        }
         Ok(c)
     }
 }

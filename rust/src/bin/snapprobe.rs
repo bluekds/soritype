@@ -2,7 +2,7 @@
 use anyhow::{Result, ensure};
 use soritype::{
     answer::edits,
-    engine::Engine,
+    engine::Cohere as Engine,
     runtime::{self, Device},
 };
 use std::{

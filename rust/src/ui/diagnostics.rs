@@ -96,7 +96,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         );
         ensure!(v.clipped.is_empty(), "dpi {dpi} clipped {:?}", v.clipped);
         ensure!(SendMessageW(v.tabs, TCM_GETITEMCOUNT, 0, 0) == 4);
-        for id in HOLD..=DEVICE {
+        for id in SIZE..=DEVICE {
             ensure!(
                 SendMessageW(v.controls[&id], CB_GETCURSEL, 0, 0) == 0,
                 "combo {id}"
@@ -148,7 +148,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         for (tab, ids) in [
             vec![HOLD, CAP_HOLD, TOGGLE, CAP_TOGGLE, KEYBOARD, CLOSE],
             vec![CLEAN, SPACE, TYPE, DICT, CLOSE],
-            vec![MIC, DEVICE, AUTO, CLOSE],
+            vec![MIC, SIZE, DEVICE, AUTO, CLOSE],
             vec![UPDATES, 120, CLOSE],
         ]
         .iter()
@@ -164,6 +164,44 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
                     GetDlgCtrlID(current)
                 );
             }
+        }
+        // Arrow/wheel changes only stage the choice until the separate Apply button.
+        for size in [
+            crate::config::ModelSize::Light,
+            crate::config::ModelSize::Tiny,
+        ] {
+            m.select_size(size, "");
+            v.sync(&m, 920);
+            ensure!(
+                m.values.model_size == crate::config::ModelSize::Standard
+                    && m.gpu_task.ends_with("적용")
+            );
+            ensure!(SendMessageW(v.controls[&SIZE], CB_GETCURSEL, 0, 0) == size as isize);
+        }
+        m.preparing = true;
+        v.sync(&m, 930);
+        ensure!(
+            windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(v.controls[&SIZE])
+                == 0
+        );
+        ensure!(SendMessageW(v.controls[&SIZE], CB_GETCURSEL, 0, 0) == 2);
+        ensure!(!m.discard_selection("ready"));
+        m.preparing = false;
+        m.restarting = Some(false);
+        ensure!(!m.discard_selection("ready"));
+        m.restarting = None;
+        ensure!(m.discard_selection("ready"));
+        ensure!(m.selection.is_none() && m.gpu_task == "ready");
+        v.sync(&m, 940);
+        ensure!(SendMessageW(v.controls[&SIZE], CB_GETCURSEL, 0, 0) == 0);
+        for size in [
+            crate::config::ModelSize::Light,
+            crate::config::ModelSize::Tiny,
+        ] {
+            m.values.model_size = size;
+            v.sync(&m, 950);
+            ensure!(SendMessageW(v.controls[&SIZE], CB_GETCURSEL, 0, 0) == size as isize);
+            ensure!(SendMessageW(v.controls[&DEVICE], CB_GETCOUNT, 0, 0) == 1);
         }
         m.version = Some("2.0".into());
         m.update = UpdateState::Available(Some("재시도".into()));

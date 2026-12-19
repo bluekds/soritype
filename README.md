@@ -71,7 +71,7 @@ Windows 10/11 (x64·ARM64)과 마이크가 필요합니다. GPU 가 없어도 �
 |---|---|
 | **단축키** | **길게 누르고 말하기** 키: 오른쪽 Ctrl, 오른쪽 Alt, 오른쪽 Shift, Scroll Lock, Pause 중에서 고르거나 **누르는 키로 지정…**<br>**한 번 눌러 켜고 끄기** 키: 오른쪽 Ctrl + Win(기본), 직접 지정(한 개 또는 두 개 조합), 쓰지 않음<br>**키보드 종류**: 한/영·한자 키를 단축키로 쓸 때만 상관있습니다. 보통은 자동 그대로 두세요. |
 | **받아쓴 글** | 군말·반복 지우기, 끝에 띄어쓰기 붙이기, 넣는 방식(붙여넣기 / 글자 입력), 바꾸기 사전 열기 |
-| **마이크·시작** | 쓸 마이크(기본은 Windows 기본 마이크), Windows 를 켜면 함께 켜기 |
+| **마이크·시작** | 쓸 마이크, 모델 크기, 음성 인식 장치, Windows 를 켜면 함께 켜기 |
 | **업데이트** | 새 버전 알림(하루 한 번 확인, 끌 수 있음), 지금 확인, 업데이트 |
 
 **바꾸기 사전**에는 자주 틀리는 말이나 지우고 싶은 말버릇을 적습니다. 저장하면 바로 적용됩니다. 아이콘의 오른쪽 클릭 메뉴에서도 열 수 있습니다.
@@ -82,6 +82,18 @@ Windows 10/11 (x64·ARM64)과 마이크가 필요합니다. GPU 가 없어도 �
 오른쪽을 비우면 그 말을 지웁니다(**군말·반복 지우기**가 켜져 있을 때).
 
 ## 필요한 사양과 성능
+
+설정 → 마이크·시작 → **모델 크기**에서 고른 뒤 **적용**을 누르세요. 필요한 파일이 있으면 용량을 확인하고 **받기**를 누르세요. 기존 모델은 그대로 둡니다. 경량과 초경량은 CPU 로만 실행합니다.
+
+| 모델 크기 | 디스크 | 글자 오류율 | 5초 음성 처리 시간 | 특징 |
+|---|---:|---:|---:|---|
+| 표준 (기본) | 898 MB | 4.43% | 102 ms | Cohere, NVIDIA GPU 도 지원 |
+| 경량 | 453 MB | 4.39% | 189 ms | 메모리를 덜 쓰지만 조금 느립니다. |
+| 초경량 | 113 MB | 8.61% | 106 ms | 숫자를 한글로 쓰고 문장부호가 적습니다. |
+
+한국어 FLEURS 300개와 CPU 4스레드로 비교한 값입니다. 오류율은 낮을수록 좋습니다. 표준과 경량은 원음, 초경량은 앱처럼 앞뒤 무음을 자른 음성으로 측정했습니다. 초경량은 24초가 넘으면 쉼을 찾아 나눕니다. **Powered by Moonshine AI** · [초경량 모델 이용 조건](installer/MOONSHINE-LICENSE.txt)
+
+아래는 표준 모델 기준입니다.
 
 Windows 10/11 (x64·ARM64)과 마이크가 필요합니다. x64 에서는 지원하는 NVIDIA GPU 나 CPU 로, ARM64 에서는 CPU 로 돌립니다.
 
@@ -165,7 +177,8 @@ soritype 은 단축키를 받으려고 키보드 입력을 지켜보고, 받아�
 ## 만든 재료와 라이선스
 
 - 음성 인식 모델: [Cohere Transcribe 2.0 nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)(Apache-2.0). 추가 학습은 하지 않았고, PC 에서 빠르게 돌도록 ONNX 로 바꾸고 양자화했습니다.
+- 초경량 음성 인식 모델은 [Moonshine tiny-ko](https://huggingface.co/moonshine-ai/moonshine-tiny-ko)의 ONNX 변환본입니다. [Moonshine AI Community License](installer/MOONSHINE-LICENSE.txt)가 적용됩니다.
 - 말소리 감지: [Silero VAD](https://github.com/snakers4/silero-vad)(MIT).
 - soritype 코드: [MIT](LICENSE). 그 밖의 구성 요소: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- soritype 은 Cohere, Silero, NVIDIA 와 관계없는 개인 프로젝트입니다.
+- soritype 은 Cohere, Moonshine AI, Silero, NVIDIA 와 관계없는 개인 프로젝트입니다.
 - Mac 용 한국어 받아쓰기 앱 [머딕](https://murdic.netlify.app/)에서 아이디어를 얻었습니다. 머딕의 코드는 쓰지 않았고, soritype 의 코드는 이 저장소에서 처음부터 직접 작성했습니다.

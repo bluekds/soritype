@@ -91,6 +91,98 @@
           "sha": "a2aee187518d09407f2ee09c01adbda6d0318226a6dd369894dac6c4bc5ce64d"
         }
       ]
+    },
+    {
+      "file": {
+        "id": "int4",
+        "url": "https://github.com/bluekds/soritype/releases/download/models-v3/int4.zip",
+        "size": 293394026,
+        "sha": "df611f7905cf89b21506a06fcb14b189274498b205288b9e28d68a4486653ea4"
+      },
+      "members": [
+        {
+          "name": "int4/decoder.onnx",
+          "to": "decoder.onnx",
+          "size": 107384117,
+          "sha": "35b535d07c64a40d4012725d0801879d85a4556c1d81703d7d7f7c0df57d4dad"
+        },
+        {
+          "name": "int4/encoder.onnx",
+          "to": "encoder.onnx",
+          "size": 345345234,
+          "sha": "61555ea3ddcf89f950cd5cb15f7399162a0ddfdc000b0ce77cc67bbc23dc4ec4"
+        },
+        {
+          "name": "int4/LICENSE.txt",
+          "to": "LICENSE.txt",
+          "size": 11357,
+          "sha": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        },
+        {
+          "name": "int4/mel_filters.npy",
+          "to": "mel_filters.npy",
+          "size": 131712,
+          "sha": "ce607f7ae1ce68fd01c02e1177fb1d11ee209c6176d35e47011917ca7d9cd4f2"
+        },
+        {
+          "name": "int4/NOTICE.txt",
+          "to": "NOTICE.txt",
+          "size": 555,
+          "sha": "e9ccc67108a5fa4284c501d871ca99da86ec4cbd82e0470e13608973c62a4de9"
+        },
+        {
+          "name": "int4/vocab.json",
+          "to": "vocab.json",
+          "size": 169399,
+          "sha": "a2aee187518d09407f2ee09c01adbda6d0318226a6dd369894dac6c4bc5ce64d"
+        }
+      ]
+    },
+    {
+      "file": {
+        "id": "moonshine_tiny",
+        "url": "https://github.com/bluekds/soritype/releases/download/models-v3/moonshine_tiny.zip",
+        "size": 101314719,
+        "sha": "4d804ed680ab5151759f4b69b3325681e3e223e5d72ccad9faacf0e7a6779367"
+      },
+      "members": [
+        {
+          "name": "moonshine_tiny/config.json",
+          "to": "config.json",
+          "size": 986,
+          "sha": "3150e947b24002dcdebc03dee7044e85e93764661f5fdeb26d08066c823b3a30"
+        },
+        {
+          "name": "moonshine_tiny/decoder_model_merged.onnx",
+          "to": "decoder_model_merged.onnx",
+          "size": 78268401,
+          "sha": "baf6393236a02585a924ce757958df4c9a988326f77588e82d42279459f9e7fb"
+        },
+        {
+          "name": "moonshine_tiny/encoder_model.onnx",
+          "to": "encoder_model.onnx",
+          "size": 30897070,
+          "sha": "eca6d403468ff9a8749c1943acb0b642eea1cb3fe9f49d2c8081a1efe0ddde9d"
+        },
+        {
+          "name": "moonshine_tiny/LICENSE.txt",
+          "to": "LICENSE.txt",
+          "size": 11577,
+          "sha": "af5b7213e07135d1dcd2c745612fa6b074b1f982879f6d52158062f9245b5964"
+        },
+        {
+          "name": "moonshine_tiny/NOTICE.txt",
+          "to": "NOTICE.txt",
+          "size": 380,
+          "sha": "b2c11a3e9a31f6fd477982d69ebfce5d4d7320dc068e05d2430851c7ca7364ff"
+        },
+        {
+          "name": "moonshine_tiny/tokenizer.json",
+          "to": "tokenizer.json",
+          "size": 3761751,
+          "sha": "ad3a2ceb0e84e4da57451d86fa337f8116dcff5f5d106434f8aa0b0de89718b9"
+        }
+      ]
     }
   ],
   "wheels": [

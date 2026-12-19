@@ -14,7 +14,7 @@ use ort::{
 use std::path::Path;
 
 pub const PROMPT: [i64; 6] = [13764, 7, 4, 5, 221, 110];
-pub struct Engine {
+pub struct Cohere {
     enc: Session,
     dec: Session,
     device: Device,
@@ -55,7 +55,9 @@ fn session(env: &Environment, path: &Path, device: Device, threads: usize) -> Re
             .with_independent_thread_pool()
             .map_err(|e| anyhow::anyhow!("{e}"))?;
     }
-    if device == Device::Cpu && path.ends_with("encoder.onnx") {
+    if device == Device::Cpu
+        && (path.ends_with("encoder.onnx") || path.ends_with("encoder_model.onnx"))
+    {
         b = b
             .with_intra_op_spinning(false)
             .map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -109,7 +111,84 @@ fn argmax<T: PartialOrd>(v: &[T]) -> Result<usize> {
     }
     Ok(best)
 }
+mod moonshine;
+use moonshine::Moonshine;
+pub enum Engine {
+    Cohere(Box<Cohere>),
+    Moonshine(Box<Moonshine>),
+}
+pub fn is_moonshine(dir: &Path) -> bool {
+    moonshine_path(dir).is_some()
+}
+fn moonshine_path(dir: &Path) -> Option<std::path::PathBuf> {
+    let has = |p: &Path| {
+        ["encoder_model.onnx", "decoder_model_merged.onnx"]
+            .iter()
+            .all(|n| p.join(n).is_file())
+    };
+    if !dir.join("tokenizer.json").is_file() {
+        return None;
+    }
+    [dir.to_owned(), dir.join("onnx")]
+        .into_iter()
+        .find(|p| has(p))
+}
 impl Engine {
+    pub fn new(env: &Environment, model: &Path, device: Device, threads: usize) -> Result<Self> {
+        if is_moonshine(model) {
+            Ok(Self::Moonshine(Box::new(Moonshine::new(
+                env, model, threads,
+            )?)))
+        } else {
+            ensure!(
+                [
+                    "encoder.onnx",
+                    "decoder.onnx",
+                    "mel_filters.npy",
+                    "vocab.json"
+                ]
+                .iter()
+                .all(|name| model.join(name).is_file()),
+                "incomplete Cohere or Moonshine model: {}",
+                model.display()
+            );
+            Ok(Self::Cohere(Box::new(Cohere::new(
+                env, model, device, threads,
+            )?)))
+        }
+    }
+    pub fn device(&self) -> Device {
+        match self {
+            Self::Cohere(e) => e.device(),
+            Self::Moonshine(_) => Device::Cpu,
+        }
+    }
+    pub fn transcribe(&mut self, x: &[f32]) -> Result<String> {
+        match self {
+            Self::Cohere(e) => e.transcribe(x),
+            Self::Moonshine(e) => e.transcribe(x),
+        }
+    }
+    /// Run real inference even when transcription would skip silent audio.
+    pub fn warm_up(&mut self) -> Result<()> {
+        match self {
+            Self::Cohere(e) => e.transcribe(&[0.; 16000]).map(drop),
+            Self::Moonshine(_) => self.keep_warm(),
+        }
+    }
+    pub fn keep_warm(&mut self) -> Result<()> {
+        self.warm_until(|| false)
+    }
+    pub fn warm_until(&mut self, stop: impl Fn() -> bool) -> Result<()> {
+        match self {
+            Self::Cohere(e) => e.warm_until(stop),
+            Self::Moonshine(e) => e.decode(&[0.; 4000], stop).map(drop),
+        }
+    }
+    pub fn limit(n: usize) -> usize {
+        Cohere::limit(n)
+    }
+
     /// Try the GPU sessions and warm-up against an already loaded GPU runtime.
     /// The caller surfaces the fallback reason. Strict self-tests call new directly.
     pub fn open_auto(
@@ -134,7 +213,8 @@ impl Engine {
             )),
         }
     }
-
+}
+impl Cohere {
     pub fn device(&self) -> Device {
         self.device
     }
@@ -373,4 +453,23 @@ fn ties_and_bytes() {
     p[257] = "<0x82>".into();
     p[258] = "<0x98>".into();
     assert_eq!(detok(&p, &[3, 255, 256, 257, 258]).unwrap(), "가나");
+}
+
+#[test]
+fn nested_graph_pair_is_atomic() -> Result<()> {
+    let tmp = crate::update::archive::Stage::new(&std::env::temp_dir())?;
+    let dir = &tmp.0;
+    std::fs::create_dir(dir.join("onnx"))?;
+    for name in [
+        "tokenizer.json",
+        "encoder_model.onnx",
+        "onnx/encoder_model.onnx",
+        "onnx/decoder_model_merged.onnx",
+    ] {
+        std::fs::write(dir.join(name), [])?;
+    }
+    assert_eq!(moonshine_path(dir), Some(dir.join("onnx")));
+    std::fs::write(dir.join("decoder_model_merged.onnx"), [])?;
+    assert_eq!(moonshine_path(dir), Some(dir.clone()));
+    Ok(())
 }

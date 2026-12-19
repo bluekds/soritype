@@ -87,6 +87,7 @@ fn desktop_errors_only() {
 }
 
 struct Options {
+    size: soritype::config::ModelSize,
     device: Device,
     runtime: PathBuf,
     models: PathBuf,
@@ -96,6 +97,7 @@ fn parse(args: &[OsString]) -> Result<Options> {
     let mut runtime = None;
     let mut models = None;
     let mut test = false;
+    let mut size = None;
     let mut iter = args.iter();
     while let Some(a) = iter.next() {
         let mut value = || {
@@ -104,9 +106,14 @@ fn parse(args: &[OsString]) -> Result<Options> {
                 .context("missing value")
         };
         match a.to_str() {
+            Some("--model-size") if size.is_none() => {
+                size = Some(soritype::config::ModelSize::parse(
+                    value()?.to_str().context("size")?,
+                )?)
+            }
             Some("--self-test") if !test => test = true,
             Some("--device") if device.is_none() => {
-                device = Some(Device::parse(value()?.to_str().context("bad device")?)?)
+                device = Some(value()?.to_str().context("bad device")?)
             }
             Some("--models") if models.is_none() => models = Some(PathBuf::from(value()?)),
             Some("--runtime") if runtime.is_none() => runtime = Some(PathBuf::from(value()?)),
@@ -114,8 +121,15 @@ fn parse(args: &[OsString]) -> Result<Options> {
         }
     }
     ensure!(test, "expected --self-test");
+    let device = device.context("--device")?;
+    ensure!(matches!(device, "cpu" | "cuda"), "bad device");
     Ok(Options {
-        device: device.context("--device")?,
+        size: size.unwrap_or_default(),
+        device: if size.unwrap_or_default() == soritype::config::ModelSize::Standard {
+            Device::parse(device)?
+        } else {
+            Device::Cpu
+        },
         runtime: runtime.context("--runtime")?,
         models: models.context("--models")?,
     })
@@ -187,7 +201,7 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
     let mut vad = Vad::new(&env, &opts.models)?;
     let mut engine = Engine::new(
         &env,
-        &opts.models.join(opts.device.folder()),
+        &opts.models.join(opts.size.folder(opts.device)),
         opts.device,
         0,
     )
@@ -197,7 +211,7 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
         }
     })?;
     *stage = 5;
-    engine.transcribe(&[0.; 16000])?;
+    engine.warm_up()?;
     let p = vad.step(&[0.; 512])?;
     let start = std::time::Instant::now();
     let rate = soritype::answer::measure(&mut engine)?;
@@ -214,8 +228,9 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
     }
     let _ = writeln!(
         std::io::stdout(),
-        "OK: {:?}, 1 s silence, Silero {p}, CER={rate:.6} answer_ms={ms:.3}",
-        opts.device
+        "OK: {:?}, {} 1 s silence, Silero {p}, CER={rate:.6} answer_ms={ms:.3}",
+        opts.device,
+        opts.size.label()
     );
     Ok(())
 }
@@ -237,11 +252,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             if fetch {
-                let (code, kind) = soritype::update::models::classify(&e, stage);
-                let mut report = serde_json::json!({"event":"error","kind":kind,"code":code});
-                if !runtime::CUDA_SUPPORTED && e.to_string() == runtime::CPU_ONLY {
-                    report["message"] = runtime::CPU_ONLY.into();
-                }
+                let (code, report) = soritype::update::models::error_report(&e, stage);
                 let _ = writeln!(std::io::stdout(), "{report}");
                 return ExitCode::from(code);
             }
@@ -271,6 +282,11 @@ fn strict_options() {
     let parse_args = |v: &[&str]| parse(&v.iter().map(OsString::from).collect::<Vec<_>>());
     assert!(parse_args(&a).is_ok());
     a[1] = "cuda";
+    for size in ["light", "tiny"] {
+        let mut args = a.clone();
+        args.extend(["--model-size", size]);
+        assert_eq!(parse_args(&args).unwrap().device, Device::Cpu);
+    }
     assert_eq!(parse_args(&a).is_ok(), runtime::CUDA_SUPPORTED);
     a[1] = "cpu";
     a.push("--device");

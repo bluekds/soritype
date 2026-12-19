@@ -82,11 +82,18 @@ try {
         Assert-Sori (![IO.File]::Exists("$fixture\owner3")) 'absent Run owner'
         Assert-Sori ($null -eq (Get-SoriRunValue "$empty\$([guid]::NewGuid())")) 'absent Run key'
     }
+    $managed = 'int4','moonshine_tiny','int4.previous-.staging-0-1','moonshine_tiny.previous-.staging-0-1-2','.staging-0-1'
+    foreach ($name in $managed + 'int4-keep') {
+        [void][IO.Directory]::CreateDirectory("$base\models\$name")
+        [IO.File]::WriteAllText("$base\models\$name\item",'test')
+    }
     foreach ($action in 'Stop','Remove') {
         [IO.File]::WriteAllText("$fixture\owner3",'stale')
         & "$fixture\setup.ps1" -InstallRoot $base -Action $action
         Assert-Sori (![IO.File]::Exists("$fixture\owner3")) "$action clears stale owner"
     }
+    foreach ($name in $managed) {Assert-Sori (![IO.Directory]::Exists("$base\models\$name")) "Remove $name"}
+    Assert-Sori ([IO.File]::Exists("$base\models\int4-keep\item")) 'keep unknown folder'
     $pe="$base\soritype.exe"
     foreach($machine in 0xAA64,0x8664){
         $header=[byte[]]::new(128)

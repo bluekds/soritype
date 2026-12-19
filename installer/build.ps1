@@ -69,6 +69,7 @@ try {
         Copy-CheckedFile "$Packages\$($pin.name)" "$payload\runtime\licenses\ORT-$([IO.Path]::GetFileName($pin.name))" $pin
     }
     }
+    Copy-CheckedFile "$PSScriptRoot\MOONSHINE-LICENSE.txt" "$payload\runtime\licenses\MOONSHINE-LICENSE.txt"
     Copy-CheckedFile "$PSScriptRoot\PortAudio-LICENSE.txt" "$payload\runtime\licenses\PortAudio-LICENSE.txt"
     foreach($name in 'setup.ps1','setup.cmd','paths.ps1'){Copy-CheckedFile "$PSScriptRoot\runtime\$name" "$payload\runtime\$name"}
     Copy-CheckedFile "$root\rust\src\update\manifest.json" "$payload\runtime\manifest.json"
@@ -131,7 +132,9 @@ try {
     [IO.File]::WriteAllLines("$stage\files.iss",[string[]]$spec,[Text.Encoding]::UTF8)
     [IO.File]::WriteAllText("$stage\soritype.install",$Version)
     # Whitelist external files and specify their sizes before PrepareToInstall downloads them.
+    # Setup offers only the standard packs. Optional CPU models are installed in-app.
     $external=foreach($model in $manifest.models){
+        if($model.file.id -notin 'int8','gpu_int8'){continue}
         foreach($pin in $model.members){@{path="models\$($pin.name)";size=$pin.size;check="Install$($model.file.id)"}}
     }
     # Generate a rollback list from the exact package (including nested notices).

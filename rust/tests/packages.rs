@@ -418,7 +418,11 @@ fn startup_cost() -> Result<()> {
         let now = std::time::Instant::now();
         let mut c = Cache::load(&tmp.0);
         let mut size = 0;
-        for p in &m.models {
+        for p in m
+            .models
+            .iter()
+            .filter(|p| matches!(p.file.id.as_str(), "int8" | "gpu_int8"))
+        {
             assert!(c.verify(&root.join("../models").join(&p.file.id), &p.members));
             size += p.members.iter().map(|v| v.size).sum::<u64>();
         }
@@ -447,19 +451,51 @@ fn cli_error_lines() -> Result<()> {
     let cancel = root.0.join("stop");
     fs::write(&cancel, "")?;
     for (code, kind) in [(2, "arguments"), (7, "cancelled")] {
-        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_soritype"));
-        child
-            .args(["--fetch", "--device", "cpu", "--models"])
-            .arg(&root.0);
+        let mut args = vec![
+            "--fetch".into(),
+            "--device".into(),
+            "cpu".into(),
+            "--models".into(),
+            root.0.clone().into_os_string(),
+        ];
         if code == 7 {
-            child.arg("--cancel-file").arg(&cancel);
+            args.extend(["--cancel-file".into(), cancel.clone().into_os_string()]);
         }
-        let out = child.output()?;
-        assert_eq!(out.status.code(), Some(code));
+        let mut stage = 2;
+        let err = models::cli(&args, &mut stage).unwrap_err();
         assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&out.stdout)?,
-            serde_json::json!({"event":"error","kind":kind,"code":code})
+            models::error_report(&err, stage),
+            (
+                code,
+                serde_json::json!({"event":"error","kind":kind,"code":code})
+            )
         );
+    }
+    Ok(())
+}
+#[test]
+fn small_fetch_options() -> Result<()> {
+    let dir = tmp();
+    let cancel = dir.0.join("stop");
+    fs::write(&cancel, "")?;
+    for (device, private, expected) in [("cuda", false, 7), ("dml", false, 2), ("cpu", true, 2)] {
+        let mut args = vec![
+            "--fetch".into(),
+            "--model-size".into(),
+            "tiny".into(),
+            "--device".into(),
+            device.into(),
+            "--models".into(),
+            dir.0.clone().into_os_string(),
+            "--cancel-file".into(),
+            cancel.clone().into_os_string(),
+        ];
+        if private {
+            args.extend(["--model-repo".into(), "owner/repo".into()]);
+        }
+        let mut stage = 2;
+        assert!(models::cli(&args, &mut stage).is_err());
+        assert_eq!(stage, expected);
     }
     Ok(())
 }

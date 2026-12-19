@@ -175,3 +175,56 @@ fn manual_install() -> anyhow::Result<()> {
     assert!(parse("--console --show-settings")?.validate_mode().is_err());
     Ok(())
 }
+
+#[test]
+fn model_sizes() -> anyhow::Result<()> {
+    let file = std::env::temp_dir().join(format!("size-{}.json", std::process::id()));
+    for old in ["{}", r#"{"model_size":"large"}"#, r#"{"model_size":42}"#] {
+        assert_eq!(Settings::parse(old).model_size, ModelSize::Standard);
+    }
+    assert!(parse("--model-size invalid").is_err());
+    assert_eq!(
+        parse("--model my-q4 --model-size light --device cuda")?.size(),
+        ModelSize::Light
+    );
+    assert_eq!(
+        parse("--model my-q4 --model-size tiny")?.size(),
+        ModelSize::Standard
+    );
+    for size in [ModelSize::Standard, ModelSize::Light, ModelSize::Tiny] {
+        let settings = Settings {
+            model_size: size,
+            ..Default::default()
+        };
+        settings.save(&file)?;
+        assert_eq!(Settings::load(&file), settings);
+        let mut custom = parse("--model my-q4")?;
+        custom.settings = file.clone();
+        custom.resolve_size();
+        assert_eq!(custom.size(), ModelSize::Standard);
+        let cli = parse("--model-size tiny")?;
+        let effective = cli.effective(&settings);
+        assert_eq!(effective.model_size, ModelSize::Tiny);
+        effective.save_edit(&file, Field::Clean)?;
+        assert_eq!(Settings::load(&file), settings);
+    }
+    std::fs::remove_file(file)?;
+    Ok(())
+}
+
+#[test]
+fn small_cpu_folders_ignore_cuda() -> anyhow::Result<()> {
+    use soritype::runtime::Device;
+    for (size, id) in [
+        (ModelSize::Light, "int4"),
+        (ModelSize::Tiny, "moonshine_tiny"),
+    ] {
+        let c = parse(&format!("--device cuda --model-size={}", size.key()))?;
+        assert_eq!(c.size(), size);
+        for dev in [Device::Cpu, Device::Cuda] {
+            assert_eq!(size.folder(dev), id);
+            assert_eq!(soritype::update::models::pack_for(dev, size).file.id, id);
+        }
+    }
+    Ok(())
+}

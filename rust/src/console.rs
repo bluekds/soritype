@@ -281,13 +281,15 @@ fn select_runtime(
 }
 
 fn wants_cuda(c: &Cli) -> bool {
-    crate::runtime::CUDA_SUPPORTED && !matches!(c.device.as_deref(), Some("cpu" | "dml"))
+    c.size() == crate::config::ModelSize::Standard
+        && crate::runtime::CUDA_SUPPORTED
+        && !matches!(c.device.as_deref(), Some("cpu" | "dml"))
 }
 
 fn model_path(c: &Cli, dev: Device) -> std::path::PathBuf {
     c.model.clone().unwrap_or_else(|| {
-        let p = c.models.join(dev.folder());
-        if dev == Device::Cuda && !p.is_dir() {
+        let p = c.models.join(c.size().folder(dev));
+        if dev == Device::Cuda && c.size() == crate::config::ModelSize::Standard && !p.is_dir() {
             c.models.join("fp16")
         } else {
             p
@@ -318,11 +320,11 @@ fn prepare(c: &Cli, dir: &Path, log: &Reporter) -> Result<(Engine, Vad)> {
             let model = model_path(c, dev);
             let mut e = Engine::new(&env, &model, dev, c.threads)?;
             for _ in 0..2 {
-                e.transcribe(&[0.; 16000])?;
+                e.warm_up()?;
             }
             if dev == Device::Cuda {
                 win::trim();
-                e.transcribe(&[0.; 16000])?;
+                e.warm_up()?;
             }
             // Always test the actual session before installing the input hook,
             // including portable, custom paths and CPU fallback after GPU failure.
@@ -364,6 +366,7 @@ pub(crate) fn drive(
     STOP.store(false, Ordering::Release);
     let _ = INTERRUPT.1.try_recv();
     c.validate_mode()?;
+    c.resolve_size();
     if let Some(message) = custom_runtime(&mut c, base)? {
         let _ = writeln!(std::io::stderr(), "{message}");
     }
@@ -469,7 +472,8 @@ pub(crate) fn drive(
     let mut restart = false;
     status!(
         log,
-        "준비됨 {} (종료 Ctrl+C)",
+        "준비됨 {} · {} (종료 Ctrl+C)",
+        c.size().label(),
         if gpu { "CUDA" } else { "CPU" }
     );
     // The default panic hook writes synchronously even for caught panics.
@@ -746,6 +750,19 @@ mod tests {
 
     #[test]
     fn model_selection() -> Result<()> {
+        for (size, id) in [("light", "int4"), ("tiny", "moonshine_tiny")] {
+            let c = Cli::parse(
+                [
+                    "--model-size".into(),
+                    size.into(),
+                    "--device".into(),
+                    "cuda".into(),
+                ],
+                Path::new("."),
+            )?;
+            assert!(!wants_cuda(&c));
+            assert_eq!(model_path(&c, Device::Cpu), c.models.join(id));
+        }
         let mut c = Cli::parse([], Path::new("missing-test-root"))?;
         assert_eq!(model_path(&c, Device::Cuda), c.models.join("fp16"));
         c.model = Some("custom".into());

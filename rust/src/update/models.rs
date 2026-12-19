@@ -3,7 +3,7 @@ use super::{
     gpu,
     http::{self, Cancel, Http, Progress},
 };
-use crate::runtime::Device;
+use crate::{config::ModelSize, runtime::Device};
 use anyhow::{Context, Result, ensure};
 use std::{
     fs,
@@ -16,17 +16,26 @@ const PUBLIC_HF: Option<(&str, &str)> = Some((
     "9f20036dcea6cd9ee9bc4abf7a1c743d4ee1a79e",
 ));
 pub fn pack(dev: Device) -> &'static Pack {
+    pack_for(dev, ModelSize::Standard)
+}
+pub fn pack_for(dev: Device, size: ModelSize) -> &'static Pack {
     manifest()
         .models
         .iter()
-        .find(|p| p.file.id == dev.folder())
+        .find(|p| p.file.id == size.folder(dev))
         .unwrap()
 }
 pub fn custom(dir: &Path) -> bool {
     dir.join("SOURCE.txt").exists()
 }
 pub fn valid(models: &Path, dev: Device) -> bool {
-    let p = models.join(dev.folder());
+    valid_for(models, dev, ModelSize::Standard)
+}
+pub fn valid_for(models: &Path, dev: Device, size: ModelSize) -> bool {
+    let p = models.join(size.folder(dev));
+    if size != ModelSize::Standard {
+        return verify(&p, &pack_for(dev, size).members);
+    }
     if custom(&p) {
         return [
             "encoder.onnx",
@@ -65,6 +74,7 @@ pub struct Fetch<'a> {
     pub models: &'a Path,
     pub runtime: &'a Path,
     pub device: Device,
+    pub size: ModelSize,
     pub private: Option<Private>,
 }
 impl Fetch<'_> {
@@ -73,15 +83,19 @@ impl Fetch<'_> {
             crate::runtime::CUDA_SUPPORTED || self.device == Device::Cpu,
             crate::runtime::CPU_ONLY
         );
-        let mut spec = pack(self.device).clone();
+        ensure!(
+            self.size == ModelSize::Standard
+                || (self.device == Device::Cpu && self.private.is_none())
+        );
+        let mut spec = pack_for(self.device, self.size).clone();
         let id = spec.file.id.clone();
         let dest = self.models.join(&id);
         ensure!(
-            self.private.is_some() || !custom(&dest),
+            self.size != ModelSize::Standard || self.private.is_some() || !custom(&dest),
             "사용자 모델은 원래 저장소에서 다시 받아 주세요"
         );
         regular(&self.models.join("silero_vad.onnx")).context(Failure::Invalid)?;
-        recover(self.models, &["int8", "gpu_int8"])?;
+        recover(self.models, &[&id])?;
         let required = if self.private.is_some() {
             4 << 30
         } else {
@@ -125,6 +139,7 @@ impl Fetch<'_> {
                 .await?
         } else {
             let primary = PUBLIC_HF
+                .filter(|_| self.size == ModelSize::Standard)
                 .map(|(repo, rev)| origin(repo, rev))
                 .transpose()?
                 .map(|root| format!("{root}/onnx/{id}.zip"));
@@ -197,7 +212,7 @@ impl Fetch<'_> {
                 .await?;
             }
         } else {
-            gpu::self_test(self.runtime, &stage.0, self.device, &net.cancel)?;
+            gpu::self_test_size(self.runtime, &stage.0, self.device, &net.cancel, self.size)?;
         }
         net.cancel.check()?;
         stage.publish(&dir, &dest)?;
@@ -217,6 +232,7 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
                     | "--models"
                     | "--runtime"
                     | "--device"
+                    | "--model-size"
                     | "--model-repo"
                     | "--model-revision"
                     | "--cancel-file"
@@ -236,7 +252,17 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
         ensure!(opts.insert(key, value).is_none(), "중복 옵션");
     }
     let models = PathBuf::from(opts.get("--models").context("--models")?);
-    let device = Device::parse(opts.get("--device").context("--device")?)?;
+    let size = ModelSize::parse(opts.get("--model-size").copied().unwrap_or("standard"))?;
+    let requested = *opts.get("--device").context("--device")?;
+    let device = if size != ModelSize::Standard {
+        ensure!(
+            !opts.contains_key("--model-repo") && matches!(requested, "cpu" | "cuda"),
+            "small models require public CPU packs"
+        );
+        Device::Cpu
+    } else {
+        Device::parse(requested)?
+    };
     let base = std::env::current_exe()?.parent().unwrap().to_owned();
     let runtime = opts
         .get("--runtime")
@@ -326,6 +352,7 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
         models: &models,
         runtime: &runtime,
         device,
+        size,
         private,
     };
     let result = http::run(async {
@@ -411,4 +438,13 @@ pub fn classify(e: &anyhow::Error, stage: u8) -> (u8, &'static str) {
         Some(Failure::Invalid) => (12, "invalid"),
         None => (6, "network"),
     }
+}
+
+pub fn error_report(e: &anyhow::Error, stage: u8) -> (u8, serde_json::Value) {
+    let (code, kind) = classify(e, stage);
+    let mut report = serde_json::json!({"event":"error","kind":kind,"code":code});
+    if !crate::runtime::CUDA_SUPPORTED && e.to_string() == crate::runtime::CPU_ONLY {
+        report["message"] = crate::runtime::CPU_ONLY.into();
+    }
+    (code, report)
 }

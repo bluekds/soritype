@@ -2,7 +2,7 @@
 use anyhow::Result;
 use soritype::dsp::{Mel, split};
 use soritype::{
-    engine::Engine,
+    engine::Cohere as Engine,
     runtime::{self, Device},
 };
 use std::{fs, path::Path};

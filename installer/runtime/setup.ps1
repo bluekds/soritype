@@ -165,7 +165,7 @@ try {
                 Remove-SoriTree $base $modelsDir
             } else {
                 foreach($item in Get-ChildItem -LiteralPath $modelsDir -Force) {
-                    if ($item.Name -in 'gpu_int8','int8','.downloads' -or $item.Name -match '^(?:(int8|gpu_int8)\.previous-)?\.staging-\d+(-\d+){1,2}$|^\.import-[a-f0-9]{32}$') {
+                    if ($item.Name -in 'gpu_int8','int8','int4','moonshine_tiny','.downloads' -or $item.Name -match '^(?:(int8|gpu_int8|int4|moonshine_tiny)\.previous-)?\.staging-\d+(-\d+){1,2}$|^\.import-[a-f0-9]{32}$') {
                         Remove-SoriTree $modelsDir $item.FullName
                     }
                 }

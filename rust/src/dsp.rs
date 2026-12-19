@@ -3,14 +3,18 @@ use rustfft::{Fft, FftPlanner, num_complex::Complex32};
 use std::{f64::consts::PI, path::Path, sync::Arc};
 
 pub const SR: usize = 16000;
-pub fn split(mut x: &[f32]) -> Vec<&[f32]> {
+pub fn split(x: &[f32]) -> Vec<&[f32]> {
+    split_at_silence(x, 30)
+}
+pub(crate) fn split_at_silence(mut x: &[f32], seconds: usize) -> Vec<&[f32]> {
+    let start = (seconds - 5) * SR;
     let mut parts = vec![];
-    while x.len() > 30 * SR {
+    while x.len() > seconds * SR {
         let mut best = f32::INFINITY;
-        let mut cut = 25 * SR;
+        let mut cut = start;
         // Python's range stops before the final complete 100 ms window.
         for k in 0..49 {
-            let i = 25 * SR + k * 1600;
+            let i = start + k * 1600;
             let rms = (pairwise_energy(&x[i..i + 1600]) / 1600.).sqrt();
             if rms < best {
                 best = rms;
@@ -307,4 +311,14 @@ mod diagnostics {
         }
         Ok(())
     }
+}
+
+#[test]
+fn moonshine_split_prefers_silence() {
+    let mut samples = vec![1.; 31 * SR];
+    samples[12 * SR..12 * SR + 1600].fill(0.);
+    let parts = split_at_silence(&samples, 14);
+    assert_eq!(parts[0].len(), 12 * SR);
+    assert!(parts.iter().all(|p| p.len() <= 14 * SR));
+    assert_eq!(parts.concat(), samples);
 }

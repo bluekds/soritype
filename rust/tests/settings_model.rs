@@ -12,7 +12,10 @@ fn footer_tracks_running_engine() {
     m.loading = true;
     assert!(m.footer().ends_with("음성 인식: 준비 중"));
     m.engine_ready(true);
-    assert_eq!(m.footer(), format!("soritype {VERSION} · 음성 인식: GPU"));
+    assert_eq!(
+        m.footer(),
+        format!("soritype {VERSION} · Cohere 표준 · 음성 인식: GPU")
+    );
     m.restarting = Some(false);
     assert!(m.footer().ends_with("음성 인식: GPU"));
     m.engine_ready(false);
@@ -25,7 +28,7 @@ fn controls() {
     m.mics.push((2, "마이크".into()));
     let mut c = Control::new(Settings::default(), 0.3, false);
     m.show(None);
-    for id in HOLD..=DEVICE {
+    for id in SIZE..=DEVICE {
         assert_eq!(m.combo(id, 0).unwrap().1, 0);
     }
     for (id, i) in [

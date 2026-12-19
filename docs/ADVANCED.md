@@ -32,7 +32,7 @@
 | `-Log 파일` | 설치 과정을 지정한 파일에 이어 씁니다. |
 | `-PythonTools` | 파일·마이크 도구와 미세조정 준비에 쓸 Python 3.12 환경도 설치합니다. |
 
-오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.6.1-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.6.1-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
+오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.7.0-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.7.0-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
 
 ### 직접 학습한 모델 쓰기 (Hugging Face)
 
@@ -66,7 +66,7 @@ python live.py --list-devices                     # 마이크 목록; --mic 번�
 
 ## 받아쓰기 앱 명령줄 옵션
 
-x64 에서 `--model` 만 지정하면 준비된 GPU 라이브러리를 먼저 사용합니다. CPU 모델(`int8`) 폴더를 쓸 때는 지금처럼 `--device cpu` 를 붙이세요. GPU 라이브러리가 없는 PC 에서는 붙이지 않아도 CPU 로 실행됩니다. 이때 지원되는 NVIDIA 드라이버와 GPU 가 있으면 GPU 준비 방법을 한 번 알려 드립니다. `--device cuda` 를 지정했는데 라이브러리가 없으면 안내 후 종료합니다. 이때는 인자 없이 앱을 한 번 실행해 GPU 를 준비하거나 `--runtime` 으로 GPU DLL 폴더를 지정하세요.
+x64 에서 표준 모델에 `--model` 만 지정하면 준비된 GPU 라이브러리를 먼저 사용합니다. CPU 모델(`int8`) 폴더를 쓸 때는 지금처럼 `--device cpu` 를 붙이세요. GPU 라이브러리가 없는 PC 에서는 붙이지 않아도 CPU 로 실행됩니다. 이때 지원되는 NVIDIA 드라이버와 GPU 가 있으면 GPU 준비 방법을 한 번 알려 드립니다. `--device cuda` 를 지정했는데 라이브러리가 없으면 안내 후 종료합니다. 이때는 인자 없이 앱을 한 번 실행해 GPU 를 준비하거나 `--runtime` 으로 GPU DLL 폴더를 지정하세요.
 
 ```powershell
 .\soritype.exe --show-settings
@@ -87,6 +87,7 @@ x64 에서 `--model` 만 지정하면 준비된 GPU 라이브러리를 먼저 �
 | `--verbose` | 받아쓴 글을 콘솔에도 표시 |
 | `--log 받아쓰기.txt` | 받아쓴 글을 파일에 남김 |
 | `--device cpu` 또는 `--device cuda` | CPU 또는 NVIDIA GPU 선택. ARM64 는 CPU 전용이고 `dml` 은 CPU 로 동작합니다. |
+| `--model-size standard\|light\|tiny` | 표준·경량·초경량 중 이번 실행에서 쓸 크기 |
 | `--model 폴더`, `--threads N` | 직접 쓸 모델 폴더와 CPU 스레드 수 |
 | `--models 폴더`, `--runtime 폴더` | 모델 상위 폴더와 DLL 폴더 |
 | `--settings 파일`, `--replacements 파일` | 설정과 바꾸기 사전 경로 |
@@ -95,6 +96,26 @@ x64 에서 `--model` 만 지정하면 준비된 GPU 라이브러리를 먼저 �
 | `--help`, `--version` | 도움말 또는 버전 표시 |
 
 설정 창(트레이 아이콘 클릭)에서 고른 단축키·마이크 등은 `settings.json` 에 저장됩니다. 명령줄 옵션이 있으면 그것이 우선합니다.
+
+### 모델 크기 선택
+
+1.7.0부터 `settings.json`의 `model_size`에는 `standard`(기본), `light`, `tiny` 중 하나를 씁니다. 키가 없거나 값이 잘못되면 표준을 씁니다. `--model-size standard|light|tiny`는 이번 실행에만 우선합니다. 예를 들어 `soritype.exe --model-size light`로 실행하거나 `soritype.exe --fetch --models C:\soritype\models --device cpu --model-size tiny`로 미리 받을 수 있습니다.
+
+| 값 | 모델과 폴더 | 파일 합계 | 글자 오류율 | 5초 지연 | 최대 작업 집합 |
+|---|---|---:|---:|---:|---:|
+| standard | Cohere `int8` 또는 NVIDIA `gpu_int8` | 897.96 MB | 4.43% | 102.0 ms | 1,078 MB |
+| light | Cohere q4-128-a4 `int4` | 453.03 MB | 4.39% | 189.3 ms | 663 MB |
+| tiny | Moonshine tiny-ko fp32 `moonshine_tiny` | 112.93 MB | 8.61% | 106.4 ms | 386 MB |
+
+비교 기준은 FLEURS 한국어 test 첫 300개에서 공백과 기호를 뺀 합산 CER, CPU 4스레드로 첫 음성의 앞 5초를 3회 예열 후 20회 처리한 중앙값입니다. 크기는 압축 전 CPU 추론 파일 기준입니다. 표준과 경량의 오류율은 원음 기준입니다. 초경량은 앱처럼 VAD로 앞뒤 무음을 잘랐을 때 8.61%, 원음을 앱의 분할 규칙으로 처리했을 때 8.78%입니다.
+
+초경량은 시작 토큰을 포함해 초당 최대 16토큰을 생성합니다. 24초 이하의 음성은 한 번에 인식합니다. 더 긴 음성은 마지막에 최소 3초를 남기면서 8~24초 구간의 가장 긴 쉼에서 나눕니다. 쉼이 없으면 가장 조용한 20 ms 구간을 고릅니다. 무음은 조각마다 따로 판단합니다. 짧은 한마디는 음량 변화가 작아도 인식합니다. 불완전한 UTF-8 바이트는 버립니다. 숫자가 한글로 나오고 문장부호가 적으며 짧고 빠른 말은 끝이 잘릴 수 있습니다.
+
+경량은 CPU용 MatMulNBits, 초경량은 CPU에서 검증한 병합 디코더를 사용하므로 `--device cuda`를 줘도 CUDA 런타임을 받지 않습니다. 설정에서 크기를 고르고 **적용**을 누르면 필요한 팩을 검사합니다. 파일이 없을 때만 용량을 확인하고 **받기**를 누르세요. 준비가 끝나면 진행 중인 받아쓰기가 끝날 때 앱이 자동으로 다시 시작됩니다. 받기를 취소하거나 실패하면 기존 모델을 유지합니다. 표준으로 돌아갈 때 기존 장치 설정을 유지합니다. 자동 선택에서는 사용 가능한 GPU와 GPU 모델이 있으면 이를 우선합니다. 개인 `SOURCE.txt` 모델은 표준에서만 씁니다.
+
+`--model DIR`은 크기 선택보다 우선합니다. Cohere는 `encoder.onnx`, `decoder.onnx`, `mel_filters.npy`, `vocab.json`을 사용합니다. 배포한 경량 팩의 `NOTICE.txt` SHA-256이 일치하고 `SOURCE.txt`가 없는 폴더는 CPU로 실행합니다. 직접 양자화한 Cohere 폴더에는 `--model-size light`를 함께 지정하면 경량으로 표시하고 CPU로 실행합니다. 저장된 크기는 직접 지정한 폴더에 적용하지 않습니다. Moonshine은 항상 CPU로 실행하며 `tokenizer.json`과 `encoder_model.onnx`, `decoder_model_merged.onnx`를 사용합니다. 두 ONNX 파일은 `onnx` 하위 폴더에도 둘 수 있습니다. 진단 명령 `--self-test`에도 `--model-size`를 지정할 수 있습니다.
+
+**Powered by Moonshine AI** · 초경량에는 [Moonshine AI Community License](../installer/MOONSHINE-LICENSE.txt)가 적용됩니다. 설치본과 portable에는 `runtime/licenses/MOONSHINE-LICENSE.txt`가 포함됩니다.
 
 ## 로그와 진단
 

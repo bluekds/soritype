@@ -246,7 +246,7 @@ pub(crate) fn worker(
         let submitted = matches!(work, Work::Submit(_));
         if !feedback.guarded(submitted, || match work {
             Work::Wake => Ok(()),
-            Work::Trim => engine.transcribe(&[0.; 16000]).map(|_| ()),
+            Work::Trim => engine.warm_up(),
             Work::Submit(job) => job
                 .finish(
                     &mut desk,

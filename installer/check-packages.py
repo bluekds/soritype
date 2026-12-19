@@ -55,6 +55,7 @@ def inspect(out, version, update_only, arch):
     payload = json.loads((out / f"payload-{arch}.json").read_text(encoding="utf-8-sig"))
     expected = {p["name"].replace("\\", "/"): (p["size"], p["sha"].lower()) for p in payload}
     machine = {"x64": "8664", "arm64": "AA64"}[arch]
+    assert "runtime/licenses/MOONSHINE-LICENSE.txt" in expected
     assert len(expected) == len(payload)
     for p in payload:
         if p["name"].endswith((".exe", ".dll")):
@@ -96,7 +97,7 @@ def main(out, version, update_only):
               for bundle in bundles.values()]
     assert all(items == shared[0] for items in shared), "asymmetric shared payload"
     for cpu, bundle in bundles.items():
-        assert len(bundle) == (24 if cpu == "x64" else 23)
+        assert len(bundle) == (25 if cpu == "x64" else 24)
     for kind in (["update"] if update_only else ["update", "setup"]):
         exe = out / f"soritype-{kind}-{version}{suffix}.exe"
         if kind == "update":

@@ -3,7 +3,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, from_value, json};
 use soritype::{
     dsp,
-    engine::Engine,
+    engine::Cohere as Engine,
     runtime::{self, Device},
     vad::{self, Vad},
 };

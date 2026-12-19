@@ -10,6 +10,7 @@ rust/src/update/manifest.json text eol=lf
 LICENSE text eol=lf
 THIRD_PARTY_NOTICES.md text eol=lf
 installer/PortAudio-LICENSE.txt text eol=lf
+installer/MOONSHINE-LICENSE.txt text eol=lf
 replacements.txt text eol=crlf
 installer/portable.json text eol=lf
 

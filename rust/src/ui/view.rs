@@ -218,13 +218,19 @@ impl View {
             let p = v.pages[2];
             v.label(p, "사용할 마이크", [17, 18, 145, 28])?;
             v.combo(p, MIC, [172, 12, 510, 300])?;
-            v.label(p,"다음 받아쓰기부터 적용합니다. 새로 연결한 마이크는 soritype을 다시 켜야 목록에 나옵니다.",[17,54,664,56])?;
-            v.label(p, "음성 인식 장치", [17, 125, 145, 28])?;
-            v.combo(p, DEVICE, [172, 119, 310, 120])?;
+            v.label(p, "모델 크기", [17, 61, 145, 28])?;
+            v.combo(p, SIZE, [172, 55, 510, 150])?;
             v.label(
                 p,
-                "장치를 바꾸면 진행 중인 녹음과 글 입력이 끝난 뒤 앱을 다시 시작합니다.",
-                [17, 161, 664, 31],
+                "경량과 초경량은 CPU 전용입니다. 초경량 · Powered by Moonshine AI",
+                [17, 93, 664, 28],
+            )?;
+            v.label(p, "음성 인식 장치", [17, 131, 145, 28])?;
+            v.combo(p, DEVICE, [172, 125, 310, 120])?;
+            v.label(
+                p,
+                "모델이나 장치를 바꾸면 진행 중인 녹음과 글 입력이 끝난 뒤 다시 시작합니다.",
+                [17, 162, 664, 30],
             )?;
             let task = v.button(p, "", 123, 0, [17, 194, 655, 30])?;
             ShowWindow(task, SW_HIDE);
@@ -237,7 +243,8 @@ impl View {
             )?;
             v.label(
                 p,
-                "로그인하면 트레이에서 바로 받아쓰기를 기다립니다.",
+                "마이크는 다음 받아쓰기부터 적용됩니다. 새 마이크는 앱을 다시 켜면 표시됩니다.
+설정은 자동 저장됩니다. 모델 크기는 적용 버튼으로 확정하세요.",
                 [17, 266, 664, 44],
             )?;
             let p = v.pages[3];
@@ -276,18 +283,13 @@ impl View {
             }
             v.label(p, &m.update_hint(), [17, y + 45, 664, 55])?;
             v.hint = v.layout.last().unwrap().0;
-            v.label(hwnd, &m.footer(), [16, 416, 310, 32])?;
+            v.label(hwnd, &m.footer(), [16, 416, 593, 32])?;
             v.footer = v.layout.last().unwrap().0;
-            v.label(
-                hwnd,
-                "바꾼 설정은 바로 적용되고 저장됩니다.",
-                [336, 416, 276, 32],
-            )?;
             v.button(hwnd, "닫기", CLOSE, 0, [613, 408, 113, 34])?;
             v.select(m.tab);
             v.sync(m, u64::MAX);
             if hidden {
-                for id in HOLD..=DEVICE {
+                for id in SIZE..=DEVICE {
                     let c = v.controls[&id];
                     let mut r = RECT::default();
                     GetClientRect(c, &mut r);
@@ -474,7 +476,7 @@ impl View {
                     1,
                 );
                 SetWindowPos(h, null_mut(), x, y, w, height_px, flags);
-                if (HOLD..=DEVICE).contains(&(id as u16)) {
+                if (SIZE..=DEVICE).contains(&(id as u16)) {
                     SendMessageW(h, CB_SETDROPPEDWIDTH, px(620) as _, 0);
                 }
             }
@@ -557,7 +559,7 @@ impl View {
     }
     pub fn sync(&mut self, m: &SettingsModel, now: u64) {
         unsafe {
-            for id in HOLD..=DEVICE {
+            for id in SIZE..=DEVICE {
                 let c = self.controls[&id];
                 if SendMessageW(c, CB_GETDROPPEDSTATE, 0, 0) != 0 {
                     continue;
@@ -601,8 +603,13 @@ impl View {
                 if (120..=122).contains(&id) {
                     continue;
                 }
-                let enabled =
-                    !m.loading || id == CLOSE || (m.recovering && matches!(id, DEVICE | 123));
+                let enabled = (!m.loading
+                    || id == CLOSE
+                    || (m.recovering && matches!(id, SIZE | DEVICE | 123)))
+                    && (id != DEVICE || m.values.model_size == crate::config::ModelSize::Standard)
+                    && (id != SIZE
+                        || (!m.explicit_model && !m.preparing && m.restarting.is_none()))
+                    && (id != DEVICE || (m.selection.is_none() && !m.preparing));
                 if focus == h && (!enabled || (id == 123 && m.gpu_task.is_empty())) {
                     SetFocus(self.tabs);
                 }

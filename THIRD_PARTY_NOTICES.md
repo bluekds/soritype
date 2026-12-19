@@ -20,11 +20,12 @@ On x64, optional GPU downloads include the ORT CUDA provider and NVIDIA CUDA run
 
 | Component | Where | License |
 |---|---|---|
-| [Cohere Transcribe 2.0 nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (`CohereLabs/cohere-transcribe-2.0-nano`) | `models/gpu_int8/`, `models/int8/` (Hugging Face or GitHub Release zips) | Apache License 2.0: `models/COHERE_MODEL_LICENSE.txt`, and `LICENSE.txt` + `NOTICE.txt` inside each model folder / zip |
+| [Cohere Transcribe 2.0 nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (`CohereLabs/cohere-transcribe-2.0-nano`) | `models/gpu_int8/`, `models/int8/`, `models/int4/` (Hugging Face or GitHub Release zips) | Apache License 2.0: `models/COHERE_MODEL_LICENSE.txt`, and `LICENSE.txt` + `NOTICE.txt` inside each model folder / zip |
 | [Silero VAD](https://github.com/snakers4/silero-vad) v5 | `models/silero_vad.onnx` | MIT: `models/SILERO_VAD_LICENSE.txt` |
 
 **Changes to the Cohere model.** The model is not retrained. They are converted to ONNX with the encoder and decoder split, and quantized:
 - `gpu_int8`: int8 weight-only MatMulNBits (block 32) with fp16 activations. In the encoder, 1x1 convolutions are written as MatMul (same weights and math).
+- `int4`: both graphs use symmetric 4-bit MatMulNBits (block 128, accuracy_level=4), with 1x1 convolutions converted to matrix multiplications.
 - `int8`: dynamic int8. The encoder FFN `down_proj` weights (all 24 layers) are kept in fp32.
 
 `mel_filters.npy` and `vocab.json` are taken from the original model's processor and tokenizer.
@@ -45,4 +46,15 @@ On x64, optional GPU downloads include the ORT CUDA provider and NVIDIA CUDA run
 
 ## Not affiliated
 
-soritype is not affiliated with or endorsed by Cohere, Silero, or NVIDIA.
+soritype is not affiliated with or endorsed by Cohere, Moonshine AI, Silero, or NVIDIA.
+
+## Moonshine tiny-ko
+
+This Moonshine AI Model is licensed under the Moonshine AI Community License, Copyright © Moonshine AI Ltd. All Rights Reserved
+Powered by Moonshine AI
+
+Original model: moonshine-ai/moonshine-tiny-ko
+ONNX conversion by onnx-community: onnx-community/moonshine-tiny-ko-ONNX@44c7077f359e1360d34cf288d69742b17135ce50
+soritype distributes the fp32 ONNX weights without modification.
+
+See MOONSHINE-LICENSE.txt for the Moonshine AI Community License.

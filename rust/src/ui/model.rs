@@ -4,6 +4,7 @@ use crate::{
     control::Command,
     win::hook::Input,
 };
+pub const SIZE: u16 = 100;
 pub const HOLD: u16 = 101;
 pub const TOGGLE: u16 = 102;
 pub const KEYBOARD: u16 = 103;
@@ -42,6 +43,8 @@ pub enum Action {
 #[derive(Default)]
 pub struct SettingsModel {
     pub values: Settings,
+    pub selection: Option<crate::config::ModelSize>,
+    pub preparing: bool,
     pub mics: Vec<(i32, String)>,
     pub gpu: bool,
     pub auto: bool,
@@ -73,12 +76,36 @@ impl SettingsModel {
     pub fn close(&mut self) {
         self.open = false;
     }
+    pub(super) fn discard_selection(&mut self, original: &str) -> bool {
+        if self.preparing || self.restarting.is_some() || self.selection.is_none() {
+            return false;
+        }
+        self.select_size(self.values.model_size, original);
+        true
+    }
+    pub(super) fn select_size(&mut self, target: crate::config::ModelSize, original: &str) {
+        self.selection = (target != self.values.model_size).then_some(target);
+        self.gpu_task = if self.selection.is_some() {
+            format!("{} 적용", target.label())
+        } else {
+            original.to_owned()
+        };
+    }
     pub fn combo(&self, id: u16, now: u64) -> Option<(Vec<String>, usize)> {
-        if now < *self.picked.get(id.checked_sub(HOLD)? as usize)? {
+        if id != SIZE && now < *self.picked.get(id.checked_sub(HOLD)? as usize)? {
             return None;
         }
         let s = &self.values;
         let (mut names, i, extra): (Vec<String>, _, _) = match id {
+            SIZE => (
+                vec![
+                    "표준 · Cohere · 약 900 MB".into(),
+                    "경량 · 약 450 MB · 메모리를 덜 씀 · CPU에서 조금 느림".into(),
+                    "초경량 · 약 110 MB · 숫자를 한글로 쓰고 문장부호가 적음".into(),
+                ],
+                Some(self.selection.unwrap_or(s.model_size) as usize),
+                String::new(),
+            ),
             HOLD => (
                 PRESETS.iter().map(|p| p.1.into()).collect(),
                 PRESETS.iter().position(|p| p.0 == s.keys),
@@ -122,12 +149,18 @@ impl SettingsModel {
                 )
             }
             DEVICE => (
-                if crate::runtime::CUDA_SUPPORTED {
+                if crate::runtime::CUDA_SUPPORTED
+                    && s.model_size == crate::config::ModelSize::Standard
+                {
                     vec!["CPU".into(), "GPU (CUDA)".into()]
                 } else {
                     vec!["CPU".into()]
                 },
-                Some(self.restarting.unwrap_or(self.gpu) as usize),
+                Some(if s.model_size == crate::config::ModelSize::Standard {
+                    self.restarting.unwrap_or(self.gpu) as usize
+                } else {
+                    0
+                }),
                 String::new(),
             ),
             _ => return None,
@@ -275,7 +308,10 @@ impl SettingsModel {
         } else {
             self.device()
         };
-        format!("soritype {VERSION} · 음성 인식: {device}")
+        format!(
+            "soritype {VERSION} · {} · 음성 인식: {device}",
+            self.values.model_size.label()
+        )
     }
     pub fn device(&self) -> &'static str {
         if self.gpu { "GPU" } else { "CPU" }

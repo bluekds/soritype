@@ -188,11 +188,28 @@ impl std::fmt::Display for Download {
 }
 impl std::error::Error for Download {}
 pub fn self_test(runtime: &Path, models: &Path, device: Device, cancel: &Cancel) -> Result<()> {
+    self_test_size(
+        runtime,
+        models,
+        device,
+        cancel,
+        crate::config::ModelSize::Standard,
+    )
+}
+pub fn self_test_size(
+    runtime: &Path,
+    models: &Path,
+    device: Device,
+    cancel: &Cancel,
+    size: crate::config::ModelSize,
+) -> Result<()> {
     let mut child = Command::new(std::env::current_exe()?)
         .env_remove("HF_TOKEN")
         .creation_flags(0x08000000)
         .args([
             "--self-test",
+            "--model-size",
+            size.key(),
             "--device",
             if device == Device::Cuda {
                 "cuda"

@@ -8,7 +8,7 @@ pub mod startup;
 pub mod tray;
 mod view;
 use crate::{
-    config::{Cli, Settings},
+    config::{Cli, ModelSize, Settings},
     win::{hook::Input, wide},
 };
 use anyhow::{Context, Result, ensure};
@@ -185,7 +185,7 @@ const READY: &str = r"Local\soritype_ready";
 
 const MENU: u32 = WM_APP + 5;
 struct App {
-    resume: Sender<Option<Device>>,
+    resume: Sender<Option<(Device, ModelSize)>>,
     stop: crate::update::http::Cancel,
     plan: provision::Plan,
     updater: Option<crate::update::state::Updater>,
@@ -262,6 +262,10 @@ impl App {
         Ok(())
     }
     fn close(&mut self) {
+        if self.model.discard_selection(&self.plan.label) {
+            self.plan.confirmed_device = None;
+            self.plan.pending = None;
+        }
         self.model.close();
         self.view.take();
     }
@@ -280,6 +284,7 @@ impl App {
             self.tray.balloon("업데이트가 끝난 뒤 변경하세요.");
             return;
         }
+        self.model.preparing = true;
         self.model.gpu_task = "준비 중 · 취소".into();
         if let Some(v) = self.view.as_mut() {
             v.sync(&self.model, self.epoch.elapsed().as_millis() as u64);
@@ -288,6 +293,27 @@ impl App {
             .begin(self.base.clone(), self.bus.clone(), device, button);
     }
     fn action(&mut self, id: u16, i: usize) -> Result<()> {
+        if id == SIZE {
+            if !self.plan.managed
+                || (self.tx.is_none() && !self.plan.recovery)
+                || self.plan.cancel.is_some()
+                || self.model.restarting.is_some()
+                || matches!(
+                    self.model.update,
+                    UpdateState::Downloading(_) | UpdateState::Installing
+                )
+            {
+                return Ok(());
+            }
+            let Some(&target) = [ModelSize::Standard, ModelSize::Light, ModelSize::Tiny].get(i)
+            else {
+                return Ok(());
+            };
+            self.plan.pending = None;
+            self.plan.confirmed_device = None;
+            self.model.select_size(target, &self.plan.label);
+            return Ok(());
+        }
         if self.tx.is_none() && !matches!(id, CLOSE | tray::SETTINGS | tray::QUIT) {
             if !self.plan.recovery {
                 return Ok(());
@@ -305,6 +331,19 @@ impl App {
         }
         match id {
             123 => {
+                if let Some(target) = self.model.selection {
+                    if self.plan.cancel.is_none()
+                        && !self
+                            .view
+                            .as_ref()
+                            .is_some_and(|v| v.task_matches(&self.model.gpu_task))
+                    {
+                        return Ok(());
+                    }
+                    self.plan.pending = Some(target);
+                    self.prepare_device(Device::Cpu, true);
+                    return Ok(());
+                }
                 if self.plan.cancel.is_none()
                     && (self.plan.consent || self.plan.upgrade)
                     && !self
@@ -441,7 +480,7 @@ impl App {
             if !self.marked && self.tx.is_some() {
                 self.wait.mark()?;
                 self.marked = true;
-                if self.plan.auto && !self.model.gpu {
+                if self.plan.auto && !self.model.gpu && self.model.selection.is_none() {
                     self.plan.auto = false;
                     self.prepare_device(Device::Cuda, false);
                 }
@@ -532,14 +571,32 @@ impl App {
                 UiEvent::Provisioning(s) => self.model.gpu_task = s,
                 UiEvent::Prepared(device, r) => {
                     self.plan.cancel = None;
+                    self.model.preparing = false;
                     if !self.plan.quitting {
                         match r {
                             Ok(()) => {
                                 self.model.gpu_task.clear();
+                                if let Some(target) = self.plan.pending.take() {
+                                    let mut next = self.model.values.clone();
+                                    next.model_size = target;
+                                    let previous = Settings::load(&self.settings).model_size;
+                                    if let Err(e) = next
+                                        .save_edit(&self.settings, crate::config::Field::ModelSize)
+                                    {
+                                        self.model.selection = None;
+                                        self.model.gpu_task = self.plan.label.clone();
+                                        self.tray.balloon(&e.to_string());
+                                        continue;
+                                    }
+                                    self.plan.previous_saved = Some(previous);
+                                    self.plan.size = target;
+                                }
                                 if self.plan.recovery {
                                     self.plan.recovery = false;
+                                    self.plan.previous_saved = None;
                                     self.model.recovering = false;
-                                    let _ = self.resume.send(Some(device));
+                                    self.model.selection = None;
+                                    let _ = self.resume.send(Some((device, self.plan.size)));
                                     continue;
                                 }
                                 self.model.restarting = Some(device == Device::Cuda);
@@ -549,6 +606,24 @@ impl App {
                                 );
                             }
                             Err(e) => {
+                                if self.plan.pending.take().is_some() {
+                                    if e.is::<provision::Offer>()
+                                        || e.is::<crate::update::gpu::Download>()
+                                    {
+                                        self.plan.confirmed_device = Some(device);
+                                        self.model.gpu_task = e.to_string();
+                                    } else {
+                                        self.model.selection = None;
+                                        self.model.gpu_task = self.plan.label.clone();
+                                        let message = if self.plan.recovery {
+                                            "모델을 다시 준비하세요."
+                                        } else {
+                                            "기존 모델을 계속 사용합니다."
+                                        };
+                                        self.tray.balloon(&format!("{message} {e}"));
+                                    }
+                                    continue;
+                                }
                                 self.plan.consent = e.is::<provision::Offer>()
                                     || e.is::<crate::update::gpu::Download>();
                                 self.model.gpu_task = if self.plan.consent {
@@ -616,7 +691,7 @@ impl App {
                     if id == IDCANCEL as u16 || id == IDOK as u16 {
                         // Escape belongs to shortcut capture, even if capturecancel arrived first.
                         return Ok(Some(0));
-                    } else if (HOLD..=DEVICE).contains(&id) {
+                    } else if (SIZE..=DEVICE).contains(&id) {
                         if w >> 16 == CBN_SELCHANGE as usize {
                             self.action(id, SendMessageW(l as HWND, CB_GETCURSEL, 0, 0) as usize)?;
                         }
@@ -766,6 +841,7 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
         tx,
         hwnd: owner.0 as usize,
     };
+    c.resolve_size();
     let mut state = App {
         resume,
         stop: stop.clone(),
@@ -782,7 +858,8 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
             loading: true,
             gpu_task: "모델 확인 중".into(),
             installed: crate::update::install::installed(base),
-            explicit_model: c.model.is_some(),
+            values: c.effective(&Settings::load(&c.settings)),
+            explicit_model: c.model.is_some() || c.runtime.is_some(),
             ..Default::default()
         },
         view: None,
@@ -842,9 +919,10 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
                         break (driver, audio);
                     }
                     drop(audio);
-                    let Some(dev) = start.recv()? else {
+                    let Some((dev, size)) = start.recv()? else {
                         return Ok(());
                     };
+                    c.model_size = Some(size);
                     requested = Some(if dev == Device::Cuda { "cuda" } else { "cpu" }.into());
                     if stop.check().is_err() {
                         return Ok(());
@@ -891,6 +969,8 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
         .map_err(|_| anyhow::anyhow!("제어 스레드 종료"))?;
     let result = app.end.take().context("메시지 루프 종료")?;
     let previous = app.model.gpu;
+    let changed = app.plan.previous_saved;
+    let settings_path = app.settings.clone();
     let restart = app
         .model
         .restarting
@@ -903,36 +983,82 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
         && let Ok(back) = std::env::var("SORITYPE_RETURN_DEVICE")
         && (back == "cpu" || (back == "cuda" && crate::runtime::CUDA_SUPPORTED))
     {
-        restart_on(back == "cuda", None)?;
+        if let Some(size) = std::env::var("SORITYPE_RETURN_SIZE")
+            .ok()
+            .and_then(|s| ModelSize::parse(&s).ok())
+        {
+            let restored = Settings {
+                model_size: size,
+                ..Default::default()
+            };
+            restored.save_edit(&settings_path, crate::config::Field::ModelSize)?;
+        }
+        restart_on(back == "cuda", None, None)?;
     }
     result?;
     if let Some(gpu) = restart {
-        restart_on(gpu, Some(previous))?;
+        restart_on(gpu, Some(previous), changed)?;
     }
     Ok(())
 }
-fn restart_on(gpu: bool, previous: Option<bool>) -> Result<()> {
-    let mut args = std::env::args_os().skip(1);
+fn restart_on(gpu: bool, previous: Option<bool>, previous_size: Option<ModelSize>) -> Result<()> {
     let mut child = std::process::Command::new(std::env::current_exe()?);
-    while let Some(arg) = args.next() {
-        if arg == "--show-settings" {
-            continue;
-        }
-        if arg == "--device" {
-            args.next();
-        } else if !arg.to_string_lossy().starts_with("--device=") {
-            child.arg(arg);
-        }
+    child.args(restart_args(
+        std::env::args_os().skip(1),
+        gpu,
+        previous_size.is_some(),
+    ));
+    child
+        .env_remove("SORITYPE_RETURN_DEVICE")
+        .env_remove("SORITYPE_RETURN_SIZE");
+    if let Some(prev) = previous_size {
+        child.env("SORITYPE_RETURN_SIZE", prev.key());
     }
-    child.env_remove("SORITYPE_RETURN_DEVICE");
     if let Some(prev) = previous {
         child.env("SORITYPE_RETURN_DEVICE", if prev { "cuda" } else { "cpu" });
     }
-    child
-        .args(["--device", if gpu { "cuda" } else { "cpu" }])
-        .spawn()?;
+    child.spawn()?;
     Ok(())
 }
 #[cfg(feature = "measure")]
 #[doc(hidden)]
 pub mod diagnostics;
+
+// A size switch must preserve the original device preference (including auto).
+fn restart_args(
+    mut args: impl Iterator<Item = std::ffi::OsString>,
+    gpu: bool,
+    changing_size: bool,
+) -> Vec<std::ffi::OsString> {
+    let replace = if changing_size {
+        "--model-size"
+    } else {
+        "--device"
+    };
+    let inline = format!("{replace}=");
+    let mut kept = vec![];
+    while let Some(arg) = args.next() {
+        if arg == replace {
+            args.next();
+        } else if arg != "--show-settings" && !arg.to_string_lossy().starts_with(&inline) {
+            kept.push(arg);
+        }
+    }
+    if !changing_size {
+        kept.extend(["--device".into(), if gpu { "cuda" } else { "cpu" }.into()]);
+    }
+    kept
+}
+#[test]
+fn restart_preserves_other_overrides() {
+    let args = |a: &str, change| restart_args(a.split_whitespace().map(Into::into), false, change);
+    assert_eq!(
+        args("--device cuda --model-size=light --show-settings", true),
+        ["--device", "cuda"]
+    );
+    assert!(args("--model-size tiny", true).is_empty());
+    assert_eq!(
+        args("--device=cuda --model-size tiny", false),
+        ["--model-size", "tiny", "--device", "cpu"]
+    );
+}

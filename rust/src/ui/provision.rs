@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::ModelSize;
 use crate::{
     runtime::Device,
     update::{
@@ -12,8 +13,19 @@ use crate::{
 use std::path::PathBuf;
 pub(super) const RETRY: &str = "GPU 준비 안 됨 · 다시 시도";
 fn offer(d: Device) -> String {
+    offer_for(d, ModelSize::Standard, true)
+}
+fn offer_for(d: Device, size: ModelSize, runtime: bool) -> String {
+    if size != ModelSize::Standard {
+        return format!(
+            "{} · {} MB 받기",
+            size.label(),
+            models::pack_for(d, size).file.size.div_ceil(1_000_000)
+        );
+    }
+
     let bytes = models::pack(d).file.size
-        + if d == Device::Cuda {
+        + if d == Device::Cuda && runtime {
             manifest().wheels.iter().map(|p| p.file.size).sum()
         } else {
             0u64
@@ -21,7 +33,11 @@ fn offer(d: Device) -> String {
     format!(
         "{} 모델{} · 최대 {} MB 받기",
         if d == Device::Cuda { "GPU" } else { "CPU" },
-        if d == Device::Cuda { "·런타임" } else { "" },
+        if d == Device::Cuda && runtime {
+            "·런타임"
+        } else {
+            ""
+        },
         bytes.div_ceil(1_000_000)
     )
 }
@@ -29,6 +45,7 @@ fn download(
     base: &Path,
     models: &Path,
     device: Device,
+    size: ModelSize,
     cancel: Cancel,
     progress: &mut Progress<'_>,
 ) -> Result<()> {
@@ -36,12 +53,18 @@ fn download(
         models,
         runtime: &base.join("runtime"),
         device,
+        size,
         private: None,
     };
     http::run(async { request.download(&Http::new(60, cancel)?, progress).await })
 }
 #[derive(Default)]
 pub(crate) struct Plan {
+    pub size: ModelSize,
+    pub pending: Option<ModelSize>,
+    pub confirmed_device: Option<Device>,
+    pub previous_saved: Option<ModelSize>,
+    preferred: Option<String>,
     pub upgrade: bool,
     pub driver: Option<gpu::Driver>,
     pub using_gpu: bool,
@@ -75,6 +98,11 @@ impl Plan {
             return Ok(Self::default());
         }
         let mut plan = Self {
+            size: c.size(),
+            pending: None,
+            confirmed_device: None,
+            previous_saved: None,
+            preferred: c.device.clone(),
             managed: true,
             models: c.models.clone(),
             upgrade: false,
@@ -89,6 +117,21 @@ impl Plan {
             worker: None,
             quitting: false,
         };
+        if plan.size != ModelSize::Standard {
+            c.device = Some("cpu".into());
+            plan.cpu = true;
+            let pack = models::pack_for(Device::Cpu, plan.size);
+            archive::recover(&c.models, &[&pack.file.id])?;
+            let root = base.join("runtime");
+            let mut cache = Cache::load(&root);
+            if !cache.verify(&c.models.join(&pack.file.id), &pack.members) {
+                plan.recovery = true;
+                plan.consent = true;
+                plan.label = offer_for(Device::Cpu, plan.size, false);
+            }
+            let _ = cache.save(&root);
+            return Ok(plan);
+        }
         let rt = gpu::target(base);
         let root = rt.parent().unwrap();
         if crate::runtime::CUDA_SUPPORTED {
@@ -224,10 +267,21 @@ impl Plan {
         let token = Cancel::default();
         self.cancel = Some(token.clone());
         let models = self.models.clone();
-        let upgrade = button && self.upgrade;
-        let consent = button && (self.consent || upgrade);
-        self.consent = false;
-        self.cpu = device == Device::Cpu;
+        let size = self.pending.unwrap_or(self.size);
+        let upgrade = self.pending.is_none() && button && self.upgrade;
+        let switching = self.pending.is_some();
+        let preferred = self.preferred.clone();
+        let confirmed = self.confirmed_device.take();
+        let consent = button
+            && if switching {
+                confirmed.is_some()
+            } else {
+                self.consent || upgrade
+            };
+        if self.pending.is_none() {
+            self.consent = false;
+            self.cpu = device == Device::Cpu;
+        }
         self.worker = Some(std::thread::spawn(move || {
             let mut last = String::new();
             let mut progress = |id: &str, n: u64, total: u64, _| {
@@ -245,24 +299,35 @@ impl Plan {
                     last = pct;
                 }
             };
+            let device = if switching {
+                confirmed
+                    .unwrap_or_else(|| switch_device(size, preferred.as_deref(), &models, &base))
+            } else {
+                device
+            };
             let driver = (device == Device::Cuda).then(gpu::available);
             let r = (|| -> Result<()> {
                 if let Some(d) = &driver {
                     d.check()?;
                 }
-                if upgrade || !models::valid(&models, device) {
+                if upgrade || !models::valid_for(&models, device, size) {
                     ensure!(
-                        !models::custom(&models.join(device.folder())),
+                        size != ModelSize::Standard
+                            || !models::custom(&models.join(device.folder())),
                         "사용자 모델은 원래 저장소에서 복구하세요"
                     );
                     if !consent {
-                        anyhow::bail!(Offer(offer(device)))
+                        anyhow::bail!(Offer(offer_for(
+                            device,
+                            size,
+                            device == Device::Cuda && !gpu::ready(&gpu::target(&base), manifest())
+                        )))
                     }
-                    download(&base, &models, device, token.clone(), &mut progress)?;
+                    download(&base, &models, device, size, token.clone(), &mut progress)?;
                 } else if device == Device::Cuda {
                     gpu::prepare(&base, &models, consent, token.clone(), &mut progress)?;
                 } else {
-                    gpu::self_test(&base.join("runtime"), &models, device, &token)?;
+                    gpu::self_test_size(&base.join("runtime"), &models, device, &token, size)?;
                 }
                 token.check()
             })();
@@ -289,3 +354,90 @@ impl std::fmt::Display for Offer {
     }
 }
 impl std::error::Error for Offer {}
+
+fn switch_device(size: ModelSize, preferred: Option<&str>, models: &Path, base: &Path) -> Device {
+    preferred_device(size, preferred, || {
+        if !models::valid(models, Device::Cuda) {
+            return false;
+        }
+        let driver = gpu::available();
+        driver.check().is_ok() && !gpu::blocked(base, &driver)
+    })
+}
+fn preferred_device(
+    size: ModelSize,
+    preferred: Option<&str>,
+    auto_gpu: impl FnOnce() -> bool,
+) -> Device {
+    if size != ModelSize::Standard
+        || !crate::runtime::CUDA_SUPPORTED
+        || matches!(preferred, Some("cpu" | "dml"))
+    {
+        return Device::Cpu;
+    }
+    if preferred == Some("cuda") || auto_gpu() {
+        Device::Cuda
+    } else {
+        Device::Cpu
+    }
+}
+#[test]
+fn gpu_installation_returns_to_standard() {
+    assert_eq!(
+        preferred_device(ModelSize::Standard, None, || true),
+        if crate::runtime::CUDA_SUPPORTED {
+            Device::Cuda
+        } else {
+            Device::Cpu
+        }
+    );
+    assert_eq!(
+        preferred_device(ModelSize::Standard, None, || false),
+        Device::Cpu
+    );
+    assert_eq!(
+        preferred_device(ModelSize::Tiny, Some("cuda"), || unreachable!()),
+        Device::Cpu
+    );
+}
+#[test]
+fn missing_small_model_is_cpu_recovery() -> Result<()> {
+    let tmp = archive::Stage::new(&std::env::temp_dir())?;
+    let bus = Bus {
+        hwnd: 0,
+        tx: unbounded().0,
+    };
+    for (name, mb) in [("tiny", "102 MB"), ("light", "294 MB")] {
+        let mut c = Cli::parse(
+            [
+                "--model-size".into(),
+                name.into(),
+                "--device".into(),
+                "cuda".into(),
+            ],
+            &tmp.0,
+        )?;
+        let plan = Plan::startup(&mut c, &tmp.0, &bus, &Cancel::default())?;
+        assert!(plan.cpu && plan.recovery && plan.consent && plan.label.contains(mb));
+        assert_eq!(
+            switch_device(plan.size, Some("cuda"), &c.models, &tmp.0),
+            Device::Cpu
+        );
+        assert_eq!(
+            switch_device(ModelSize::Standard, Some("cpu"), &c.models, &tmp.0),
+            Device::Cpu
+        );
+        if crate::runtime::CUDA_SUPPORTED {
+            assert_eq!(
+                switch_device(
+                    ModelSize::Standard,
+                    plan.preferred.as_deref(),
+                    &c.models,
+                    &tmp.0
+                ),
+                Device::Cuda
+            );
+        }
+    }
+    Ok(())
+}
