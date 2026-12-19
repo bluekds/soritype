@@ -13,17 +13,17 @@ $env:TEMP=$env:TMP=$t
 $env:CARGO_TARGET_DIR="$t\soritype-target"
 Set-Location "$w\dist\soritype"
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\test-logic.ps1
-foreach($id in 'a12','b12'){
+foreach($id in 'a13','b13'){
   $env:TEMP=$env:TMP=[IO.Directory]::CreateDirectory("$t\armbuild\iso-$id").FullName
   $dir="$t\armbuild\$id"
   powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Out $dir
   if($LASTEXITCODE){throw 'build'}
-  & "$env:ProgramFiles\Git\bin\bash.exe" "$w/scripts/run.sh" "$PWD/installer/check-packages.py" $dir 1.7.0
+  & "$env:ProgramFiles\Git\bin\bash.exe" "$w/scripts/run.sh" "$PWD/installer/check-packages.py" $dir 1.8.0
   if($LASTEXITCODE){throw 'package check'}
   Get-FileHash "$dir\soritype-*"
 }
 $env:TEMP=$env:TMP=$t
-powershell -NoProfile -ExecutionPolicy Bypass -File rust\tests\snap-kit.ps1 -Packages "$t\armbuild\a12"
+powershell -NoProfile -ExecutionPolicy Bypass -File rust\tests\snap-kit.ps1 -Packages "$t\armbuild\a13"
 ```
 
 release 시험이 일반 빌드 경로의 exe를 바꿀 수 있으므로 cargo test --release 뒤에는 build-release.ps1을 다시 거쳐 smoke를 실행한다. 두 타깃 모두 정적 CRT·경로 치환·/Brepro·PDB 파일명 처리와 금지 문자열 검사, dumpbin /headers 검사를 적용한다. 패키징 중 모든 exe·DLL의 PE machine을 직접 검사한다. check-packages.py는 portable의 바이트를 다시 검사하고 Inno 내부의 임시 이름·설치 경로·크기·SHA-256 레코드를 payload-아키텍처.json과 대조한다. IsArm64 조건에 연결된 파일과 자체 시험용 임시 파일의 데이터 인덱스까지 비교한다. x64 ZIP에 ARM64 PortAudio를 넣은 오류 주입 시험은 machine 검사에서 거부됐다.
@@ -60,20 +60,20 @@ ORT 코어와 shared의 dumpbin /dependents에 따라 ARM64 VC143.CRT에서 msvc
 
 ## 빌드 결과와 검증 범위
 
-작업 폴더의 .cache/tmp/armbuild/a12와 b12에서 1.7.0을 -Arch both로 두 차례 빌드했다. 네 파일은 각각 바이트까지 일치했다. portable.json은 a12와 일치하며 양쪽 ZIP의 Moonshine 라이선스도 원문과 같다. check-packages.py에서 x64 25개, ARM64 24개, setup 36개, update 34개를 확인했다.
+작업 폴더의 .cache/tmp/armbuild/a13와 b13에서 1.8.0을 -Arch both로 두 차례 빌드했다. 네 파일은 각각 바이트까지 일치했다. portable.json은 a13와 일치하며 양쪽 ZIP의 Moonshine 라이선스도 원문과 같다. check-packages.py에서 x64 25개, ARM64 24개, setup 36개, update 34개를 확인했다.
 
 | 파일 | 바이트 | SHA-256 |
 |---|---:|---|
-| soritype-portable-1.7.0-arm64.zip | 12356061 | 459532AF4199E579D22E3B8414803F9BA1C1FD806410F0EE01139FC564F5B41A |
-| soritype-portable-1.7.0-x64.zip | 12917533 | 5C00A8100C4363327A670DCE14510EBF45D03582B450483F50AC128236718F8E |
-| soritype-setup-1.7.0.exe | 20895291 | 2D349708A7485FAEEE1E8B643FA73A0CCB4D7FC4E7A404A96B275F15340727A7 |
-| soritype-update-1.7.0.exe | 20894224 | B2FAAD6B75EC127B2A3031F1AD7C528BA6093BC85C5523F60FB85E714DC7FF71 |
+| soritype-portable-1.8.0-arm64.zip | 12362386 | 4A148C078B499EC7C1F98403768F8E03A8270DC801435EA526464BD2254BC92B |
+| soritype-portable-1.8.0-x64.zip | 12926646 | 9CDBE2902C5EBA6C0C3B6501E0B5EFE851F6D86C127E72EAA0C4FB30977C24B7 |
+| soritype-setup-1.8.0.exe | 20910558 | 06203E5140A85C25099220520BAD51930D02FFC9A721E56C79A9B2827DCA18DC |
+| soritype-update-1.8.0.exe | 20909488 | 3BF47C25980327CD3275239FF92A8DA7FB7C268C43A91B82301CFE2308462EE1 |
 
 x64의 ORT는 기존 PyPI onnxruntime_gpu 1.32.0 cp312 win_amd64에서 가져온 CPU용 코어와 shared, PortAudio는 sounddevice 0.5.6 비 ASIO 파일이다. ARM64는 위 두 wheel을 사용했다. VC는 양쪽 모두 VS 2022 Redist 14.44.35112 Microsoft.VC143.CRT의 파일 버전 14.44.35208.0이다. ARM64 VC 파일은 dumpbin에서 AA64 ARM64X로 표시된다.
 
 | 아키텍처 | 파일 | 바이트 | SHA-256 |
 |---|---|---:|---|
-| x64 | soritype.exe | 7091712 | 8866A8EFC5BF71E5A6E7892A69362475AA2BE975A9E249A77ECDA69EF1108ADF |
+| x64 | soritype.exe | 7110656 | D711F3B256AE526A548677070EEF5533F59964B757EB80E72E59076CDEA54DCC |
 | x64 | libportaudio64bit.dll | 307712 | EC080194F01E4095C7FB43DBD7ED05AF922C5B34295056A9FF56782741D65481 |
 | x64 | msvcp140.dll | 557648 | 8F141B4454FA78DB34BC1F28C571B4DA0E00CD2C43F7AD0E282F313036826AAE |
 | x64 | msvcp140_1.dll | 35952 | 4D547DB5EB3AABFB1BBE25604C37FE1C253FBA3BF25FAE654D78D7CD44B7DD3D |
@@ -81,7 +81,7 @@ x64의 ORT는 기존 PyPI onnxruntime_gpu 1.32.0 cp312 win_amd64에서 가져온
 | x64 | onnxruntime_providers_shared.dll | 21816 | 26531E1788DB4652DD47E8C4BF85F47A52C169FADB9C18CA25131F71B455C00B |
 | x64 | vcruntime140.dll | 124496 | 0205071C36C17F1EFBD70178C852CB7D49985C484202752B8704B7AC6B184E60 |
 | x64 | vcruntime140_1.dll | 49744 | 963E45EDD064545962E216C12D68071CED94DC8E11862A18F07F14EB2690A57C |
-| arm64 | soritype.exe | 5523968 | EBB03AB2055399D78FDA5B48AA526F5D376672623BFFE4A99B1BE175B78DC19D |
+| arm64 | soritype.exe | 5540352 | 9E1396AA3C0AA540BB2B4684C829C2914C09290701FE5A064288058A3DEDF39C |
 | arm64 | libportaudio64bit.dll | 293888 | E39E95E95C0CB262C70CA4E676E440CF34BE5643FE5A31CDFE23E8AB6F1422CB |
 | arm64 | msvcp140.dll | 1372216 | EE918FDE07B3185554DF930E5247C38981476397FACE274A947DBD2F24EB2A52 |
 | arm64 | msvcp140_1.dll | 50760 | 98866E1E7F6FD6C8E5E218BB91610423E0CEA9315212272C78053392F9925C8F |

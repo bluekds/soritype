@@ -471,3 +471,24 @@ cargo test --locked 95개 통과, 18개 기본 제외. Win32 설정 창 시험�
 | soritype-portable-1.7.0-x64.zip | 12917533 | 5C00A8100C4363327A670DCE14510EBF45D03582B450483F50AC128236718F8E |
 | soritype-setup-1.7.0.exe | 20895291 | 2D349708A7485FAEEE1E8B643FA73A0CCB4D7FC4E7A404A96B275F15340727A7 |
 | soritype-update-1.7.0.exe | 20894224 | B2FAAD6B75EC127B2A3031F1AD7C528BA6093BC85C5523F60FB85E714DC7FF71 |
+
+## 1.8.0 설정 창
+
+시안 A에 따라 상단 네 탭을 유지하고 회색 바탕에 흰 카드와 굵은 소제목을 배치했다. 설명은 한글 어절 단위로 줄을 바꾸고 긴 마이크 이름과 업데이트 상태에 맞춰 높이를 조절한다. 고대비에서는 시스템 색을 쓰고 배율이 바뀌면 글꼴과 배치를 다시 계산한다.
+
+창과 자식 컨트롤에서 Esc와 Ctrl+Tab, Ctrl+Shift+Tab을 처리하고 다시 활성화할 때 포커스를 복원한다. 받아쓰기와 단축키 지정을 취소한 Esc가 창까지 닫지 않도록 했다.
+
+가장 긴 탭을 기준으로 스크롤바 자리를 확보하고 현재 탭의 높이에 맞춰 범위와 위치를 줄였다. 스크롤이 필요 없는 탭에서는 자리를 확보한 스크롤바를 SIF_DISABLENOSCROLL로 비활성화한다. Esc 입력과 취소 기록의 차이는 32비트 순환을 고려해 취소가 같은 시각이거나 2초 미만 늦을 때만 인정한다. settings_keys에서 순환 양방향, 5초와 2³¹+1 ms 지난 기록, 1999·2000 ms 경계를 검사했다.
+
+cargo test --locked에서 96개 통과, 18개 기본 제외. measure 기능의 settings_win32 숨은 창 시험에서 96·120·144·192 DPI의 배치와 키 처리, 20회 반복 전후 GDI/USER 개수 일치를 확인하고 BMP 40장을 생성했다. 긴 마이크 이름을 표시한 탭 맨 아래에서 다른 세 탭으로 각각 전환해 탭 막대 가로 위치와 상단 노출, 스크롤 위치 0, 닫기 아래 여백 0~16 논리 px을 확인했다.
+
+clippy --locked --all-targets의 기본 기능과 --all-features 모두 -D warnings로 통과했다. fmt --check, cargo check --locked --target aarch64-pc-windows-msvc, test-logic.ps1과 test-portable.ps1(a13)도 통과했다. 설치기 실행과 ARM64 실기 시험은 별도다.
+
+작업 폴더의 .cache/tmp/armbuild/a13과 b13에서 -Arch both로 두 번 빌드했다. 네 배포 파일은 각각 바이트 단위로 일치했고 두 ZIP의 크기와 SHA-256은 installer/portable.json과 같았다. check-packages.py는 두 빌드에서 각각 portable x64 25개, ARM64 24개, setup 36개, update 34개를 확인했다.
+
+| 파일 | 바이트 | SHA-256 |
+|---|---:|---|
+| soritype-portable-1.8.0-arm64.zip | 12362386 | 4A148C078B499EC7C1F98403768F8E03A8270DC801435EA526464BD2254BC92B |
+| soritype-portable-1.8.0-x64.zip | 12926646 | 9CDBE2902C5EBA6C0C3B6501E0B5EFE851F6D86C127E72EAA0C4FB30977C24B7 |
+| soritype-setup-1.8.0.exe | 20910558 | 06203E5140A85C25099220520BAD51930D02FFC9A721E56C79A9B2827DCA18DC |
+| soritype-update-1.8.0.exe | 20909488 | 3BF47C25980327CD3275239FF92A8DA7FB7C268C43A91B82301CFE2308462EE1 |

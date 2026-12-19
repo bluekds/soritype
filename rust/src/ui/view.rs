@@ -1,26 +1,326 @@
 use super::*;
-use std::collections::BTreeMap;
+use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 pub(super) const TABS: [&str; 4] = ["단축키", "받아쓴 글", "마이크·시작", "업데이트"];
 const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+// Logical pixels at 96 DPI. Colors use Win32 COLORREF (BGR).
+const WIDTH: i32 = 744;
+const HEIGHT: i32 = 504;
+const GAP: i32 = 8;
+const MARGIN: i32 = 2 * GAP;
+const PAGE_W: i32 = WIDTH - 2 * MARGIN;
+const PAGE_H: i32 = 376;
+const PAD: i32 = 20;
+const LINE: i32 = PAGE_W - 2 * PAD;
+const FIELD: i32 = 176;
+const VALUE_W: i32 = PAGE_W - PAD - FIELD;
+const GLYPH: i32 = 20;
+const INDENT: i32 = PAD + GLYPH;
+const LABEL_W: i32 = 150;
+const BACK: u32 = 0xf0f0f0;
+const WHITE: u32 = 0xffffff;
+const BORDER: u32 = 0xe9e1dc;
+const MUTED: u32 = 0x695847;
+const TITLE: u32 = 0x5c3619;
+const RADIUS: i32 = 9;
+const PAGE_ID: usize = 200;
+use windows_sys::Win32::Graphics::Dwm::{
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled};
+
+#[derive(Default, Clone, Copy, PartialEq)]
+struct Flow {
+    mic: i32,
+    task: i32,
+    status: i32,
+}
+impl Flow {
+    fn cards(self, page: usize) -> [(i32, i32); 3] {
+        let shift = self.mic + self.task;
+        match page {
+            0 => [(0, 112), (120, 240), (248, 376)],
+            1 => [(0, 144), (152, 256), (264, 376)],
+            2 => [
+                (0, 64 + self.mic),
+                (72 + self.mic, 256 + shift),
+                (264 + shift, 376 + shift),
+            ],
+            _ => [(0, 104), (112, 328 + self.status), (0, 0)],
+        }
+    }
+    fn dividers(self, page: usize) -> [i32; 2] {
+        match page {
+            1 => [72, 0],
+            2 => [164 + self.mic - self.task, 312 + self.mic + self.task],
+            3 => [181, 262 + self.status],
+            _ => [0, 0],
+        }
+    }
+    fn extra(self, page: usize) -> i32 {
+        match page {
+            2 => self.mic + self.task,
+            3 => (self.status - 48).max(0),
+            _ => 0,
+        }
+    }
+}
+// Stable address through DestroyWindow, also during synchronous child paints inside sync().
+struct Paint {
+    dpi: Cell<i32>,
+    flow: Cell<Flow>,
+    contrast: Cell<bool>,
+    title: Cell<HFONT>,
+    note: Cell<HFONT>,
+    focus: Cell<HWND>,
+    background: HBRUSH,
+    paper: HBRUSH,
+    pen: Cell<HPEN>,
+    buffered: bool,
+}
+fn high_contrast() -> bool {
+    // HIGHCONTRASTW layout (the Accessibility bindings are optional).
+    #[repr(C)]
+    struct Contrast {
+        size: u32,
+        flags: u32,
+        scheme: *mut u16,
+    }
+    let mut data = Contrast {
+        size: std::mem::size_of::<Contrast>() as _,
+        flags: 0,
+        scheme: null_mut(),
+    };
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            data.size,
+            (&mut data as *mut Contrast).cast(),
+            0,
+        ) != 0
+            && data.flags & 1 != 0
+    }
+}
+fn border(dpi: i32) -> HPEN {
+    unsafe { CreatePen(PS_SOLID, (dpi + 48) / 96, BORDER) }
+}
+impl Drop for Paint {
+    fn drop(&mut self) {
+        unsafe {
+            if self.buffered {
+                BufferedPaintUnInit();
+            }
+            DeleteObject(self.background);
+            DeleteObject(self.paper);
+            DeleteObject(self.pen.get());
+        }
+    }
+}
+impl Paint {
+    fn draw(&self, h: HWND, dc: HDC, page: Option<usize>) {
+        unsafe {
+            let mut r = RECT::default();
+            GetClientRect(h, &mut r);
+            if self.contrast.get() {
+                FillRect(dc, &r, GetSysColorBrush(COLOR_WINDOW));
+                return;
+            }
+            FillRect(dc, &r, self.background);
+            let Some(i) = page else { return };
+            let px = |v: i32| v * self.dpi.get() / 96;
+            let old = SelectObject(dc, self.pen.get());
+            let brush = SelectObject(dc, self.paper);
+            let flow = self.flow.get();
+            for (top, bottom) in flow.cards(i) {
+                if bottom > top {
+                    RoundRect(
+                        dc,
+                        0,
+                        px(top),
+                        px(PAGE_W),
+                        px(bottom),
+                        px(2 * RADIUS),
+                        px(2 * RADIUS),
+                    );
+                }
+            }
+            for y in flow.dividers(i) {
+                if y != 0 {
+                    MoveToEx(dc, px(PAD), px(y), null_mut());
+                    LineTo(dc, px(PAGE_W - PAD), px(y));
+                }
+            }
+            SelectObject(dc, brush);
+            SelectObject(dc, old);
+        }
+    }
+}
+fn forward_colors(h: HWND) {
+    unsafe {
+        let mut child = GetWindow(h, GW_CHILD);
+        while !child.is_null() {
+            SendMessageW(child, WM_SYSCOLORCHANGE, 0, 0);
+            child = GetWindow(child, GW_HWNDNEXT);
+        }
+    }
+}
+
+pub(super) fn paint_message(h: HWND, msg: u32, w: usize, l: isize) -> Option<isize> {
+    unsafe {
+        let p = (GetWindowLongPtrW(h, GWLP_USERDATA) as *const Paint).as_ref()?;
+        let page = (GetWindowLongW(h, GWL_STYLE) as u32 & WS_CHILD != 0)
+            .then(|| GetDlgCtrlID(h) as usize - PAGE_ID);
+        match msg {
+            WM_ACTIVATE | WM_SETFOCUS if page.is_none() => {
+                if msg == WM_ACTIVATE && w as u16 == WA_INACTIVE as u16 {
+                    let f = GetFocus();
+                    if IsChild(h, f) != 0 {
+                        p.focus.set(f);
+                    }
+                } else if IsIconic(h) == 0 {
+                    let f = p.focus.get();
+                    let target =
+                        if IsChild(h, f) != 0 && IsWindowVisible(f) != 0 && IsWindowEnabled(f) != 0
+                        {
+                            f
+                        } else {
+                            GetDlgItem(h, 99)
+                        };
+                    if !target.is_null() && GetFocus() != target {
+                        SetFocus(target);
+                    }
+                }
+                Some(0)
+            }
+            WM_SYSCOLORCHANGE if page.is_some() => {
+                forward_colors(h);
+                None
+            }
+            WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE if page.is_none() => {
+                p.contrast.set(high_contrast());
+                if msg == WM_SYSCOLORCHANGE {
+                    forward_colors(h);
+                }
+                RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+                None
+            }
+            WM_ERASEBKGND => Some(1),
+            WM_PRINTCLIENT => {
+                p.draw(h, w as _, page);
+                Some(0)
+            }
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let dc = BeginPaint(h, &mut ps);
+                let mut target = null_mut();
+                let buffer = if p.buffered && page.is_some() {
+                    BeginBufferedPaint(dc, &ps.rcPaint, BPBF_COMPATIBLEBITMAP, null(), &mut target)
+                } else {
+                    0
+                };
+                if buffer != 0 {
+                    p.draw(h, target, page);
+                    EndBufferedPaint(buffer, 1);
+                } else {
+                    p.draw(h, dc, page);
+                }
+                EndPaint(h, &ps);
+                Some(0)
+            }
+            WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
+                let (bg, fg, brush) = if p.contrast.get() {
+                    (
+                        GetSysColor(COLOR_WINDOW),
+                        GetSysColor(COLOR_WINDOWTEXT),
+                        GetSysColorBrush(COLOR_WINDOW),
+                    )
+                } else {
+                    let fg = if SendMessageW(l as _, WM_GETFONT, 0, 0) == p.title.get() as isize {
+                        TITLE
+                    } else if SendMessageW(l as _, WM_GETFONT, 0, 0) == p.note.get() as isize {
+                        MUTED
+                    } else {
+                        GetSysColor(COLOR_WINDOWTEXT)
+                    };
+                    if page.is_some() {
+                        (WHITE, fg, p.paper)
+                    } else {
+                        (BACK, fg, p.background)
+                    }
+                };
+                SetBkColor(w as _, bg);
+                SetTextColor(w as _, fg);
+                Some(brush as _)
+            }
+            _ => None,
+        }
+    }
+}
+#[derive(Default, Clone, Copy)]
+pub(super) struct Escape {
+    pub listening: bool,
+    // Either shortcut capture or dictation can post cancellation before WM_KEYDOWN.
+    pub cancel: Option<u32>,
+}
+#[derive(Debug, PartialEq)]
+enum KeyAction {
+    Pass,
+    Swallow,
+    Close,
+    Switch,
+}
+fn shortcut_action(
+    win: HWND,
+    msg: &MSG,
+    child: bool,
+    capture: bool,
+    dropped: bool,
+    ctrl: bool,
+    escape: Escape,
+) -> KeyAction {
+    if msg.message != WM_KEYDOWN || (msg.hwnd != win && !child) || capture || dropped {
+        return KeyAction::Pass;
+    }
+    match msg.wParam {
+        9 if ctrl => KeyAction::Switch,
+        27 if escape.listening
+            || msg.lParam & (1 << 30) != 0
+            || escape
+                .cancel
+                .is_some_and(|time| time.wrapping_sub(msg.time) < 2000) =>
+        {
+            KeyAction::Swallow
+        }
+        27 => KeyAction::Close,
+        _ => KeyAction::Pass,
+    }
+}
+
 pub(super) struct View {
     pub win: Window,
     pub tabs: HWND,
     pub pages: Vec<HWND>,
+    paint: Rc<Paint>,
+    heading: Font,
+    mic_note: HWND,
+    mic_name: String,
     font: Font,
     note: Font,
     pub controls: BTreeMap<u16, HWND>,
     items: BTreeMap<u16, Vec<String>>,
     pub dpi: i32,
     pub clipped: Vec<String>,
+    extra: i32,
     scroll: i32,
     limit: i32,
+    descriptions: Vec<(HWND, String, i32)>,
     layout: Vec<(HWND, [i32; 4], bool)>,
     footer: HWND,
     last_footer: String,
     status: HWND,
     hint: HWND,
     last: String,
+    rendered_status: String,
     hidden: bool,
 }
 impl View {
@@ -30,8 +330,8 @@ impl View {
             let mut r = RECT {
                 left: 0,
                 top: 0,
-                right: px(740),
-                bottom: px(458),
+                right: px(WIDTH),
+                bottom: px(HEIGHT),
             };
             AdjustWindowRectExForDpi(&mut r, STYLE, 0, 0, dpi as _);
             let (w, h) = (r.right - r.left, r.bottom - r.top);
@@ -40,7 +340,7 @@ impl View {
             let limit = if hidden { 0 } else { (h - ah).max(0) };
             let win = window(
                 "soritype 설정",
-                STYLE | if limit > 0 { WS_VSCROLL } else { 0 },
+                STYLE | WS_CLIPCHILDREN | if limit > 0 { WS_VSCROLL } else { 0 },
                 if hidden {
                     WS_EX_NOACTIVATE | WS_EX_CONTROLPARENT
                 } else {
@@ -70,24 +370,57 @@ impl View {
             if limit > 0 {
                 SetScrollRange(hwnd, SB_VERT, 0, limit, 1);
             }
+            // DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND (ignored on Windows 10).
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE as _,
+                (&DWMWCP_ROUND as *const i32).cast(),
+                4,
+            );
+            let heading = Font::weighted(10, dpi, 700)?;
+            let note = Font::new(9, dpi)?;
+            let paint = Rc::new(Paint {
+                note: Cell::new(note.0),
+                focus: Cell::default(),
+                dpi: Cell::new(dpi),
+                flow: Cell::default(),
+                contrast: Cell::new(high_contrast()),
+                title: Cell::new(heading.0),
+                background: CreateSolidBrush(BACK),
+                paper: CreateSolidBrush(WHITE),
+                pen: Cell::new(border(dpi)),
+                buffered: BufferedPaintInit() >= 0,
+            });
+            ensure!(
+                !paint.pen.get().is_null() && !paint.background.is_null() && !paint.paper.is_null()
+            );
+            let ptr = &*paint as *const Paint as isize;
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr);
             let mut v = Self {
+                paint,
+                heading,
+                mic_note: null_mut(),
+                mic_name: String::new(),
                 win,
                 tabs: null_mut(),
                 pages: vec![],
                 font: Font::new(10, dpi)?,
-                note: Font::new(9, dpi)?,
+                note,
                 controls: BTreeMap::new(),
                 items: BTreeMap::new(),
                 dpi,
                 clipped: vec![],
+                extra: 0,
                 scroll: 0,
                 limit,
+                descriptions: vec![],
                 layout: vec![],
                 footer: null_mut(),
                 last_footer: m.footer(),
                 status: null_mut(),
                 hint: null_mut(),
                 last: String::new(),
+                rendered_status: String::new(),
                 hidden,
             };
             v.tabs = v.child(
@@ -96,7 +429,7 @@ impl View {
                 "",
                 WS_TABSTOP | WS_GROUP | TCS_FIXEDWIDTH,
                 99,
-                [14, 14, 712, 42],
+                [MARGIN, 12, PAGE_W, 42],
             )?;
             SendMessageW(v.tabs, TCM_SETPADDING, 0, (px(14) | (px(7) << 16)) as _);
             SendMessageW(v.tabs, TCM_SETITEMSIZE, 0, (px(150) | (px(34) << 16)) as _);
@@ -119,20 +452,20 @@ impl View {
                     WS_EX_CONTROLPARENT,
                     wide(CLASS).as_ptr(),
                     null(),
-                    WS_CHILD | WS_GROUP,
-                    px(17),
-                    px(56),
-                    px(706),
-                    px(334),
+                    WS_CHILD | WS_GROUP | WS_CLIPCHILDREN,
+                    px(MARGIN),
+                    px(64),
+                    px(PAGE_W),
+                    px(PAGE_H),
                     hwnd,
-                    null_mut(),
+                    (i + PAGE_ID) as _,
                     module(),
                     null(),
                 );
                 ensure!(!page.is_null());
-                EnableThemeDialogTexture(page, ETDT_ENABLETAB);
+                SetWindowLongPtrW(page, GWLP_USERDATA, ptr);
                 v.pages.push(page);
-                v.layout.push((page, [17, 56, 706, 334], false));
+                v.layout.push((page, [MARGIN, 64, PAGE_W, PAGE_H], false));
             }
             let mut tabrect = RECT::default();
             SendMessageW(v.tabs, TCM_GETITEMRECT, 0, &mut tabrect as *mut _ as _);
@@ -141,35 +474,48 @@ impl View {
             for (id, y, label, note) in [
                 (
                     HOLD,
-                    12,
+                    20,
                     "길게 누르고 말하기",
                     "이 키를 누르고 있는 동안 듣고, 떼면 받아 적어 커서 자리에 넣습니다. 짧게 누르거나 다른 키와 함께 누르면 원래 키로 동작합니다.",
                 ),
                 (
                     TOGGLE,
-                    118,
+                    144,
                     "한 번 눌러 켜고 끄기",
                     "한 번 누르면 듣기 시작하고, 다시 누르면 받아 적습니다. 길게 말할 때 편합니다. Esc를 누르면 취소합니다. 어느 방식이든 한 번에 2분까지 듣습니다.",
                 ),
                 (
                     KEYBOARD,
-                    224,
+                    272,
                     "키보드 종류",
                     "한/영·한자 키를 단축키로 쓸 때만 상관있습니다. 한/영·한자 키를 뗄 때 신호가 오는지 자동으로 알아냅니다. 키를 떼도 받아쓰기가 끝나지 않거나 한/영 전환이 잘 안 되면 직접 고르세요.",
                 ),
             ] {
-                v.label(p, label, [17, y + 5, 153, 25])?;
-                v.combo(p, id, [172, y, if id == KEYBOARD { 505 } else { 330 }, 290])?;
+                v.label(p, label, [PAD, y + 4, LABEL_W, 24])?;
+                v.combo(
+                    p,
+                    id,
+                    [
+                        FIELD,
+                        y,
+                        if id == KEYBOARD {
+                            VALUE_W
+                        } else {
+                            VALUE_W - 184
+                        },
+                        290,
+                    ],
+                )?;
                 if id != KEYBOARD {
                     v.button(
                         p,
                         "누르는 키로 지정…",
                         if id == HOLD { CAP_HOLD } else { CAP_TOGGLE },
                         0,
-                        [511, y - 1, 175, 32],
+                        [PAGE_W - PAD - 176, y - 3, 176, 32],
                     )?;
                 }
-                v.label(p, note, [17, y + 39, 663, 58])?;
+                v.label(p, note, [PAD, y + 36, LINE, 54])?;
             }
             let p = v.pages[1];
             v.button(
@@ -177,75 +523,77 @@ impl View {
                 "군말·반복 지우기",
                 CLEAN,
                 BS_AUTOCHECKBOX,
-                [17, 5, 360, 26],
+                [PAD, 10, 360, 28],
             )?;
             v.label(
                 p,
                 "‘어어’, ‘음음’ 같은 군말과 ‘그 그’처럼 더듬은 말을 지웁니다.",
-                [17, 34, 664, 28],
+                [INDENT, 43, LINE - GLYPH, 24],
             )?;
             v.button(
                 p,
                 "끝에 띄어쓰기 붙이기",
                 SPACE,
                 BS_AUTOCHECKBOX,
-                [17, 69, 360, 26],
+                [PAD, 82, 360, 28],
             )?;
             v.label(
                 p,
                 "이어서 받아쓴 글과 붙지 않게 끝에 빈칸을 하나 넣습니다.",
-                [17, 99, 664, 28],
+                [INDENT, 115, LINE - GLYPH, 24],
             )?;
-            v.label(p, "넣는 방식", [17, 143, 140, 27])?;
+            v.label(p, "넣는 방식", [PAD, 172, LABEL_W, 24])?;
             v.button(
                 p,
                 "붙여넣기 (빠름)",
                 PASTE,
                 BS_AUTORADIOBUTTON,
-                [170, 137, 160, 30],
+                [FIELD, 166, 144, 30],
             )?;
             v.button(
                 p,
                 "글자 입력 (클립보드 안 씀)",
                 TYPE,
                 BS_AUTORADIOBUTTON,
-                [340, 137, 330, 30],
+                [FIELD + 152, 166, 330, 30],
             )?;
-            v.label(p,"붙여넣기는 클립보드를 잠깐 빌려 쓰고 원래 내용을 되돌려 놓습니다. 붙여넣기가 잘 안 되는 프로그램에서는 글자 입력을 고르세요. 긴 글은 조금 느립니다.",[17,173,664,50])?;
-            v.label(p, "바꾸기 사전", [17, 240, 140, 27])?;
-            v.button(p, "열기", DICT, 0, [170, 234, 116, 32])?;
-            v.label(p,"자주 틀리는 말을 원하는 말로 고칩니다. 한 줄에 ‘틀린 말 => 바꿀 말’로 적고 저장하면 바로 적용됩니다. 오른쪽을 비우면 그 말을 지웁니다.",[17,275,664,50])?;
+            v.label(p,"붙여넣기는 클립보드를 잠깐 빌려 쓰고 원래 내용을 되돌려 놓습니다. 붙여넣기가 잘 안 되는 프로그램에서는 글자 입력을 고르세요. 긴 글은 조금 느립니다.",[FIELD+GLYPH,200,VALUE_W-GLYPH,52])?;
+            v.label(p, "바꾸기 사전", [PAD, 287, LABEL_W, 24])?;
+            v.button(p, "열기", DICT, 0, [FIELD, 280, 116, 32])?;
+            v.label(p,"자주 틀리는 말을 원하는 말로 고칩니다. 한 줄에 ‘틀린 말 => 바꿀 말’로 적고 저장하면 바로 적용됩니다. 오른쪽을 비우면 그 말을 지웁니다.",[PAD,320,LINE,48])?;
             let p = v.pages[2];
-            v.label(p, "사용할 마이크", [17, 18, 145, 28])?;
-            v.combo(p, MIC, [172, 12, 510, 300])?;
-            v.label(p, "모델 크기", [17, 61, 145, 28])?;
-            v.combo(p, SIZE, [172, 55, 510, 150])?;
+            v.label(p, "사용할 마이크", [PAD, 24, LABEL_W, 24])?;
+            v.combo(p, MIC, [FIELD, 20, VALUE_W, 300])?;
+            v.mic_note = v.child(p, "STATIC", "", SS_NOPREFIX, 0, [PAD, 52, LINE, 1])?;
+            ShowWindow(v.mic_note, SW_HIDE);
+            v.label(p, "모델 크기", [PAD, 100, LABEL_W, 24])?;
+            v.combo(p, SIZE, [FIELD, 96, VALUE_W, 150])?;
             v.label(
                 p,
                 "경량과 초경량은 CPU 전용입니다. 초경량 · Powered by Moonshine AI",
-                [17, 93, 664, 28],
+                [FIELD, 130, VALUE_W, 28],
             )?;
-            v.label(p, "음성 인식 장치", [17, 131, 145, 28])?;
-            v.combo(p, DEVICE, [172, 125, 310, 120])?;
+            v.label(p, "음성 인식 장치", [PAD, 180, LABEL_W, 24])?;
+            v.combo(p, DEVICE, [FIELD, 176, 310, 120])?;
             v.label(
                 p,
                 "모델이나 장치를 바꾸면 진행 중인 녹음과 글 입력이 끝난 뒤 다시 시작합니다.",
-                [17, 162, 664, 30],
+                [FIELD, 210, VALUE_W, 32],
             )?;
-            let task = v.button(p, "", 123, 0, [17, 194, 655, 30])?;
+            let task = v.button(p, "", 123, 0, [PAD, 244, LINE, 32])?;
             ShowWindow(task, SW_HIDE);
             v.button(
                 p,
                 "Windows를 켜면 soritype도 함께 켜기",
                 AUTO,
                 BS_AUTOCHECKBOX,
-                [17, 232, 550, 32],
+                [PAD, 274, 550, 32],
             )?;
             v.label(
                 p,
                 "마이크는 다음 받아쓰기부터 적용됩니다. 새 마이크는 앱을 다시 켜면 표시됩니다.
 설정은 자동 저장됩니다. 모델 크기는 적용 버튼으로 확정하세요.",
-                [17, 266, 664, 44],
+                [PAD, 320, LINE, 48],
             )?;
             let p = v.pages[3];
             v.button(
@@ -253,23 +601,27 @@ impl View {
                 "새 버전이 나오면 알려 주기",
                 UPDATES,
                 BS_AUTOCHECKBOX,
-                [17, 9, 550, 32],
+                [PAD, 24, 550, 30],
             )?;
             v.label(
                 p,
                 "하루 한 번 GitHub 에 최신 버전 번호만 물어봅니다. 음성이나 받아쓴 글은 보내지 않습니다.",
-                [17, 49, 664, 50],
+                [INDENT,60,LINE-GLYPH,36],
             )?;
-            v.label(
+            v.label(p, "지금 버전", [PAD, 150, LABEL_W, 24])?;
+            v.child(
                 p,
-                &format!("지금 버전                    {VERSION}"),
-                [17, 104, 664, 28],
+                "STATIC",
+                VERSION,
+                SS_NOPREFIX,
+                0,
+                [FIELD, 150, VALUE_W, 24],
             )?;
-            v.label(p, "새 버전", [17, 147, 145, 28])?;
+            v.label(p, "새 버전", [PAD, 194, LABEL_W, 24])?;
             v.last = m.update_text();
-            let height = v.label(p, &v.last.clone(), [172, 147, 500, 67])?;
-            v.status = v.layout.last().unwrap().0;
-            let y = 147 + height + 12;
+            v.status = v.child(p, "STATIC", "", SS_NOPREFIX, 0, [FIELD, 194, VALUE_W, 24])?;
+
+            let y = 222;
             for (i, text) in ["지금 확인", "업데이트", "바뀐 점 보기"].iter().enumerate()
             {
                 let b = v.button(
@@ -277,15 +629,16 @@ impl View {
                     text,
                     120 + i as u16,
                     0,
-                    [172 + 146 * i as i32, y, 133, 32],
+                    [FIELD + 140 * i as i32, y, 132, 32],
                 )?;
                 EnableWindow(b, m.update_buttons(true)[i] as _);
             }
-            v.label(p, &m.update_hint(), [17, y + 45, 664, 55])?;
+            v.label(p, &m.update_hint(), [PAD, 276, LINE, 48])?;
             v.hint = v.layout.last().unwrap().0;
-            v.label(hwnd, &m.footer(), [16, 416, 593, 32])?;
+            v.label(hwnd, &m.footer(), [24, 464, 576, 32])?;
             v.footer = v.layout.last().unwrap().0;
-            v.button(hwnd, "닫기", CLOSE, 0, [613, 408, 113, 34])?;
+            v.button(hwnd, "닫기", CLOSE, 0, [616, 456, 112, 32])?;
+            v.reflow(true);
             v.select(m.tab);
             v.sync(m, u64::MAX);
             if hidden {
@@ -336,8 +689,10 @@ impl View {
                 null(),
             );
             ensure!(!c.is_null(), "컨트롤 생성 오류 {class}");
-            self.layout.push((c, b, id == 0));
-            let font = if id == 0 { &self.note } else { &self.font };
+            // Version values use body text while retaining their STATIC control IDs.
+            let note = id == 0 && !(self.pages.get(3) == Some(&p) && b[0] == FIELD);
+            self.layout.push((c, b, note));
+            let font = self.font_for(note, b);
             SendMessageW(c, WM_SETFONT, font.0 as usize, 0);
             if !label.is_empty() {
                 let width = w - if id == 0 { 0 } else { 30 * self.dpi / 96 };
@@ -352,12 +707,21 @@ impl View {
             Ok(c)
         }
     }
-    fn label(&mut self, p: HWND, s: &str, b: [i32; 4]) -> Result<i32> {
-        let c = self.child(p, "STATIC", s, SS_NOPREFIX, 0, b)?;
-        Ok(
-            (extent(c, &self.note, s, b[2] * self.dpi / 96, true).bottom * 96 + self.dpi - 1)
-                / self.dpi,
-        )
+    fn font_for(&self, note: bool, b: [i32; 4]) -> &Font {
+        if !note {
+            &self.font
+        } else if b[0] == PAD && b[2] == LABEL_W {
+            &self.heading
+        } else {
+            &self.note
+        }
+    }
+    fn label(&mut self, p: HWND, s: &str, b: [i32; 4]) -> Result<()> {
+        let h = self.child(p, "STATIC", s, SS_NOPREFIX, 0, b)?;
+        if p != self.win.0 && self.font_for(true, b).0 == self.note.0 {
+            self.descriptions.push((h, s.to_owned(), b[2]));
+        }
+        Ok(())
     }
     fn button(&mut self, p: HWND, s: &str, id: u16, style: i32, b: [i32; 4]) -> Result<HWND> {
         self.child(
@@ -383,9 +747,12 @@ impl View {
         }
         Ok(())
     }
-    pub fn select(&self, i: usize) {
+    pub fn select(&mut self, i: usize) {
         unsafe {
             SendMessageW(self.tabs, TCM_SETCURSEL, i, 0);
+            if self.extra != self.paint.flow.get().extra(i) {
+                self.reflow(false);
+            }
             for (j, h) in self.pages.iter().enumerate() {
                 SetWindowPos(
                     *h,
@@ -404,6 +771,45 @@ impl View {
                         },
                 );
             }
+        }
+    }
+    // Pretranslate only settings keystrokes. Native combos keep Escape while open.
+    pub fn shortcut(
+        &mut self,
+        m: &mut SettingsModel,
+        msg: &MSG,
+        ctrl: bool,
+        shift: bool,
+        escape: Escape,
+    ) -> bool {
+        unsafe {
+            let dropped = self.controls.iter().any(|(&id, &h)| {
+                (SIZE..=DEVICE).contains(&id) && SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0) != 0
+            });
+            match shortcut_action(
+                self.win.0,
+                msg,
+                IsChild(self.win.0, msg.hwnd) != 0,
+                m.capture.is_some(),
+                dropped,
+                ctrl,
+                escape,
+            ) {
+                KeyAction::Switch => {
+                    m.tab = (m.tab + if shift { 3 } else { 1 }) % TABS.len();
+                    self.select(m.tab);
+                    if !self.hidden {
+                        SetFocus(self.tabs);
+                        self.follow_focus(GetFocus());
+                    }
+                }
+                KeyAction::Close => {
+                    PostMessageW(self.win.0, WM_CLOSE, 0, 0);
+                }
+                KeyAction::Swallow => {}
+                KeyAction::Pass => return false,
+            }
+            true
         }
     }
     pub fn show(&self) {
@@ -450,44 +856,202 @@ impl View {
         }
         self.scroll = next;
     }
-    fn reflow(&mut self) {
+    // STATIC breaks Korean inside words. Measure complete words first, then
+    // split only identifiers that cannot fit even on an empty line.
+    fn wrapped(&self, text: &str, width: i32, font: &Font) -> String {
+        let fits = |s: &str| extent(self.win.0, font, s, width, false).right <= width;
+        let mut out = String::new();
+        for (i, line) in text.split('\n').enumerate() {
+            if i > 0 {
+                out.push('\n');
+            }
+            let mut start = out.len();
+            for word in line.split_inclusive(' ') {
+                let prev = out.len();
+                out.push_str(word);
+                if fits(out[start..].trim_end()) {
+                    continue;
+                }
+                out.truncate(prev);
+                if prev > start {
+                    if out.ends_with(' ') {
+                        out.pop();
+                    }
+                    out.push('\n');
+                    start = out.len();
+                }
+                if fits(word.trim_end()) {
+                    out.push_str(word);
+                    continue;
+                }
+                for ch in word.chars() {
+                    out.push(ch);
+                    if !fits(out[start..].trim_end()) {
+                        out.pop();
+                        out.push('\n');
+                        start = out.len();
+                        out.push(ch);
+                    }
+                }
+            }
+        }
+        out
+    }
+    fn reflow(&mut self, scale: bool) {
         unsafe {
             let dpi = self.dpi;
             let px = |n: i32| n * dpi / 96;
-            let height = ((extent(self.status, &self.note, &self.last, px(500), true).bottom * 96
-                + dpi
-                - 1)
-                / dpi)
-                .min(67);
-            let flags = SWP_NOZORDER | SWP_NOACTIVATE;
-            for &(h, b, note) in &self.layout {
-                let [x, mut y, w, height_px] = b.map(px);
-                let id = GetDlgCtrlID(h);
-                if (120..=122).contains(&id) || h == self.hint {
-                    y = px(147 + height + if h == self.hint { 57 } else { 12 });
-                }
-                if GetParent(h) == self.win.0 {
-                    y -= self.scroll;
-                }
-                SendMessageW(
-                    h,
-                    WM_SETFONT,
-                    if note { self.note.0 } else { self.font.0 } as usize,
-                    1,
-                );
-                SetWindowPos(h, null_mut(), x, y, w, height_px, flags);
-                if (SIZE..=DEVICE).contains(&(id as u16)) {
-                    SendMessageW(h, CB_SETDROPPEDWIDTH, px(620) as _, 0);
+            if scale {
+                for (h, text, width) in &self.descriptions {
+                    SetWindowTextW(
+                        *h,
+                        wide(&self.wrapped(text, px(*width), &self.note)).as_ptr(),
+                    );
                 }
             }
-            SendMessageW(self.tabs, TCM_SETPADDING, 0, (px(14) | (px(7) << 16)) as _);
-            SendMessageW(
-                self.tabs,
-                TCM_SETITEMSIZE,
-                0,
-                (px(150) | (px(34) << 16)) as _,
-            );
-            InvalidateRect(self.win.0, null(), 1);
+            let height = |text: &str, width, font: &Font| {
+                (extent(self.win.0, font, text, px(width), true).bottom * 96 + dpi - 1) / dpi
+            };
+            let long = extent(self.win.0, &self.font, &self.mic_name, px(VALUE_W), false).right
+                > px(VALUE_W - 32);
+            let status = self.wrapped(&self.last, px(VALUE_W), &self.font);
+            let mic = self.wrapped(&self.mic_name, px(LINE), &self.note);
+            if scale || self.rendered_status != status {
+                self.rendered_status.clone_from(&status);
+                SetWindowTextW(self.status, wide(&status).as_ptr());
+            }
+            let f = Flow {
+                mic: if long {
+                    height(&mic, LINE, &self.note) + GAP
+                } else {
+                    0
+                },
+                task: if GetWindowLongW(self.controls[&123], GWL_STYLE) as u32 & WS_VISIBLE != 0 {
+                    2 * GAP
+                } else {
+                    0
+                },
+                status: (height(&status, VALUE_W, &self.font) - 20).max(0),
+            };
+            let old = self.paint.flow.replace(f);
+            if long {
+                SetWindowTextW(self.mic_note, wide(&mic).as_ptr());
+            }
+            if long != (old.mic > 0) {
+                ShowWindow(
+                    self.mic_note,
+                    if long { SW_SHOWNOACTIVATE } else { SW_HIDE },
+                );
+            }
+            let page = SendMessageW(self.tabs, TCM_GETCURSEL, 0, 0) as usize;
+            let extra = f.extra(page);
+            if !scale && old == f && self.extra == extra {
+                return;
+            }
+            let mut client = RECT::default();
+            GetClientRect(self.win.0, &mut client);
+            self.extra = extra;
+            // Hidden DPI probes still have the host monitor's nonclient metrics.
+            if scale && self.hidden && self.limit == 0 {
+                let mut r = RECT::default();
+                GetWindowRect(self.win.0, &mut r);
+                SetWindowPos(
+                    self.win.0,
+                    null_mut(),
+                    0,
+                    0,
+                    px(WIDTH) + r.right - r.left - client.right,
+                    px(HEIGHT) + r.bottom - r.top - client.bottom,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                GetClientRect(self.win.0, &mut client);
+            }
+            // Spend up to one grid unit on either side of the footer before scrolling.
+            let footer_shift = extra - extra.min(2 * GAP) / 2;
+            // Keep the scrollbar and horizontal origin stable across tabs.
+            let largest = f.extra(2).max(f.extra(3));
+            let overflow =
+                |growth: i32| (px(HEIGHT + (growth - 2 * GAP).max(0)) - client.bottom).max(0);
+            let reserve = overflow(largest) > 0;
+            self.limit = overflow(extra);
+            self.scroll = self.scroll.min(self.limit);
+            let info = SCROLLINFO {
+                cbSize: size_of::<SCROLLINFO>() as _,
+                fMask: SIF_RANGE | SIF_POS | if reserve { SIF_DISABLENOSCROLL } else { 0 },
+                nMax: self.limit,
+                nPos: self.scroll,
+                ..Default::default()
+            };
+            SetScrollInfo(self.win.0, SB_VERT, &info, 1);
+            let audio = scale || old.mic != f.mic || old.task != f.task;
+            let update = scale || old.status != f.status;
+            for &(h, b, note) in &self.layout {
+                let parent = GetParent(h);
+                let id = GetDlgCtrlID(h);
+                let [mut x, mut y, width, mut height] = b;
+                if parent == self.win.0 {
+                    if let Some(i) = self.pages.iter().position(|&page| page == h) {
+                        height += f.extra(i);
+                    } else if h != self.tabs {
+                        y += footer_shift;
+                    }
+                    if reserve {
+                        x -= GAP;
+                    }
+                } else if parent == self.pages[2] && audio {
+                    if h == self.mic_note {
+                        height = f.mic.max(1);
+                    } else if y >= 72 {
+                        // Tighten the model section when its action appears.
+                        y += f.mic + if y >= 264 { f.task } else { -f.task };
+                    }
+                } else if parent == self.pages[3] && update {
+                    if h == self.status {
+                        height += f.status;
+                    }
+                    if (120..=122).contains(&id) || h == self.hint {
+                        y += f.status;
+                    }
+                } else if !scale {
+                    continue;
+                }
+                if scale {
+                    SendMessageW(h, WM_SETFONT, self.font_for(note, b).0 as _, 1);
+                    if (SIZE..=DEVICE).contains(&(id as u16)) {
+                        SendMessageW(h, CB_SETDROPPEDWIDTH, px(620) as _, 0);
+                    }
+                }
+                let top = px(y) - if parent == self.win.0 { self.scroll } else { 0 };
+                SetWindowPos(
+                    h,
+                    null_mut(),
+                    px(x),
+                    top,
+                    px(width),
+                    px(height),
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+            for (i, changed) in [(2, audio), (3, update)] {
+                if changed {
+                    InvalidateRect(self.pages[i], null(), 0);
+                }
+            }
+            if scale {
+                SendMessageW(self.tabs, TCM_SETPADDING, 0, (px(14) | (px(7) << 16)) as _);
+                SendMessageW(
+                    self.tabs,
+                    TCM_SETITEMSIZE,
+                    0,
+                    (px(150) | (px(34) << 16)) as _,
+                );
+                RedrawWindow(
+                    self.win.0,
+                    null(),
+                    null_mut(),
+                    RDW_INVALIDATE | RDW_ALLCHILDREN,
+                );
+            }
         }
     }
     pub fn rescale(&mut self, dpi: i32, rect: RECT) -> Result<()> {
@@ -499,14 +1063,18 @@ impl View {
             };
             ensure!(GetMonitorInfoW(m, &mut info) != 0);
             let mut bounds = RECT {
-                right: 740 * dpi / 96,
-                bottom: 458 * dpi / 96,
+                right: WIDTH * dpi / 96,
+                bottom: HEIGHT * dpi / 96,
                 ..Default::default()
             };
             AdjustWindowRectExForDpi(&mut bounds, STYLE, 0, 0, dpi as _);
             let height = bounds.bottom - bounds.top;
             let area = info.rcWork;
-            self.limit = (height - (area.bottom - area.top)).max(0);
+            self.limit = if self.hidden {
+                0
+            } else {
+                (height - (area.bottom - area.top)).max(0)
+            };
             self.scroll = 0;
             let h = self.win.0;
             SetScrollRange(h, SB_VERT, 0, self.limit, 1);
@@ -521,23 +1089,37 @@ impl View {
                 height - self.limit,
                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED,
             );
-            let fonts = (Font::new(10, dpi)?, Font::new(9, dpi)?);
+            if self.dpi == dpi {
+                self.reflow(true);
+                return Ok(());
+            }
+            let fonts = (
+                Font::new(10, dpi)?,
+                Font::new(9, dpi)?,
+                Font::weighted(10, dpi, 700)?,
+            );
+            let pen = border(dpi);
+            ensure!(!pen.is_null());
+            DeleteObject(self.paint.pen.replace(pen));
+            self.paint.dpi.set(dpi);
+            self.paint.title.set(fonts.2.0);
+            self.paint.note.set(fonts.1.0);
             let old = (
                 std::mem::replace(&mut self.font, fonts.0),
                 std::mem::replace(&mut self.note, fonts.1),
+                std::mem::replace(&mut self.heading, fonts.2),
             );
             self.dpi = dpi;
-            self.reflow();
+            self.reflow(true);
             drop(old);
             Ok(())
         }
     }
-    pub fn follow_focus(&mut self) {
+    pub fn follow_focus(&mut self, f: HWND) {
         if self.limit == 0 {
             return;
         }
         unsafe {
-            let f = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus();
             if IsChild(self.win.0, f) == 0 {
                 return;
             }
@@ -552,6 +1134,19 @@ impl View {
             }
         }
     }
+    #[cfg(feature = "measure")]
+    pub(super) fn force_contrast(&self, on: bool) {
+        self.paint.contrast.set(on || high_contrast());
+    }
+    #[cfg(feature = "measure")]
+    pub(super) fn cards(&self, i: usize) -> [RECT; 3] {
+        self.paint.flow.get().cards(i).map(|(top, bottom)| RECT {
+            left: 0,
+            right: PAGE_W * self.dpi / 96,
+            top: top * self.dpi / 96,
+            bottom: bottom * self.dpi / 96,
+        })
+    }
     pub fn task_matches(&self, label: &str) -> bool {
         let mut text = [0; 96];
         let n = unsafe { GetWindowTextW(self.controls[&123], text.as_mut_ptr(), 96) };
@@ -559,6 +1154,7 @@ impl View {
     }
     pub fn sync(&mut self, m: &SettingsModel, now: u64) {
         unsafe {
+            let mut changed = false;
             for id in SIZE..=DEVICE {
                 let c = self.controls[&id];
                 if SendMessageW(c, CB_GETDROPPEDSTATE, 0, 0) != 0 {
@@ -571,6 +1167,10 @@ impl View {
                             SendMessageW(c, CB_ADDSTRING, 0, wide(name).as_ptr() as _);
                         }
                         self.items.insert(id, list);
+                    }
+                    if id == MIC && self.mic_name != self.items[&id][i] {
+                        self.mic_name.clone_from(&self.items[&id][i]);
+                        changed = true;
                     }
                     if SendMessageW(c, CB_GETCURSEL, 0, 0) != i as isize {
                         SendMessageW(c, CB_SETCURSEL, i, 0);
@@ -617,6 +1217,7 @@ impl View {
             }
             let task = self.controls[&123];
             if !self.task_matches(&m.gpu_task) {
+                changed = true;
                 SetWindowTextW(task, wide(&m.gpu_task).as_ptr());
                 ShowWindow(
                     task,
@@ -641,10 +1242,21 @@ impl View {
             }
             let status = m.update_text();
             if status != self.last {
-                SetWindowTextW(self.status, wide(&status).as_ptr());
                 self.last = status;
-                SetWindowTextW(self.hint, wide(&m.update_hint()).as_ptr());
-                self.reflow();
+                if let Some((_, text, width)) = self
+                    .descriptions
+                    .iter_mut()
+                    .find(|(h, _, _)| *h == self.hint)
+                {
+                    *text = m.update_hint();
+                    let (text, width) = (text.clone(), *width);
+                    let wrapped = self.wrapped(&text, width * self.dpi / 96, &self.note);
+                    SetWindowTextW(self.hint, wide(&wrapped).as_ptr());
+                }
+                changed = true;
+            }
+            if changed {
+                self.reflow(false);
             }
             for id in [CAP_HOLD, CAP_TOGGLE] {
                 let c = self.controls[&id];
@@ -664,4 +1276,81 @@ impl Drop for View {
             KillTimer(self.win.0, 2);
         }
     }
+}
+
+#[test]
+fn settings_keys() {
+    use KeyAction::*;
+    let win = std::ptr::without_provenance_mut(1);
+    let mut key = MSG {
+        hwnd: win,
+        message: WM_KEYDOWN,
+        wParam: 27,
+        time: 100,
+        ..Default::default()
+    };
+    let decide = |k: &MSG, child, capture, dropped, ctrl, escape| {
+        shortcut_action(win, k, child, capture, dropped, ctrl, escape)
+    };
+    let idle = Escape::default();
+    let esc = |k: &MSG, e| decide(k, false, false, false, false, e);
+    assert_eq!(esc(&key, idle), Close);
+    assert_eq!(decide(&key, false, true, false, false, idle), Pass);
+    assert_eq!(decide(&key, false, false, true, false, idle), Pass);
+    assert_eq!(
+        esc(
+            &key,
+            Escape {
+                listening: true,
+                ..idle
+            }
+        ),
+        Swallow
+    );
+    // capturecancel and cancel share the same timestamp filter.
+    for (time, action) in [(99, Close), (100, Swallow), (101, Swallow)] {
+        assert_eq!(
+            esc(
+                &key,
+                Escape {
+                    cancel: Some(time),
+                    ..idle
+                }
+            ),
+            action
+        );
+    }
+    for (cancel, sent, action) in [
+        (u32::MAX - 5, 10, Close),
+        (10, u32::MAX - 5, Swallow),
+        (100, 100 + (1 << 31) + 1, Close),
+        (100, 5100, Close),
+        (2099, 100, Swallow),
+        (2100, 100, Close),
+    ] {
+        key.time = sent;
+        assert_eq!(
+            esc(
+                &key,
+                Escape {
+                    cancel: Some(cancel),
+                    ..idle
+                }
+            ),
+            action
+        );
+    }
+    key.time = 100;
+    key.lParam = 1 << 30;
+    assert_eq!(esc(&key, idle), Swallow);
+    key.lParam = 0;
+    key.hwnd = std::ptr::without_provenance_mut(2);
+    assert_eq!(esc(&key, idle), Pass);
+    assert_eq!(decide(&key, true, false, false, false, idle), Close);
+    key.wParam = 9;
+    assert_eq!(decide(&key, false, false, false, true, idle), Pass);
+    assert_eq!(decide(&key, true, false, false, true, idle), Switch);
+    key.hwnd = win;
+    assert_eq!(esc(&key, idle), Pass);
+    assert_eq!(decide(&key, false, false, false, true, idle), Switch);
 }

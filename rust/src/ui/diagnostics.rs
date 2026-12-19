@@ -78,6 +78,81 @@ fn windows() -> usize {
     }
     n
 }
+// Read the native rectangles, including the collapsed height of each combo.
+fn check_page(v: &view::View, i: usize) -> Result<()> {
+    unsafe {
+        let page = v.pages[i];
+        let mut client = RECT::default();
+        GetClientRect(page, &mut client);
+        let mut long_mic = None;
+        let mut seen: Vec<(RECT, String)> = Vec::new();
+        let mut child = GetWindow(page, GW_CHILD);
+        while !child.is_null() {
+            let h = child;
+            child = GetWindow(child, GW_HWNDNEXT);
+            if GetWindowLongW(h, GWL_STYLE) as u32 & WS_VISIBLE == 0 {
+                continue;
+            }
+            let mut r = RECT::default();
+            GetWindowRect(h, &mut r);
+            MapWindowPoints(null_mut(), page, (&mut r as *mut RECT).cast(), 2);
+            let mut buf = vec![0; GetWindowTextLengthW(h) as usize + 1];
+            let n = GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as _);
+            let name = String::from_utf16_lossy(&buf[..n as usize]);
+            ensure!(
+                r.bottom <= client.bottom
+                    && r.right <= client.right
+                    && v.cards(i).iter().any(|c| r.left > c.left
+                        && r.top > c.top
+                        && r.right < c.right
+                        && r.bottom < c.bottom),
+                "{} tab {i} outside card {name} {}..{}",
+                v.dpi,
+                r.top,
+                r.bottom
+            );
+            for (other, text) in &seen {
+                ensure!(
+                    IntersectRect(&mut RECT::default(), other, &r) == 0,
+                    "{} tab {i}: {text} overlaps {name}",
+                    v.dpi
+                );
+            }
+            let id = GetDlgCtrlID(h) as u16;
+            if (SIZE..=DEVICE).contains(&id) || id == DICT || id == PASTE {
+                ensure!(
+                    GetDlgCtrlID(GetWindow(h, GW_HWNDPREV)) == 0,
+                    "missing label before {id}"
+                );
+            }
+            let font = std::mem::ManuallyDrop::new(Font(SendMessageW(h, WM_GETFONT, 0, 0) as _));
+            let width = r.right - r.left - if id == 0 { 0 } else { 24 * v.dpi / 96 };
+            let size = extent(h, &font, &name, width, id == 0);
+            if id == MIC && size.right > width {
+                long_mic = Some(name.clone());
+            }
+            ensure!(
+                (size.right <= width || id == MIC) && size.bottom <= r.bottom - r.top,
+                "{} clipped {name} {}x{} in {width}x{}",
+                v.dpi,
+                size.right,
+                size.bottom,
+                r.bottom - r.top
+            );
+            seen.push((r, name));
+        }
+        if let Some(name) = long_mic {
+            ensure!(
+                seen.iter()
+                    .filter(|(_, text)| text.replace('\n', " ") == name)
+                    .count()
+                    == 2,
+                "missing full mic label"
+            );
+        }
+    }
+    Ok(())
+}
 fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
     let mut m = SettingsModel::default();
     m.show(None);
@@ -102,23 +177,155 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
                 "combo {id}"
             );
         }
-        if out.is_some() {
-            SetWindowPos(
-                hwnd,
-                null_mut(),
-                -16000,
-                -16000,
-                0,
-                0,
-                SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOZORDER,
-            );
-        }
+        SetWindowPos(
+            hwnd,
+            null_mut(),
+            -16000,
+            -16000,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOZORDER,
+        );
+        SendMessageW(hwnd, WM_SYSCOLORCHANGE, 0, 0);
+        let dc = GetDC(hwnd);
+        let button = SendMessageW(hwnd, WM_CTLCOLORBTN, dc as _, v.controls[&CLOSE] as _);
+        let label = GetWindow(v.controls[&HOLD], GW_HWNDPREV);
+        let paper = SendMessageW(v.pages[0], WM_CTLCOLORSTATIC, dc as _, label as _);
+        ReleaseDC(hwnd, dc);
+        ensure!(button != 0 && paper != 0);
         for i in 0..4 {
             v.select(i);
+            RedrawWindow(
+                hwnd,
+                null(),
+                null_mut(),
+                RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
+            );
             ensure!(SendMessageW(v.tabs, TCM_GETCURSEL, 0, 0) == i as isize);
+            check_page(&v, i)?;
             if let Some(out) = out {
                 shot(hwnd, &out.join(format!("settings-{dpi}-{i}.bmp")))?
             }
+        }
+        let mut key = MSG {
+            message: WM_KEYDOWN,
+            wParam: 9,
+            ..Default::default()
+        };
+        for target in [v.tabs, hwnd] {
+            key.hwnd = target;
+            key.wParam = 9;
+            m.tab = 0;
+            v.select(0);
+            for (shift, expected) in [(true, 3), (false, 0), (false, 1)] {
+                ensure!(v.shortcut(&mut m, &key, true, shift, Default::default()));
+                ensure!(SendMessageW(v.tabs, TCM_GETCURSEL, 0, 0) == expected);
+            }
+            key.wParam = 27;
+            ensure!(v.shortcut(&mut m, &key, false, false, Default::default()));
+            ensure!(PeekMessageW(&mut MSG::default(), hwnd, WM_CLOSE, WM_CLOSE, PM_REMOVE) != 0);
+        }
+        m.capture = Some(true);
+        ensure!(!v.shortcut(&mut m, &key, false, false, Default::default()));
+        m.capture = None;
+        v.select(2);
+        m.gpu_task = "경량 모델 적용".into();
+        v.sync(&m, 700);
+        check_page(&v, 2)?;
+        if let Some(dir) = out {
+            shot(hwnd, &dir.join(format!("task-{dpi}.bmp")))?;
+        }
+        let long = "회의실 원격 회의용 디지털 마이크 배열 USB Audio Device ".repeat(4);
+        m.mics = vec![(0, long.clone())];
+        m.values.mic = Some(long);
+        v.sync(&m, 750);
+        check_page(&v, 2)?;
+        if let Some(dir) = out {
+            shot(hwnd, &dir.join(format!("mic-{dpi}.bmp")))?;
+        }
+        let mut before = RECT::default();
+        GetWindowRect(v.tabs, &mut before);
+        let mut viewport = RECT::default();
+        GetClientRect(hwnd, &mut viewport);
+        for tab in [3, 0, 1] {
+            v.select(2);
+            v.scroll(3);
+            ensure!(GetScrollPos(hwnd, SB_VERT) > 0);
+            v.select(tab);
+            let mut after = RECT::default();
+            GetWindowRect(v.tabs, &mut after);
+            ensure!(before.left == after.left, "tab moved");
+            MapWindowPoints(null_mut(), hwnd, (&mut after as *mut RECT).cast(), 2);
+            ensure!(
+                after.top >= 0 && GetScrollPos(hwnd, SB_VERT) == 0,
+                "tab clipped"
+            );
+            let mut close = RECT::default();
+            GetWindowRect(v.controls[&CLOSE], &mut close);
+            MapWindowPoints(null_mut(), hwnd, (&mut close as *mut RECT).cast(), 2);
+            let margin = viewport.bottom - close.bottom;
+            ensure!((0..=16 * dpi / 96).contains(&margin), "footer gap {margin}");
+        }
+        v.select(2);
+        let mut range = 0;
+        let mut min = 0;
+        GetScrollRange(hwnd, SB_VERT, &mut min, &mut range);
+        ensure!(range > 0 && GetScrollPos(hwnd, SB_VERT) == 0);
+        v.follow_focus(v.controls[&CLOSE]);
+        ensure!(GetScrollPos(hwnd, SB_VERT) > 0, "focus did not scroll");
+        let mut close = RECT::default();
+        let mut viewport = RECT::default();
+        GetWindowRect(v.controls[&CLOSE], &mut close);
+        MapWindowPoints(null_mut(), hwnd, (&mut close as *mut RECT).cast(), 2);
+        GetClientRect(hwnd, &mut viewport);
+        ensure!(
+            close.bottom <= viewport.bottom && close.top >= 0,
+            "close unreachable"
+        );
+        if let Some(dir) = out {
+            v.scroll(3);
+            shot(hwnd, &dir.join(format!("mic-bottom-{dpi}.bmp")))?;
+        }
+        v.scroll(2);
+        m.mics.clear();
+        m.values.mic = None;
+        m.gpu_task.clear();
+        m.update =
+            UpdateState::Failed("네트워크 연결을 확인한 다음 잠시 후 다시 시도하세요. ".repeat(7));
+        v.sync(&m, 800);
+        v.select(3);
+        check_page(&v, 3)?;
+        if let Some(dir) = out {
+            shot(hwnd, &dir.join(format!("error-{dpi}.bmp")))?;
+        }
+        m.update = UpdateState::Failed("abc0123".repeat(48));
+        v.sync(&m, 820);
+        check_page(&v, 3)?;
+        m.update = UpdateState::Idle(None);
+        v.sync(&m, 850);
+        v.force_contrast(true);
+        for i in 0..4 {
+            v.select(i);
+            check_page(&v, i)?;
+            if dpi == 96
+                && let Some(dir) = out
+            {
+                shot(hwnd, &dir.join(format!("contrast-{i}.bmp")))?;
+            }
+        }
+        v.force_contrast(false);
+        if dpi == 96
+            && let Some(dir) = out
+        {
+            for d in [96, 192, 120] {
+                v.rescale(d, bounds)?;
+                for i in 0..4 {
+                    v.select(i);
+                    check_page(&v, i)?;
+                }
+                shot(hwnd, &dir.join(format!("move-{d}.bmp")))?;
+            }
+            v.rescale(dpi, bounds)?;
         }
         SetWindowPos(
             hwnd,
@@ -157,7 +364,12 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
             v.select(tab);
             let mut current = v.tabs;
             for id in ids {
+                let prev = current;
                 current = GetNextDlgTabItem(hwnd, current, 0);
+                ensure!(
+                    GetNextDlgTabItem(hwnd, current, 1) == prev,
+                    "reverse tab {tab} {id}"
+                );
                 ensure!(
                     current == v.controls[id],
                     "tab {tab} expected {id} got {}",
@@ -241,9 +453,15 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
     }
     Ok(())
 }
+pub fn capture_dir() -> std::path::PathBuf {
+    std::env::var_os("SORITYPE_CAPTURE_DIR")
+        .filter(|v| !v.is_empty())
+        .map(Into::into)
+        .unwrap_or_else(|| std::env::temp_dir().join("soritype-settings-win32"))
+}
 pub fn verify() -> Result<()> {
     init()?;
-    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.cache/review/rust-ui-r3");
+    let out = capture_dir();
     fs::create_dir_all(&out)?;
     let id = std::process::id();
     let name = format!(r"Local\soritype_test_{id}");

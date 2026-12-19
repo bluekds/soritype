@@ -26,10 +26,9 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{Controls::*, HiDpi::*, WindowsAndMessaging::*},
 };
-// WinUser.h static styles and UxTheme.h ETDT_ENABLE | ETDT_USETABTEXTURE.
+// WinUser.h static styles.
 const SS_BITMAP: u32 = 14;
 const SS_NOPREFIX: u32 = 0x80;
-const ETDT_ENABLETAB: u32 = 6;
 const CLASS: &str = "SoriTypeWindow";
 const TRAY: u32 = WM_APP + 1;
 const SHOW: u32 = WM_APP + 2;
@@ -61,13 +60,16 @@ impl Drop for Window {
 struct Font(HFONT);
 impl Font {
     fn new(pt: i32, dpi: i32) -> Result<Self> {
+        Self::weighted(pt, dpi, 400)
+    }
+    fn weighted(pt: i32, dpi: i32, weight: i32) -> Result<Self> {
         let f = unsafe {
             CreateFontW(
                 -(pt * dpi + 36) / 72,
                 0,
                 0,
                 0,
-                400,
+                weight,
                 0,
                 0,
                 0,
@@ -203,6 +205,7 @@ struct App {
     display: Display,
     wait: instance::Wait,
     created: u32,
+    escape_cancel: Option<u32>,
     epoch: Instant,
     marked: bool,
     retrying: bool,
@@ -255,7 +258,7 @@ impl App {
         if self.view.is_none() {
             self.view = Some(view::View::create(&self.model, primary()?.1, false)?);
         }
-        if let Some(v) = &self.view {
+        if let Some(v) = &mut self.view {
             v.select(self.model.tab);
             v.show();
         }
@@ -513,7 +516,7 @@ impl App {
                             "모델 복구 필요 · 설정 → 마이크·시작에서 {}",
                             self.plan.label
                         ));
-                        if let Some(v) = &self.view {
+                        if let Some(v) = &mut self.view {
                             self.model.tab = 2;
                             v.select(2);
                         }
@@ -652,6 +655,9 @@ impl App {
                 }
                 UiEvent::Listen(t, v, c) => self.display.listen(t, v, c),
                 UiEvent::Status(k, info) => {
+                    if matches!(k, "capturecancel" | "cancel") {
+                        self.escape_cancel = Some(unsafe { GetMessageTime() } as u32);
+                    }
                     match k {
                         "capture" => self.model.capture = Some(info == "toggle"),
                         "capturecancel" | "keyset" | "chordset" | "error" => {
@@ -756,6 +762,9 @@ impl App {
 }
 unsafe extern "system" fn wndproc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
     let r = std::panic::catch_unwind(|| -> Result<Option<isize>> {
+        if let Some(result) = view::paint_message(h, msg, w, l) {
+            return Ok(Some(result));
+        }
         if msg == TRAY && l as u32 == WM_RBUTTONUP {
             let menu = APP.with(|a| {
                 a.try_borrow()
@@ -868,6 +877,7 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
         display: Display::default(),
         wait,
         created: unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) },
+        escape_cancel: None,
         epoch: Instant::now(),
         marked: false,
         retrying: false,
@@ -943,6 +953,37 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
     unsafe {
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            if msg.message == WM_KEYDOWN
+                && matches!(msg.wParam, 9 | 27)
+                && APP.with(|a| {
+                    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+                        GetKeyState, VK_CONTROL, VK_SHIFT,
+                    };
+                    let mut state = a.borrow_mut();
+                    let Some(app) = state.as_mut() else {
+                        return false;
+                    };
+                    let cancel = if msg.wParam == 27 {
+                        app.escape_cancel.take()
+                    } else {
+                        None
+                    };
+                    app.view.as_mut().is_some_and(|v| {
+                        v.shortcut(
+                            &mut app.model,
+                            &msg,
+                            GetKeyState(VK_CONTROL as _) < 0,
+                            GetKeyState(VK_SHIFT as _) < 0,
+                            view::Escape {
+                                listening: app.display.listening,
+                                cancel,
+                            },
+                        )
+                    })
+                })
+            {
+                continue;
+            }
             let win = APP.with(|a| {
                 a.borrow()
                     .as_ref()
@@ -951,7 +992,7 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
             if win.is_some_and(|h| IsDialogMessageW(h, &msg) != 0) {
                 APP.with(|a| {
                     if let Some(v) = a.borrow_mut().as_mut().and_then(|a| a.view.as_mut()) {
-                        v.follow_focus();
+                        v.follow_focus(windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus());
                     }
                 });
                 continue;
