@@ -69,7 +69,9 @@ impl Drop for Plan {
 impl Plan {
     pub fn startup(c: &mut Cli, base: &Path, bus: &Bus, stop: &Cancel) -> Result<Self> {
         if c.model.is_some() || c.runtime.is_some() {
-            crate::console::custom_runtime(c, base)?;
+            if let Some(message) = crate::console::custom_runtime(c, base)? {
+                bus.post(UiEvent::Warning(message.into()));
+            }
             return Ok(Self::default());
         }
         let mut plan = Self {
@@ -136,11 +138,7 @@ impl Plan {
             } else if let Err(e) = driver.check() {
                 plan.label = e.to_string();
             } else if gpu_current || legacy {
-                let ready = cache.verify(&rt, &manifest().core)
-                    && manifest()
-                        .wheels
-                        .iter()
-                        .all(|p| cache.verify(&rt, &p.members));
+                let ready = cache.gpu_ready(&rt, manifest());
                 if ready {
                     let result = if !cpu || models::custom(&c.models.join("gpu_int8")) {
                         cache.tested(

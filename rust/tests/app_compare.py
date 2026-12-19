@@ -171,7 +171,24 @@ def bench(kind, dev, n, mode, folder, target, pcm, args):
         finally:
             up = clock()
             key(True)
-        shown = wait(lambda: U.GetWindowTextLengthW(target)>0, 10)
+        try:
+            shown = wait(lambda: U.GetWindowTextLengthW(target)>0, 10)
+        except RuntimeError:
+            # Keep what the app reported when the text never reaches the Edit.
+            fg = U.GetForegroundWindow()
+            name = C.create_unicode_buffer(256)
+            U.GetClassNameW(fg, name, 256)
+            state = dict(foreground=fg==target, focus=U.GetFocus()==target, window_class=name.value,
+                         length=U.GetWindowTextLengthW(target), down=down, up=up)
+            try:
+                mark("result", 15)
+            except RuntimeError as late:
+                state["late"] = str(late)
+            state["length_after"] = U.GetWindowTextLengthW(target)
+            state["marks"] = [e for e in events if e[1] >= down and e[0] != "warm"]
+            state["warm"] = [e for e in events if e[1] >= down and e[0] == "warm"][-5:]
+            save(folder/"diag.json", state)
+            raise
         _, done, data = mark("result")
         need(data[0]=="pasted", "unexpected output "+data[0])
         decode = {k:t for k,t,_ in events if up<=t<=done and k in ("asr","decoded")}

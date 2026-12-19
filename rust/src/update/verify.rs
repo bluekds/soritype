@@ -51,7 +51,22 @@ pub struct Cache {
     hashes: BTreeMap<String, String>,
     tests: BTreeSet<String>,
 }
+pub(crate) fn cached_gpu(dir: &Path, manifest: &archive::Manifest) -> bool {
+    let root = dir.parent().unwrap();
+    let mut cache = Cache::load(root);
+    let ready = cache.gpu_ready(dir, manifest);
+    if cache.dirty {
+        let _ = cache.save(root);
+    }
+    ready
+}
+
 impl Cache {
+    pub(crate) fn gpu_ready(&mut self, dir: &Path, manifest: &archive::Manifest) -> bool {
+        self.verify(dir, &manifest.core)
+            && manifest.wheels.iter().all(|p| self.verify(dir, &p.members))
+    }
+
     pub fn load(root: &Path) -> Self {
         let path = root.join("verified.json");
         archive::regular(&path)
@@ -302,5 +317,30 @@ fn transferred_proof_is_bound_to_content() -> Result<()> {
             .is_err()
     );
     fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn custom_gpu_cache_tracks_replacements() -> Result<()> {
+    let root = std::env::temp_dir().join(format!("sori-custom-{}", std::process::id()));
+    let dir = super::gpu::target(&root);
+    fs::create_dir_all(&dir)?;
+    let dll = dir.join("core.dll");
+    fs::write(&dll, b"old")?;
+    let mut manifest = archive::Manifest::default();
+    manifest.core.push(Member {
+        name: "core.dll".into(),
+        to: "core.dll".into(),
+        size: 3,
+        sha: http::hash(&dll)?,
+    });
+    assert!(cached_gpu(&dir, &manifest));
+    let mut cache = Cache::load(dir.parent().unwrap());
+    assert!(cache.gpu_ready(&dir, &manifest));
+    assert!(!cache.dirty, "second start rehashed the DLL");
+    fs::rename(&dll, dir.join("previous.dll"))?;
+    fs::write(&dll, b"new")?;
+    assert!(!cached_gpu(&dir, &manifest));
+    fs::remove_dir_all(root)?;
     Ok(())
 }

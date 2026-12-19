@@ -5,22 +5,29 @@
 
 ## 결과
 
-Inno Setup 6.7.4, x64 Windows, 앱 패키지 1.6.0 기준이다. 실제 설치 기록은 b206a45 기준이며, 수정본(a4)은 다운로드 취소·첫 설정 창 표시·제거 실패 안내를 실제로 다시 확인했다. 1.6.0 정식 빌드는 코드 서명을 하지 않는다. 아래 실제 설치 시험은 이전 판의 기록이다.
+Inno Setup 6.7.4, x64 Windows, 앱 패키지 1.6.1 기준이다. 실제 설치 기록은 b206a45 기준이며, 수정본(a4)은 다운로드 취소·첫 설정 창 표시·제거 실패 안내를 실제로 다시 확인했다. 1.6.1 정식 빌드는 코드 서명을 하지 않는다. 아래 실제 설치 시험은 이전 판의 기록이다.
 
 공개 모델은 [4a의 고정 HF 커밋](STAGE4A.md)에서 익명으로 먼저 받는다. 실패하면 GitHub models-v2에서 처음부터 다시 받는다. 두 공급원에 같은 크기와 SHA-256을 적용한다. 취소 시 전환하지 않는다.
 
-작업 폴더의 `.cache/tmp/armbuild/a7`과 `b7`에서 `-Arch both`로 빌드한 네 파일의 크기와 SHA-256이 각각 일치했다. 다른 PC에서의 클린 빌드는 미검증이다.
+작업 폴더의 `.cache/tmp/armbuild/a9`과 `b9`에서 `-Arch both`로 빌드한 네 파일의 크기와 SHA-256이 각각 일치했다. 다른 PC에서의 클린 빌드는 미검증이다.
 
 | 파일 | 바이트 | SHA-256 | 내장 파일 |
 |---|---:|---|---:|
-| soritype-portable-1.6.0-arm64.zip | 12,311,240 | 11D8B3CDC3AABC574959D8D8AC965C7A5A61F83FACFC01A534C2B32FBB573725 | 23 |
-| soritype-portable-1.6.0-x64.zip | 12,868,330 | C93577FFB5E53C5A2D44B90C48DFF205CFC801F8734D6C2D09F47B72D66597B6 | 24 |
-| soritype-setup-1.6.0.exe | 20,821,996 | 3167130C14F075DDED4CB76E9E0292ED5AC80CB98A04AF94209FD7FD3094366A | 35 |
-| soritype-update-1.6.0.exe | 20,820,896 | 58757AEEE26714136DFED3643852FE488BB0E144CE269DAAFA0DFBE31C9A1126 | 33 |
+| soritype-portable-1.6.1-arm64.zip | 12,311,292 | F3515059DB62C0B04FCDB348593AC9BFF1F29A0FCE60A5D36ABE67288968CEB8 | 23 |
+| soritype-portable-1.6.1-x64.zip | 12,868,411 | A36FA478742B64AB3B3D6151E9CB0AFAD4FA0C31DE5B2F960E9F8120E10F97EA | 24 |
+| soritype-setup-1.6.1.exe | 20,821,476 | EDA9C4E53A1A1DBFAB3F9D83E4993D6C8D323D5C1649DB004AE7E6B2420ED315 | 35 |
+| soritype-update-1.6.1.exe | 20,820,382 | 518ABF891EE304091343E513E4AE27F1A57170BD187F048F6052FE61FED67BD7 | 33 |
+
+## 1.6.1
+
+- x64에서 `--model`을 쓰고 `--runtime`을 생략하면 관리형 GPU 파일의 검증 캐시를 공유한다. 같은 크기의 DLL로 교체해도 다시 검사한다. GPU 라이브러리가 없고 장치를 생략하면 같은 모델을 CPU로 실행한다. 관리형 경로의 Driver::check를 통과할 때만 GPU 준비 방법을 한 번 알린다. 공개 gpu_int8을 임시 int8 폴더로 복사해 CPU 자체 시험에서 CER 0을 확인했다. `--device cuda`를 명시하면 인자 없이 한 번 실행하거나 `--runtime`을 지정하도록 안내하고 종료한다. CPU 모델(int8) 폴더에는 `--device cpu`를 쓴다.
+- 포터블 교체가 중단돼 old에 파일이 남았을 때만 경로를 경고하고 보존한다. 빈 old와 게시가 끝난 단계는 경고 없이 정리한다. test-logic 직후 a9의 test-portable을 `*>`로 첫 실행부터 5회 연속 통과했다. 이전 실패 ZIP과 첫 파일은 정상이었다. 두 번째 항목에서 압축 해제 오류를 유도하자 예외가 기록되고 finally가 실행됐다. 이전 무출력 종료 원인은 미확인이다.
+
+## 1.6.0 기록
 
 - a6와 비교해 설치 경로는 그대로다. 양쪽 soritype.exe와 runtime의 paths.ps1, setup.ps1, 신규 설치의 기본 사전과 설치기 코드가 바뀌었다.
 - 작업반장이 a6(b05ea8e)에서 Python 1.3.1을 거쳐 1.5.0으로 설치한 NVIDIA 환경을 확인했다. 1.5.0 실행 중 /SILENT /SP- /NOCANCEL /relaunch=1로 업데이트를 시작하고 0.7초 후 기존 앱을 닫자 8초 만에 종료 0과 Rust ready를 확인했다. .venv CUDA를 다운로드 없이 재사용했고 설정 창은 “1.6.0 · 음성 인식: GPU”였다. 오른쪽 Alt 설정과 사전 해시, 모델 파일 ID는 그대로였고 Run과 링크 두 개는 soritype.exe를 가리켰다. 제거 후 잔여물은 없었다.
-- Python Run·링크의 --model 인자는 유지한다. x64에서 CUDA를 선택하거나 장치를 생략하고 --runtime이 없으면 관리형 GPU 폴더의 파일을 검증해 사용한다. 준비되지 않았다면 GPU 설치·--runtime 지정 또는 CPU 모델의 --device cpu 사용을 안내하고 종료한다. 인자 변환과 런타임 선택은 합성 시험으로 확인했다.
+- Python Run·링크의 --model 인자는 유지한다.
 - 저장소 설치는 잠긴 파일의 추출·교체·복구를 재시도한다. 다음 실행에서 .portable- 뒤에 32자리 GUID가 붙은 임시 폴더를 정리하되 게시 완료 표시가 없는 old 백업은 남긴다.
 - 공용 설치기의 내장 파일 수는 양쪽 아키텍처의 파일을 합산하고 공통 파일은 한 번만 센다. 업데이트에는 설치 표식 `soritype.install`이 추가되고 신규 설치에는 기본 사전과 루트 setup.cmd도 들어간다. portable에는 설치 표식이 없다. ASR 가중치·Python·GPU DLL·측정용 바이너리는 네 파일 모두에 넣지 않았다.
 - `installer/check-packages.py`는 Inno 6.7 헤더의 CRC를 확인하고 LZMA 메타데이터를 풀어 목적지 문자열, 파일 수, 원본 크기와 SHA-256 레코드를 비교한다. 실행 파일의 실제 추출 동작은 따로 시험해야 한다. ZIP은 항목별 내용을 직접 읽어 대조했다. `payload-*.json`, `setup-list.txt`, `update-list.txt`, `*-build.log`는 검수용이므로 배포하지 않는다.
@@ -115,13 +122,13 @@ $env:TEMP=$env:TMP="$f\.cache\tmp"
 $env:CARGO_TARGET_DIR="$env:TEMP\soritype-target"
 $env:PYTHONDONTWRITEBYTECODE=1
 $env:CUDA_CACHE_DISABLE=1
-$out="$env:TEMP\armbuild\a7"
-$ver='1.6.0'
+$out="$env:TEMP\armbuild\a9"
+$ver='1.6.1'
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\test-logic.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Version $ver -Out $out
 if ($LASTEXITCODE) { throw 'build failed' }
 & "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" $out $ver
-$second="$env:TEMP\armbuild\b7"
+$second="$env:TEMP\armbuild\b9"
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Version $ver -Out $second
 if ($LASTEXITCODE) { throw 'second build failed' }
 & "$env:ProgramFiles\Git\bin\bash.exe" "$f/scripts/run.sh" "$pwd/installer/check-packages.py" $second $ver
@@ -165,9 +172,9 @@ $t="$f\.cache\tmp\install-test"
 $b="$t\backup"
 $logs="$t\logs"
 New-Item -ItemType Directory -Force -Path $b,$logs | Out-Null
-$pkg="$f\.cache\tmp\armbuild\a7"
-$setup="$pkg\soritype-setup-1.6.0.exe"
-$update="$pkg\soritype-update-1.6.0.exe"
+$pkg="$f\.cache\tmp\armbuild\a9"
+$setup="$pkg\soritype-setup-1.6.1.exe"
+$update="$pkg\soritype-update-1.6.1.exe"
 $legacy="$t\packages\soritype-setup-1.5.0.exe"
 $cv='Software\Microsoft\Windows\CurrentVersion'
 $uk="HKCU:\$cv\Uninstall\{6C1E2B7A-4F0D-4C8E-9B3A-50524F494E54}_is1"
@@ -271,7 +278,7 @@ $d="$t\gpu"
 Invoke-SoriCase $setup gpu-new ('/DIR="'+$d+'"')
 Assert-SoriLocation $d
 Test-SoriReady
-$dll="$d\runtime\1.6.0\win-x64-gpu\onnxruntime_providers_cuda.dll"
+$dll="$d\runtime\1.6.1\win-x64-gpu\onnxruntime_providers_cuda.dll"
 fsutil.exe file queryfileid $dll
 ```
 
@@ -281,7 +288,7 @@ fsutil.exe file queryfileid $dll
 Invoke-SoriCase $update gpu-update $upArgs
 Test-SoriReady
 fsutil.exe file queryfileid $dll
-Get-ChildItem -Force "$d\runtime\1.6.0"
+Get-ChildItem -Force "$d\runtime\1.6.1"
 ```
 
 같은 NTFS 볼륨에서는 재사용 DLL의 ID 유지, 추가 전송·설정 창·.installer-old·.installer-new 없음이 정상이다. 트레이로 종료한 다음 일반 제거한다.
@@ -385,7 +392,7 @@ Set-Location $dev
 $env:CARGO_TARGET_DIR="$f\.cache\tmp\soritype-target"
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -InstallTest -UpdateOnly
 if ($LASTEXITCODE) {throw '시험 빌드 실패'}
-$testUpdate="$t\packages-no-ready\TEST-ONLY-no-ready-1.6.0.exe"
+$testUpdate="$t\packages-no-ready\TEST-ONLY-no-ready-1.6.1.exe"
 powershell -NoProfile -ExecutionPolicy Bypass -File rust\tests\check-paths.ps1 -Exe "$env:CARGO_TARGET_DIR\install-test\soritype.exe" -Workspace $f
 if (!$LASTEXITCODE) {throw '배포 차단 실패'}
 ```

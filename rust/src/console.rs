@@ -247,22 +247,37 @@ impl<S: Capture> Mic<'_, S> {
         Ok(())
     }
 }
-pub(crate) fn custom_runtime(c: &mut Cli, base: &Path) -> Result<()> {
-    select_runtime(c, base, |dir| {
-        crate::update::gpu::ready(dir, crate::update::archive::manifest())
-    })
+const CPU_NOTICE: &str = "GPU 라이브러리가 없어 CPU 로 실행합니다. soritype 을 인자 없이 한 번 실행하면 GPU 를 준비합니다";
+
+pub(crate) fn custom_runtime(c: &mut Cli, base: &Path) -> Result<Option<&'static str>> {
+    select_runtime(
+        c,
+        base,
+        |dir| crate::update::verify::cached_gpu(dir, crate::update::archive::manifest()),
+        crate::update::gpu::available,
+    )
 }
 
-fn select_runtime(c: &mut Cli, base: &Path, ready: impl FnOnce(&Path) -> bool) -> Result<()> {
+fn select_runtime(
+    c: &mut Cli,
+    base: &Path,
+    ready: impl FnOnce(&Path) -> bool,
+    driver: impl FnOnce() -> crate::update::gpu::Driver,
+) -> Result<Option<&'static str>> {
     if c.model.is_some() && c.runtime.is_none() && !c.list && wants_cuda(c) {
         let dir = crate::update::gpu::target(base);
-        anyhow::ensure!(
-            ready(&dir),
-            "--model에 필요한 GPU 런타임이 없습니다. NVIDIA GPU 설치를 완료하거나 --runtime 폴더를 지정하세요. CPU 모델은 --device cpu로 실행하세요."
-        );
-        c.runtime = Some(dir);
+        if ready(&dir) {
+            c.runtime = Some(dir);
+        } else if c.device.is_none() {
+            c.device = Some("cpu".into());
+            return Ok(driver().check().is_ok().then_some(CPU_NOTICE));
+        } else {
+            anyhow::bail!(
+                "GPU 라이브러리가 없습니다. soritype을 인자 없이 한 번 실행해 GPU를 준비하거나 --runtime으로 GPU DLL 폴더를 지정하세요. CPU 모델이면 --device cpu로 실행하세요."
+            );
+        }
     }
-    Ok(())
+    Ok(None)
 }
 
 fn wants_cuda(c: &Cli) -> bool {
@@ -349,7 +364,9 @@ pub(crate) fn drive(
     STOP.store(false, Ordering::Release);
     let _ = INTERRUPT.1.try_recv();
     c.validate_mode()?;
-    custom_runtime(&mut c, base)?;
+    if let Some(message) = custom_runtime(&mut c, base)? {
+        let _ = writeln!(std::io::stderr(), "{message}");
+    }
     let dir = c.runtime.clone().unwrap_or_else(|| base.join("runtime"));
     if c.list {
         let pa = PortAudio::load(&dir)?;
@@ -674,18 +691,55 @@ mod tests {
         let base = Path::new("test-root");
         let mut c = Cli::parse(["--model".into(), "custom gpu".into()], base)?;
         if crate::runtime::CUDA_SUPPORTED {
-            assert!(select_runtime(&mut c, base, |_| false).is_err());
+            let manifest = crate::update::archive::manifest();
+            let supported = || crate::update::gpu::Driver {
+                version: manifest.driver_min,
+                sm: manifest.sm_min,
+                build: 0,
+            };
+            for driver in [
+                Default::default(),
+                crate::update::gpu::Driver {
+                    version: manifest.driver_min - 1,
+                    ..supported()
+                },
+                crate::update::gpu::Driver {
+                    sm: manifest.sm_min - 1,
+                    ..supported()
+                },
+            ] {
+                assert_eq!(select_runtime(&mut c, base, |_| false, || driver)?, None);
+                assert_eq!(c.device.as_deref(), Some("cpu"));
+                c.device = None;
+            }
+            assert_eq!(
+                select_runtime(&mut c, base, |_| false, supported)?,
+                Some(CPU_NOTICE)
+            );
+            assert_eq!(c.device.as_deref(), Some("cpu"));
+            assert!(c.runtime.is_none());
+            assert_eq!(
+                select_runtime(&mut c, base, |_| unreachable!(), || unreachable!())?,
+                None
+            );
+            c.device = Some("cuda".into());
+            let error = select_runtime(&mut c, base, |_| false, || unreachable!())
+                .unwrap_err()
+                .to_string();
+            for hint in ["인자 없이", "--runtime", "--device cpu"] {
+                assert!(error.contains(hint));
+            }
             for device in [None, Some("cuda".into())] {
                 c.device = device;
-                select_runtime(&mut c, base, |_| true)?;
+                select_runtime(&mut c, base, |_| true, || unreachable!())?;
                 assert_eq!(c.runtime.take(), Some(crate::update::gpu::target(base)));
             }
             c.runtime = Some("explicit".into());
-            select_runtime(&mut c, base, |_| unreachable!())?;
+            select_runtime(&mut c, base, |_| unreachable!(), || unreachable!())?;
             assert_eq!(c.runtime.take(), Some("explicit".into()));
         }
         c.device = Some("cpu".into());
-        select_runtime(&mut c, base, |_| unreachable!())?;
+        select_runtime(&mut c, base, |_| unreachable!(), || unreachable!())?;
         assert!(c.runtime.is_none());
         Ok(())
     }

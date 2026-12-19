@@ -32,7 +32,7 @@
 | `-Log 파일` | 설치 과정을 지정한 파일에 이어 씁니다. |
 | `-PythonTools` | 파일·마이크 도구와 미세조정 준비에 쓸 Python 3.12 환경도 설치합니다. |
 
-오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.6.0-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.6.0-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
+오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.6.1-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.6.1-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
 
 ### 직접 학습한 모델 쓰기 (Hugging Face)
 
@@ -65,6 +65,8 @@ python live.py --list-devices                     # 마이크 목록; --mic 번�
 - `live.py --threshold 0.6`: 잡음을 말로 잡으면 올리세요.
 
 ## 받아쓰기 앱 명령줄 옵션
+
+x64 에서 `--model` 만 지정하면 준비된 GPU 라이브러리를 먼저 사용합니다. CPU 모델(`int8`) 폴더를 쓸 때는 지금처럼 `--device cpu` 를 붙이세요. GPU 라이브러리가 없는 PC 에서는 붙이지 않아도 CPU 로 실행됩니다. 이때 지원되는 NVIDIA 드라이버와 GPU 가 있으면 GPU 준비 방법을 한 번 알려 드립니다. `--device cuda` 를 지정했는데 라이브러리가 없으면 안내 후 종료합니다. 이때는 인자 없이 앱을 한 번 실행해 GPU 를 준비하거나 `--runtime` 으로 GPU DLL 폴더를 지정하세요.
 
 ```powershell
 .\soritype.exe --show-settings
@@ -113,6 +115,20 @@ python live.py --list-devices                     # 마이크 목록; --mic 번�
 |---|---:|---:|---:|
 | RTX 4090, `gpu_int8` | 4.46% | 39 ms | 43 ms, CER 4.46% |
 | i7-13700KF CPU, `int8`, 8스레드 | 4.38% | 92 ms | 94 ms, CER 4.46% |
+
+**앱 전체 (1.5.0 Python ↔ 1.6.0 Rust, 같은 PC)**
+공개 음성 5초를 가짜 마이크로 넣고, 키를 뗀 뒤 입력창에 글자가 들어갈 때까지 잰 중앙값입니다(앱마다 20번 × 5회). 말소리 감지로 앞뒤 조용한 부분을 잘라 내고 인식하므로 위의 엔진 시간보다 짧을 수 있습니다.
+
+| | 1.5.0 Python | 1.6.0 Rust |
+|---|---:|---:|
+| GPU, 녹음 중 GPU 깨워 두기(기본) | 69 ms | 52 ms |
+| GPU, 깨워 두기 끔(배터리) | 143 ms | 130 ms |
+| CPU (`int8`) | 95 ms | 88 ms |
+| 앱 준비 시간 GPU / CPU | 2.4 s / 1.9 s | 1.8 s / 1.4 s |
+| 커밋 메모리, CPU 대기 / 녹음 중 최대 | 1.7 GB / 2.2 GB | 1.0 GB / 1.0 GB |
+| 스레드 수 (CPU) | 47 | 17 |
+
+측정: `rust/tests/app_compare.py`, RTX 4090 + i7-13700KF, 2026-12-19([앱 비교 기록](../rust/STAGE3.md#앱-비교-기록-2026-12-19)).
 
 - **메모리:** 공개 음성을 받아쓰고 10초 기다린 뒤 RAM(작업 집합)은 GPU 약 0.1 GB, CPU 약 1.0 GB, GPU 메모리는 약 1.0 GB 였습니다. 1.5.0 보다 조금 작습니다. 60초 동안 쓰지 않으면 작업 집합을 더 줄입니다.
 - **양자화:**

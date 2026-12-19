@@ -4,7 +4,15 @@
             ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {continue}
         $path=$dir.FullName
         # Preserve interrupted replacements for manual recovery.
-        if ([IO.Directory]::Exists("$path\old") -and ![IO.File]::Exists("$path\published")) {continue}
+        if ([IO.Directory]::Exists("$path\old") -and ![IO.File]::Exists("$path\published")) {
+            # Keep it when the files cannot be listed.
+            $kept=$true
+            try {$kept=[bool](Get-ChildItem -LiteralPath "$path\old" -File -Recurse -Force -ErrorAction Stop)} catch {}
+            if ($kept) {
+                Write-Warning "이전 파일 보관 위치: $path\old"
+                continue
+            }
+        }
         try {Remove-SoriTree $Root $path} catch {Write-Warning "정리 실패: $path"}
     }
 }

@@ -189,7 +189,7 @@ gpu_int8 (GPU) | 내 평가 45구간 CER | FLEURS 300문장 CER | 5초 발화
 
 설치판에서는 설치 폴더의 `.\runtime\setup.cmd -Models "모델 상위 폴더의 전체 경로"` 를 씁니다. 1.5.0 에서 업데이트한 경우에도 이 경로를 쓰세요. 새로 설치한 경우 `.\setup.cmd` 도 됩니다. 교체 뒤 앱을 다시 켭니다.
 
-- **한 번만 시험하기**: 앱을 끄고 저장소에서 `.\soritype.exe --device cpu --model ".\finetune\work\models\run1\int8"` 으로 실행합니다. GPU 모델은 `--device cuda --model ".\finetune\work\models\run1\gpu_int8"` 로 실행합니다. x64 에서 `--model` 만 주면 CUDA 를 시도합니다. `--runtime` 을 생략하면 설치된 관리형 GPU 런타임을 찾습니다. 준비되지 않았다면 CPU 로 전환하지 않고 안내 후 종료합니다. NVIDIA GPU 설치를 마치거나 `--runtime` 으로 GPU DLL 폴더를 지정하세요.
+- **한 번만 시험하기**: 앱을 끄고 저장소에서 `.\soritype.exe --device cpu --model ".\finetune\work\models\run1\int8"` 으로 실행합니다. GPU 모델은 `--device cuda --model ".\finetune\work\models\run1\gpu_int8"` 로 실행합니다. x64 에서 `--model` 만 지정하면 준비된 GPU 라이브러리를 먼저 사용합니다. CPU 모델(`int8`) 폴더를 쓸 때는 지금처럼 `--device cpu` 를 붙이세요. GPU 라이브러리가 없는 PC 에서는 붙이지 않아도 CPU 로 실행됩니다. 이때 지원되는 NVIDIA 드라이버와 GPU 가 있으면 GPU 준비 방법을 한 번 알려 드립니다. `--device cuda` 를 지정했는데 라이브러리가 없으면 안내 후 종료합니다. 이때는 인자 없이 앱을 한 번 실행해 GPU 를 준비하거나 `--runtime` 으로 GPU DLL 폴더를 지정하세요.
 - **되돌리기**: 교체 전에 원래 모델 폴더를 따로 복사해 두고, 같은 `-Models` 옵션으로 다시 넣습니다. 공개 모델 zip 은 [models-v2](https://github.com/bluekds/soritype/releases/tag/models-v2)에서 받을 수 있습니다.
 - **다른 PC 에서 쓰기**: `.\run.cmd export_model.py run1 --zip` 은 `work\models\run1\gpu_int8.zip`, `int8.zip` 을 만듭니다. 이 두 파일을 Hugging Face 비공개 저장소의 `onnx/` 폴더에 올리고, 다른 PC 에서 `setup.cmd -ModelRepo 사용자/저장소` (설치판은 `runtime\setup.cmd -ModelRepo 사용자/저장소`) 로 받습니다([고급 안내](../docs/ADVANCED.md#직접-학습한-모델-쓰기-hugging-face)). zip 을 USB 등으로 옮겨 `setup.cmd "D:\받은곳"` 으로 넣어도 됩니다.
 

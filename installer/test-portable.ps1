@@ -31,11 +31,15 @@ try {
     $stale="$base\.portable-$([guid]::NewGuid().ToString('N'))"
     $backup="$base\.portable-$([guid]::NewGuid().ToString('N'))"
     [void][IO.Directory]::CreateDirectory("$stale\new")
-    [void][IO.Directory]::CreateDirectory("$backup\old")
-    Remove-SoriPortableStages $base
-    if ([IO.Directory]::Exists($stale) -or ![IO.Directory]::Exists($backup)) {throw 'stage cleanup'}
+    $empty="$base\.portable-$([guid]::NewGuid().ToString('N'))"
+    [void][IO.Directory]::CreateDirectory("$empty\old\runtime")
+    [void][IO.Directory]::CreateDirectory("$backup\old\runtime")
+    [IO.File]::WriteAllText("$backup\old\runtime\item","old")
+    $warnings=@(Remove-SoriPortableStages $base 3>&1)
+    if ($warnings.Count -ne 1 -or $warnings[0].Message -cne "이전 파일 보관 위치: $backup\old") {throw 'backup warning'}
+    if ([IO.Directory]::Exists($stale) -or [IO.Directory]::Exists($empty) -or ![IO.Directory]::Exists($backup)) {throw 'stage cleanup'}
     [IO.File]::WriteAllText("$backup\published","")
-    Remove-SoriPortableStages $base
+    if (@(Remove-SoriPortableStages $base 3>&1).Count) {throw "unexpected published warning"}
     if ([IO.Directory]::Exists($backup)) {throw 'completed stage cleanup'}
     Add-Type -TypeDefinition @"
 using System;
