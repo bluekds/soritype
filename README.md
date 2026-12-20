@@ -12,7 +12,7 @@ Windows 용 한국어 받아쓰기 앱 · 인터넷 없이 내 PC 안에서만 �
 
 [![release](https://img.shields.io/github/v/release/bluekds/soritype)](https://github.com/bluekds/soritype/releases/latest) [![license](https://img.shields.io/github/license/bluekds/soritype)](LICENSE) ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6)
 
-[**⬇ 내려받기 (Windows)**](https://github.com/bluekds/soritype/releases/latest)
+[**⬇ 내려받기 (Windows)**](https://github.com/bluekds/soritype/releases/latest/download/soritype-setup.exe) · [바뀐 점과 다른 파일](https://github.com/bluekds/soritype/releases/latest)
 
 </div>
 
@@ -38,7 +38,7 @@ Windows 용 한국어 받아쓰기 앱 · 인터넷 없이 내 PC 안에서만 �
 
 Windows 10/11 (x64·ARM64)과 마이크가 필요합니다. GPU 가 없어도 됩니다([사양과 성능](#필요한-사양과-성능)).
 
-**1. 내려받기**: [Releases](https://github.com/bluekds/soritype/releases/latest) 페이지 아래쪽 **Assets** 에서 `soritype-setup-<버전>.exe`(약 20 MB)를 받습니다. `update` 파일은 이미 설치한 PC 용입니다.
+**1. 내려받기**: [**soritype-setup.exe**](https://github.com/bluekds/soritype/releases/latest/download/soritype-setup.exe)(약 20 MB, 최신 버전)를 받습니다. [Releases](https://github.com/bluekds/soritype/releases/latest) 페이지의 `soritype-setup-<버전>.exe` 와 같은 파일입니다. `update` 파일은 이미 설치한 PC 용입니다.
 
 **2. 설치**: 받은 파일을 실행합니다. 관리자 권한은 필요 없습니다.
 - "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요. 서명하지 않은 프로그램이라 뜨는 창입니다.
