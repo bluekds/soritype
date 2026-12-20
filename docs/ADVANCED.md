@@ -26,25 +26,33 @@
 |---|---|
 | `-PortableZip 경로` | 인터넷에서 앱을 받는 대신 이 버전·아키텍처의 zip 을 같은 기준으로 검사합니다. 로컬 빌드는 `installer/build.ps1 -Arch both` 가 기록을 갱신합니다. |
 | `-Models 경로` | `int8` 또는 `gpu_int8` 폴더나 zip, 또는 이를 담은 상위 폴더를 지정합니다. 첫 번째 인자로 경로만 주어도 됩니다. |
-| `-ModelRepo 사용자/저장소`, `-ModelRevision 버전` | 아래의 개인 모델로 교체합니다. `-Models` 와 함께 쓸 수 없습니다. |
+| `-ModelRepo 사용자/저장소`, `-ModelRevision 버전` | 개인 모델을 추가하고 선택합니다. `-Models` 와 함께 쓸 수 없습니다. |
 | `-StartMenu`, `-Desktop`, `-Autostart` | 시작 메뉴, 바탕 화면 바로 가기와 Windows 시작 시 자동 실행을 각각 설정합니다. 이 저장소를 가리키는 기존 항목은 옵션 없이도 갱신합니다. |
 | `-Stop` | 이 폴더에서 실행 중인 앱만 끄고 끝냅니다. |
 | `-Log 파일` | 설치 과정을 지정한 파일에 이어 씁니다. |
 | `-PythonTools` | 파일·마이크 도구와 미세조정 준비에 쓸 Python 3.12 환경도 설치합니다. |
 
-오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.7.0-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.7.0-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
+오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.9.0-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.9.0-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
 
 ### 직접 학습한 모델 쓰기 (Hugging Face)
 
-저장소에서는 `.\setup.cmd -ModelRepo 사용자/저장소 -ModelRevision v2` 를 실행하세요. 설치판은 설치 폴더(기본 `%LOCALAPPDATA%\Programs\soritype`)에서 `.\runtime\setup.cmd -ModelRepo 사용자/저장소` 를 씁니다. 1.5.0 에서 업데이트한 경우 루트의 `setup.cmd` 는 이전 Python 용입니다. 신규 설치에서는 루트의 `setup.cmd` 도 쓸 수 있습니다.
+1.9.0부터 **설정 → 모델**에서 지금 쓰는 모델과 장치를 확인합니다. **내 모델 추가**에서 **폴더…**로 `work\models\run1` 또는 `int8`·`gpu_int8` 폴더 하나를 고르거나 **ZIP…**으로 `int8.zip` 또는 `gpu_int8.zip`을 고릅니다. **Hugging Face…**에서는 `사용자/저장소`와 revision(기본 `main`)을 입력합니다. 이름은 한글로 바꿀 수 있습니다. 신뢰하는 출처의 파일만 추가하세요.
 
-- 저장소에는 `onnx/gpu_int8.zip`, `onnx/int8.zip` 이 있어야 합니다(`finetune\export_model.py <이름> --zip` 이 만듭니다). 각 zip 안은 `gpu_int8/`(또는 `int8/`) 폴더에 `encoder.onnx`, `decoder.onnx`, `mel_filters.npy`, `vocab.json` 입니다.
+이 PC에서 쓸 수 있는 팩을 확인하고 다운로드 용량을 표시합니다. **취소**하면 준비하던 파일을 지웁니다. 파일 검사와 실제 음성 인식 시험을 마치면 모델을 선택하고, 녹음과 글 입력이 끝난 뒤 앱을 다시 시작합니다. CPU 팩만 있으면 CPU, GPU 팩만 있으면 지원되는 NVIDIA GPU를 씁니다. 둘 다 있으면 장치를 고를 수 있습니다. ARM64는 CPU 팩만 씁니다. 사용 중인 모델을 지우려면 먼저 다른 모델을 적용한 뒤 지울 모델을 골라 **이 모델 삭제**를 누르세요.
+
+공개 저장소에는 토큰이 필요 없습니다. 앱은 `HF_TOKEN`, `HF_TOKEN_PATH`가 가리키는 파일, `%HF_HOME%\token`, `%USERPROFILE%\.cache\huggingface\token` 순서로 로그인 정보를 찾습니다. 로그인 정보가 있으면 **다른 토큰 쓰기**를 선택해 가려진 칸에 입력할 수 있습니다. 토큰은 저장하지 않습니다. `https://huggingface.co` 안에서 이동할 때만 토큰을 유지하며 다른 호스트로 이동한 뒤에는 돌아와도 보내지 않습니다. **마이크·시작 → 진단 정보 복사**에는 개인 모델의 출처 종류만 들어갑니다. 모델 이름, 저장소, 경로, 토큰은 빠집니다.
+
+명령줄로 추가하려면 저장소에서는 `.\setup.cmd -ModelRepo 사용자/저장소 -ModelRevision v2` 를 실행하세요. 설치판은 설치 폴더(기본 `%LOCALAPPDATA%\Programs\soritype`)에서 `.\runtime\setup.cmd -ModelRepo 사용자/저장소` 를 씁니다. 1.5.0 에서 업데이트한 경우 루트의 `setup.cmd` 는 이전 Python 용입니다. 신규 설치에서는 루트의 `setup.cmd` 도 쓸 수 있습니다.
+
+- 저장소에는 `onnx/gpu_int8.zip`, `onnx/int8.zip` 중 사용할 팩이 있어야 합니다(`finetune\export_model.py <이름> --zip` 이 만듭니다). 각 zip 안은 `gpu_int8/`(또는 `int8/`) 폴더에 `encoder.onnx`, `decoder.onnx`, `mel_filters.npy`, `vocab.json` 입니다.
 - 저장소에 `SHA256SUMS.txt`(`<sha256>  onnx/gpu_int8.zip` 형식)가 있으면 받은 zip 을 그것으로 확인합니다.
 - `-ModelRevision` 은 태그·브랜치·커밋 중 하나입니다(기본 `main`). 버전마다 태그를 붙여 두면 예전 모델로 되돌리기 쉽습니다.
 - 비공개 저장소는 그 PC 에서 Hugging Face 에 로그인(`hf auth login`)하거나 `HF_TOKEN` 환경 변수를 두어야 합니다. 토큰은 명령줄에 넣지 않고 huggingface.co 에만 보냅니다.
-- 기존의 다른 장치용 모델도 바꿀지 묻습니다. 교체 뒤 앱을 다시 켜세요. `SOURCE.txt` 가 있는 모델은 개인 모델로 취급합니다. 모델을 직접 바꾸기 전에 기존 폴더를 백업하세요.
+- 폴더나 ZIP은 `setup.cmd -Models "D:\받은곳"`으로도 추가할 수 있습니다. 앱을 다시 켜면 준비한 팩을 등록하고 선택합니다.
 
 ## 파일·마이크 받아쓰기
+
+파일·마이크 스크립트는 기본으로 `settings.json`의 `custom_model`에 해당하는 개인 모델을 씁니다. 선택이 없거나 해당 장치에서 쓸 수 없으면 원본 표준 모델을 찾습니다. 원본이 없으면 설정 → 모델에서 표준을 받으세요. `--model`로 지정한 폴더가 우선합니다.
 
 저장소에서 `.\setup.cmd -PythonTools` 를 실행한 뒤 아래 `python` 대신 저장소 폴더의 `.\run.cmd` 를 씁니다(예: `.\run.cmd transcribe.py 녹음.mp4`).
 
@@ -99,6 +107,12 @@ x64 에서 표준 모델에 `--model` 만 지정하면 준비된 GPU 라이브�
 
 ### 모델 크기 선택
 
+1.9.0은 공개 모델 폴더를 그대로 두고 개인 모델을 `models\custom\<id>\`에 보관합니다. `model.json`에는 표시 이름과 출처가, 각 장치 폴더에는 `SOURCE.txt`가 있습니다. 처음 켜면 기존 `int8`·`gpu_int8`의 `SOURCE.txt`를 찾아 개인 모델을 옮깁니다. 표준을 쓰던 PC에서 선호 장치용 개인 팩이 있을 때만 해당 모델을 선택합니다. 같은 저장소와 revision은 한 모델로 묶습니다. 이전에 원본을 덮어썼다면 원본을 처음 고를 때 한 번 받아야 합니다.
+
+1.8.0으로 되돌리면 개인 모델 폴더를 인식하지 못해 원본을 다시 받을 수 있으며, 설정을 저장하면 개인 모델 선택이 지워집니다.
+
+`settings.json`의 `custom_model`은 개인 모델의 id입니다. 없거나 올바르지 않으면 `model_size`로 원본을 고릅니다. `--model DIR`과 `--model-size`는 저장한 개인 모델보다 우선합니다.
+
 1.7.0부터 `settings.json`의 `model_size`에는 `standard`(기본), `light`, `tiny` 중 하나를 씁니다. 키가 없거나 값이 잘못되면 표준을 씁니다. `--model-size standard|light|tiny`는 이번 실행에만 우선합니다. 예를 들어 `soritype.exe --model-size light`로 실행하거나 `soritype.exe --fetch --models C:\soritype\models --device cpu --model-size tiny`로 미리 받을 수 있습니다.
 
 | 값 | 모델과 폴더 | 파일 합계 | 글자 오류율 | 5초 지연 | 메모리 대기 / 최대 |
@@ -115,7 +129,7 @@ i7-13700KF CPU, 앱 기본 스레드(인코더 8, 디코더 4, 초경량은 8/8)
 
 초경량은 시작 토큰을 포함해 초당 최대 16토큰을 생성합니다. 24초 이하의 음성은 한 번에 인식합니다. 더 긴 음성은 마지막에 최소 3초를 남기면서 8~24초 구간의 가장 긴 쉼에서 나눕니다. 쉼이 없으면 가장 조용한 20 ms 구간을 고릅니다. 무음은 조각마다 따로 판단합니다. 짧은 한마디는 음량 변화가 작아도 인식합니다. 불완전한 UTF-8 바이트는 버립니다. 숫자가 한글로 나오고 문장부호가 적으며 짧고 빠른 말은 끝이 잘릴 수 있습니다.
 
-경량은 CPU용 MatMulNBits, 초경량은 CPU에서 검증한 병합 디코더를 사용하므로 `--device cuda`를 줘도 CUDA 런타임을 받지 않습니다. 설정에서 크기를 고르고 **적용**을 누르면 필요한 팩을 검사합니다. 파일이 없을 때만 용량을 확인하고 **받기**를 누르세요. 준비가 끝나면 진행 중인 받아쓰기가 끝날 때 앱이 자동으로 다시 시작됩니다. 받기를 취소하거나 실패하면 기존 모델을 유지합니다. 표준으로 돌아갈 때 기존 장치 설정을 유지합니다. 자동 선택에서는 사용 가능한 GPU와 GPU 모델이 있으면 이를 우선합니다. 개인 `SOURCE.txt` 모델은 표준에서만 씁니다.
+경량은 CPU용 MatMulNBits, 초경량은 CPU에서 검증한 병합 디코더를 사용하므로 `--device cuda`를 줘도 CUDA 런타임을 받지 않습니다. 설정 → **모델**에서 크기를 고르고 **적용**을 누르면 필요한 팩을 검사합니다. 파일이 없을 때만 용량을 확인하고 **받기**를 누르세요. 준비가 끝나면 진행 중인 받아쓰기가 끝날 때 앱이 자동으로 다시 시작됩니다. 받기를 취소하거나 실패하면 기존 모델을 유지합니다. 표준으로 돌아갈 때 기존 장치 설정을 유지합니다. 자동 선택에서는 사용 가능한 GPU와 GPU 모델이 있으면 이를 우선합니다. 개인 `SOURCE.txt` 모델은 표준에서만 씁니다.
 
 `--model DIR`은 크기 선택보다 우선합니다. Cohere는 `encoder.onnx`, `decoder.onnx`, `mel_filters.npy`, `vocab.json`을 사용합니다. 배포한 경량 팩의 `NOTICE.txt` SHA-256이 일치하고 `SOURCE.txt`가 없는 폴더는 CPU로 실행합니다. 직접 양자화한 Cohere 폴더에는 `--model-size light`를 함께 지정하면 경량으로 표시하고 CPU로 실행합니다. 저장된 크기는 직접 지정한 폴더에 적용하지 않습니다. Moonshine은 항상 CPU로 실행하며 `tokenizer.json`과 `encoder_model.onnx`, `decoder_model_merged.onnx`를 사용합니다. 두 ONNX 파일은 `onnx` 하위 폴더에도 둘 수 있습니다. 진단 명령 `--self-test`에도 `--model-size`를 지정할 수 있습니다.
 

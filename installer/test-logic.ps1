@@ -52,16 +52,30 @@ Assert-Sori ($null -ne $check) 'embedded version check missing'
         Assert-Sori ((& $match) -eq ($suffix -eq '')) "embedded version suffix $suffix"
     }
 }
-# Import only the two model functions from the support script.
+# Import only model functions from the support script.
 $ast=[scriptblock]::Create([IO.File]::ReadAllText("$PSScriptRoot\runtime\setup.ps1")).Ast
 foreach ($def in $ast.EndBlock.Statements) {
-    if ($def -is [Management.Automation.Language.FunctionDefinitionAst] -and $def.Name -in 'Copy-SoriModel','Install-SoriModels') {
+    if ($def -is [Management.Automation.Language.FunctionDefinitionAst] -and $def.Name -in 'Copy-SoriModel','Install-SoriModels','Get-SoriTestSize','Test-SoriCustom','Add-SoriOptionalPack') {
         . ([scriptblock]::Create($def.Extent.Text))
     }
 }
 function Stop-SoriApp($Root){Assert-Sori ($Root -eq $base) 'fake stop'}
 try {
     [void][IO.Directory]::CreateDirectory($base)
+    $testRoot="$base\test-size"
+    Assert-Sori (!(Get-SoriTestSize $testRoot)) 'missing all models'
+    foreach ($case in @(@('moonshine_tiny\encoder_model.onnx','tiny'),@('int4\encoder.onnx','light'),@('int8\encoder.onnx','standard'))) {
+        $file="$testRoot\$($case[0])"
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+        [IO.File]::WriteAllText($file,'x')
+        Assert-Sori ((Get-SoriTestSize $testRoot) -eq $case[1]) "test size $file"
+    }
+    [void][IO.Directory]::CreateDirectory("$testRoot\custom\m1\gpu_int8")
+    Assert-Sori (!(Test-SoriCustom $testRoot $true)) 'empty custom'
+    [IO.File]::WriteAllText("$testRoot\custom\m1\silero_vad.onnx",'x')
+    [IO.File]::WriteAllText("$testRoot\custom\m1\model.json",'{"id":"m1","name":"demo","source":"Local model"}')
+    foreach ($file in 'SOURCE.txt','encoder.onnx','decoder.onnx','mel_filters.npy','vocab.json') {[IO.File]::WriteAllText("$testRoot\custom\m1\gpu_int8\$file",'x')}
+    Assert-Sori ((Test-SoriCustom $testRoot $true) -and !(Test-SoriCustom $testRoot $false)) 'GPU-only custom'
     # Redirect the copied helper to a read-only, unrelated key and synthetic link folders.
     $fixture="$base\owner-test"
     [void][IO.Directory]::CreateDirectory($fixture)
@@ -82,14 +96,23 @@ try {
         Assert-Sori (![IO.File]::Exists("$fixture\owner3")) 'absent Run owner'
         Assert-Sori ($null -eq (Get-SoriRunValue "$empty\$([guid]::NewGuid())")) 'absent Run key'
     }
-    $managed = 'int4','moonshine_tiny','int4.previous-.staging-0-1','moonshine_tiny.previous-.staging-0-1-2','.staging-0-1'
+    $managed = 'custom','.pending-00000000000000000000000000000000','int4','moonshine_tiny','int4.previous-.staging-0-1','moonshine_tiny.previous-.staging-0-1-2','.staging-0-1'
     foreach ($name in $managed + 'int4-keep') {
         [void][IO.Directory]::CreateDirectory("$base\models\$name")
         [IO.File]::WriteAllText("$base\models\$name\item",'test')
     }
+    $journal="$base\models\.migration.json"
+    [IO.File]::WriteAllText($journal,'plan')
     foreach ($action in 'Stop','Remove') {
         [IO.File]::WriteAllText("$fixture\owner3",'stale')
         & "$fixture\setup.ps1" -InstallRoot $base -Action $action
+        if ($action -eq 'Stop') {
+            Assert-Sori ([IO.File]::ReadAllText("$base\models\custom\item") -eq 'test') 'update preserves custom'
+            Assert-Sori ([IO.File]::ReadAllText($journal) -eq 'plan') 'update preserves migration'
+        } else {
+            Assert-Sori (![IO.File]::Exists($journal)) 'Remove migration'
+            Assert-Sori (![IO.Directory]::Exists("$base\models\custom")) 'Remove custom'
+        }
         Assert-Sori (![IO.File]::Exists("$fixture\owner3")) "$action clears stale owner"
     }
     foreach ($name in $managed) {Assert-Sori (![IO.Directory]::Exists("$base\models\$name")) "Remove $name"}
@@ -123,20 +146,46 @@ try {
     [void][IO.Directory]::CreateDirectory("$base\models\int8")
     [IO.File]::WriteAllText("$base\models\int8\encoder.onnx",'old')
     [IO.File]::WriteAllText("$base\models\gpu_int8",'conflict')
+    & {
+        function Read-Host($Prompt) {
+            if ($Prompt -ne 'CPU 모델도 같은 저장소에서 받을까요? (y/N)') {throw 'unexpected prompt'}
+            'y'
+        }
+        function Invoke-SoriFetch($Device,$Stage) {
+            [void][IO.Directory]::CreateDirectory("$Stage\int8")
+            throw 'mock failure'
+        }
+        $stage=[IO.Directory]::CreateDirectory("$base\optional-test").FullName
+        [IO.File]::WriteAllText("$stage\silero_vad.onnx",'vad')
+        Copy-Item -LiteralPath "$base\source\gpu_int8" -Destination $stage -Recurse
+        Add-SoriOptionalPack cpu $stage $true $true
+        $warning=Add-SoriOptionalPack cuda $stage $true $false 3>&1
+        Assert-Sori ("$warning" -like '*먼저 받은 모델*' -and [IO.Directory]::Exists("$stage\optional\int8")) 'warn on optional failure'
+        $script:PublicFetch=$false
+        Install-SoriModels $stage
+        Assert-Sori ([IO.File]::Exists("$script:PendingModels\gpu_int8\encoder.onnx") -and ![IO.Directory]::Exists("$script:PendingModels\int8")) 'publish first pack only'
+    }
+    $script:PublicFetch=$true
     $failed=$false
     try {Install-SoriModels "$base\source"} catch {$failed=$true}
     Assert-Sori ($failed -and [IO.File]::ReadAllText("$base\models\int8\encoder.onnx") -eq 'old') 'rollback'
     [IO.File]::Delete("$base\models\gpu_int8")
+    $script:PublicFetch=$false
+    [void][IO.Directory]::CreateDirectory("$base\models\custom\m1")
+    [IO.File]::WriteAllText("$base\models\custom\m1\item",'keep')
     Install-SoriModels "$base\source"
-    Assert-Sori ([IO.File]::Exists("$base\models\gpu_int8\SOURCE.txt")) 'source marker'
+    Assert-Sori ([IO.File]::ReadAllText("$base\models\custom\m1\item") -eq 'keep') 'portable preserves custom'
+    Assert-Sori ([IO.File]::ReadAllText("$base\models\int8\encoder.onnx") -eq 'old') 'portable preserves original'
+    Assert-Sori ([IO.File]::Exists("$PendingModels\gpu_int8\SOURCE.txt")) 'source marker'
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory("$base\source\int8","$base\int8.zip",[IO.Compression.CompressionLevel]::Optimal,$true)
+    $script:PendingModels=$null
     Install-SoriModels "$base\int8.zip"
-    Assert-Sori ([IO.File]::ReadAllText("$base\models\int8\encoder.onnx") -eq 'new') 'ZIP'
+    Assert-Sori ([IO.File]::ReadAllText("$PendingModels\int8\encoder.onnx") -eq 'new') 'ZIP'
     [IO.File]::Delete("$base\source\int8\encoder.onnx")
     $failed=$false
     try {Install-SoriModels "$base\source\int8"} catch {$failed=$true}
-    Assert-Sori ($failed -and [IO.File]::ReadAllText("$base\models\int8\encoder.onnx") -eq 'new') 'missing member'
+    Assert-Sori ($failed -and [IO.File]::ReadAllText("$PendingModels\int8\encoder.onnx") -eq 'new') 'missing member'
     $v='1.2.3'
     $rel="runtime\$v\win-x64-gpu"
     $src="$base\payload"
@@ -191,6 +240,7 @@ try {
     Assert-Sori ($iss.Contains('x64os or arm64') -and $iss.Contains("if IsArm64 then Src := 'arm64-'") -and $iss.Contains("if not IsArm64 then DevicePage.Add('NVIDIA") -and $iss.Contains("if not IsArm64 and HasRust")) 'ARM64 native extraction and CPU-only selection'
     Assert-Sori ($iss.Contains("RetryIO('move',ExpandConstant") -and $iss.Contains("RetryIO('move',Temp,Work)") -and !$iss.Contains('if not Probed then ExtractNative')) 'retry temporary extraction'
     Assert-Sori ($iss.Contains('Result := Existing and ((PageID=DevicePage.ID)') -and $iss.Contains('인터넷 연결이 필요합니다.')) 'ARM CPU download notice'
+    Assert-Sori ($iss.Contains('TestModels := ExistingModels;') -and $iss.Contains('if Existing then Models := TestModels;') -and $iss.Contains(' -Action Test -Models ')) 'self-test migrated model'
     # Inspect both gates and the order in which reuse gives way to a consented download.
     Assert-Sori ($iss.Contains("ReusingGPU := Mode='reuse';") -and $iss.Contains("if (Chosen='cuda') and not ReusingGPU then begin")) 'reuse must only reserve base space'
     Assert-Sori ($iss -match "(?s)Mode='reuse';\s+CheckSpace\(True\).*Fetch\('reuse'\).*Rc=13.*Fetch\('download'\).*CheckSpace\(False\)") 'recheck download and file copy'

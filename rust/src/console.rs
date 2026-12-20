@@ -264,7 +264,11 @@ fn select_runtime(
     ready: impl FnOnce(&Path) -> bool,
     driver: impl FnOnce() -> crate::update::gpu::Driver,
 ) -> Result<Option<&'static str>> {
-    if c.model.is_some() && c.runtime.is_none() && !c.list && wants_cuda(c) {
+    if (c.model.is_some() || c.custom_model.is_some())
+        && c.runtime.is_none()
+        && !c.list
+        && wants_cuda(c)
+    {
         let dir = crate::update::gpu::target(base);
         if ready(&dir) {
             c.runtime = Some(dir);
@@ -366,7 +370,24 @@ pub(crate) fn drive(
     STOP.store(false, Ordering::Release);
     let _ = INTERRUPT.1.try_recv();
     c.validate_mode()?;
+    let _instance = if ui.is_none() && !c.list {
+        Some(win::Instance::acquire()?)
+    } else {
+        None
+    };
+    if _instance.is_some()
+        && c.model.is_none()
+        && let Err(e) = crate::catalog::startup(&mut c, base)
+    {
+        let _ = writeln!(std::io::stderr(), "{e}");
+    }
     c.resolve_size();
+    if ui.is_none() && c.custom_model.is_some() {
+        c.models = crate::catalog::root(&c.models, c.custom_model.as_deref());
+        if !c.list {
+            crate::catalog::select_device(&mut c.device, &c.models)?;
+        }
+    }
     if let Some(message) = custom_runtime(&mut c, base)? {
         let _ = writeln!(std::io::stderr(), "{message}");
     }
@@ -388,11 +409,6 @@ pub(crate) fn drive(
     }
     let mut log = Reporter::start()?;
     log.ui = ui.clone();
-    let _instance = if ui.is_none() {
-        Some(win::Instance::acquire()?)
-    } else {
-        None
-    };
     let start = Instant::now();
     let saved = Settings::load(&c.settings);
     let settings = c.effective(&saved);

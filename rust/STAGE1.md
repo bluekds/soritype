@@ -89,7 +89,7 @@ if ($LASTEXITCODE) { throw 'parity' }
 & $c test --locked --lib -- --ignored --nocapture
 ```
 
-일반 시험 8개, 별도 데이터·환경 시험 5개, clippy 및 fmt 통과. 기록은 `finetune\.cache\tmp\parity`의 summary.json, cpu/cuda.jsonl, rust-{cpu,cuda,full}.jsonl, *-bench.json, ref-*.log(해시), repeat-*.log, run-*.log, smoke.log, release-loaded.txt, release-*.imports.txt에 있다. 자체 시험만 다시 할 때는 `& "$exe/soritype.exe" --self-test --device cpu --runtime "$rt/cpu" --models "$f/dist/soritype/models" | Out-String`으로 실행한다. CUDA는 두 cpu를 cuda로 바꾼다.
+일반 시험 8개, 별도 데이터·환경 시험 5개, clippy 및 fmt 통과. 기록은 개발 작업 폴더의 `.cache\tmp\parity`의 summary.json, cpu/cuda.jsonl, rust-{cpu,cuda,full}.jsonl, *-bench.json, ref-*.log(해시), repeat-*.log, run-*.log, smoke.log, release-loaded.txt, release-*.imports.txt에 있다. 자체 시험만 다시 할 때는 `& "$exe/soritype.exe" --self-test --device cpu --runtime "$rt/cpu" --models "$f/dist/soritype/models" | Out-String`으로 실행한다. CUDA는 두 cpu를 cuda로 바꾼다.
 
 ## 변경 파일
 

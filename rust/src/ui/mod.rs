@@ -1,7 +1,9 @@
 //! Native controls stay on the message thread. Cross-thread notifications carry no pointers.
+mod import;
 mod instance;
 pub mod model;
 mod overlay;
+mod picker;
 mod provision;
 use crate::runtime::Device;
 pub mod startup;
@@ -162,6 +164,13 @@ pub(crate) enum UiEvent {
     Status(&'static str, String),
     Warning(String),
     Planned(provision::Plan),
+    Confirm(u64, Sender<bool>),
+    Imported(
+        Result<(
+            crate::catalog::Entry,
+            Vec<crate::update::verify::ImportCheck>,
+        )>,
+    ),
     Provisioning(String),
     Prepared(Device, Result<()>),
     Update(crate::update::state::State),
@@ -250,7 +259,7 @@ impl App {
     }
     fn show(&mut self, tab: Option<usize>) -> Result<()> {
         self.model.show(if self.tx.is_none() && !self.queued {
-            Some(2)
+            Some(4)
         } else {
             tab
         });
@@ -273,11 +282,11 @@ impl App {
         self.view.take();
     }
     fn prepare_device(&mut self, device: Device, button: bool) {
-        if !crate::runtime::CUDA_SUPPORTED && device == Device::Cuda {
-            return;
-        }
         if let Some(cancel) = &self.plan.cancel {
             cancel.stop();
+            return;
+        }
+        if !crate::runtime::CUDA_SUPPORTED && device == Device::Cuda {
             return;
         }
         if matches!(
@@ -296,6 +305,12 @@ impl App {
             .begin(self.base.clone(), self.bus.clone(), device, button);
     }
     fn action(&mut self, id: u16, i: usize) -> Result<()> {
+        if id == DEVICE && self.model.fixed_device.is_some() {
+            return Ok(());
+        }
+        if (124..=127).contains(&id) {
+            return self.manage(id);
+        }
         if id == SIZE {
             if !self.plan.managed
                 || (self.tx.is_none() && !self.plan.recovery)
@@ -308,10 +323,14 @@ impl App {
             {
                 return Ok(());
             }
-            let Some(&target) = [ModelSize::Standard, ModelSize::Light, ModelSize::Tiny].get(i)
-            else {
-                return Ok(());
+            let target = match i {
+                0 => ModelSize::Standard,
+                1 => ModelSize::Light,
+                2 => ModelSize::Tiny,
+                _ if i - 3 < self.model.entries.len() => ModelSize::Standard,
+                _ => return Ok(()),
             };
+            self.model.selected_id = i.checked_sub(3).map(|j| self.model.entries[j].id.clone());
             self.plan.pending = None;
             self.plan.confirmed_device = None;
             self.model.select_size(target, &self.plan.label);
@@ -343,6 +362,7 @@ impl App {
                     {
                         return Ok(());
                     }
+                    self.plan.target_id = self.model.selected_id.clone();
                     self.plan.pending = Some(target);
                     self.prepare_device(Device::Cpu, true);
                     return Ok(());
@@ -364,6 +384,18 @@ impl App {
                     },
                     true,
                 );
+                return Ok(());
+            }
+            128 => {
+                use crate::output::{Desktop, utf16};
+                let mut d = crate::win::Windows::new(Instant::now());
+                let items = vec![(13, utf16(&self.model.diagnostic_text()))];
+                ensure!(
+                    d.open() && d.replace(&items),
+                    "진단 정보를 복사하지 못했습니다"
+                );
+                d.close();
+                self.tray.balloon("진단 정보를 복사했습니다.");
                 return Ok(());
             }
             120 => {
@@ -507,18 +539,43 @@ impl App {
             let now = self.now();
             match event {
                 UiEvent::Planned(plan) => {
+                    self.model.fixed_device =
+                        if plan.driver.as_ref().is_some_and(|d| d.check().is_err()) {
+                            Some(false)
+                        } else {
+                            plan.active_id.as_deref().and_then(|id| {
+                                let (cpu, gpu) = crate::catalog::devices(&crate::catalog::root(
+                                    &plan.library,
+                                    Some(id),
+                                ));
+                                if !gpu {
+                                    Some(false)
+                                } else if !cpu {
+                                    Some(true)
+                                } else {
+                                    None
+                                }
+                            })
+                        };
                     self.plan = plan;
                     self.model.recovering = self.plan.recovery;
+                    if self.plan.recovery && self.plan.managed {
+                        self.model.explicit_model = false;
+                    }
                     if self.plan.recovery && !self.plan.quitting {
                         self.model.gpu = !self.plan.cpu;
                         self.model.gpu_task = self.plan.label.clone();
                         self.tray.balloon(&format!(
-                            "모델 복구 필요 · 설정 → 마이크·시작에서 {}",
-                            self.plan.label
+                            "모델 복구 필요 · 설정 → 모델에서 {}",
+                            if self.plan.label.is_empty() {
+                                "다른 모델을 선택하세요"
+                            } else {
+                                &self.plan.label
+                            }
                         ));
                         if let Some(v) = &mut self.view {
-                            self.model.tab = 2;
-                            v.select(2);
+                            self.model.tab = 4;
+                            v.select(4);
                         }
                     } else {
                         self.model.gpu_task = "엔진 준비 중".into();
@@ -546,6 +603,7 @@ impl App {
                         self.bus.clone(),
                     ));
                     self.model.values = s;
+                    self.model.selected_id = self.model.values.custom_model.clone();
                     self.model.mics = mics;
                     self.model.engine_ready(gpu);
                     self.model.gpu_task = self.plan.label.clone();
@@ -553,7 +611,7 @@ impl App {
                         self.model.gpu_task = "GPU 준비 대기 중".into();
                     } else if !self.model.gpu_task.is_empty() {
                         self.warnings
-                            .push(format!("설정 → 마이크·시작에서 {}", self.model.gpu_task));
+                            .push(format!("설정 → 모델에서 {}", self.model.gpu_task));
                     }
                     self.display
                         .status("ready", &tray::Menu::from(&self.model).ready(), now);
@@ -571,6 +629,50 @@ impl App {
                     }
                     self.model.values.edit(f, &s)
                 }
+                UiEvent::Confirm(bytes, reply) => {
+                    let ok = !self.plan.quitting
+                        && self.view.as_ref().is_some_and(|v| unsafe {
+                            MessageBoxW(
+                                v.win.0,
+                                wide(&format!(
+                                    "모델과 필요한 라이브러리를 약 {} MB 받습니다. 계속할까요?",
+                                    bytes.div_ceil(1_000_000)
+                                ))
+                                .as_ptr(),
+                                wide("내 모델 추가").as_ptr(),
+                                MB_YESNO | MB_DEFBUTTON2,
+                            ) == IDYES
+                        });
+                    let _ = reply.send(ok);
+                }
+                UiEvent::Imported(r) => {
+                    self.plan.cancel = None;
+                    self.model.preparing = false;
+                    self.model.gpu_task = self.plan.label.clone();
+                    if self.plan.quitting {
+                        continue;
+                    }
+                    match r {
+                        Ok((e, checks)) => {
+                            self.plan.import_checks = checks;
+                            self.model.entries = crate::catalog::list(&self.plan.library);
+                            self.model.selected_id = Some(e.id.clone());
+                            self.plan.target_id = Some(e.id);
+                            self.model
+                                .select_size(ModelSize::Standard, &self.plan.label);
+                            self.plan.pending = Some(ModelSize::Standard);
+                            self.prepare_device(Device::Cpu, true);
+                        }
+                        Err(e) => {
+                            self.model.import_test_failed = matches!(
+                                e.downcast_ref::<crate::update::models::Failure>(),
+                                Some(crate::update::models::Failure::Test(code)) if *code == i32::from(crate::answer::WRONG)
+                            );
+                            self.tray
+                                .balloon(&format!("모델을 추가하지 못했습니다. {e}"));
+                        }
+                    }
+                }
                 UiEvent::Provisioning(s) => self.model.gpu_task = s,
                 UiEvent::Prepared(device, r) => {
                     self.plan.cancel = None;
@@ -582,7 +684,9 @@ impl App {
                                 if let Some(target) = self.plan.pending.take() {
                                     let mut next = self.model.values.clone();
                                     next.model_size = target;
-                                    let previous = Settings::load(&self.settings).model_size;
+                                    next.custom_model = self.plan.target_id.clone();
+                                    let saved = Settings::load(&self.settings);
+                                    let previous = (saved.model_size, saved.custom_model);
                                     if let Err(e) = next
                                         .save_edit(&self.settings, crate::config::Field::ModelSize)
                                     {
@@ -614,6 +718,7 @@ impl App {
                                         || e.is::<crate::update::gpu::Download>()
                                     {
                                         self.plan.confirmed_device = Some(device);
+                                        self.model.offered_gpu = Some(device == Device::Cuda);
                                         self.model.gpu_task = e.to_string();
                                     } else {
                                         self.model.selection = None;
@@ -688,6 +793,10 @@ impl App {
         let now = self.now();
         unsafe {
             match msg {
+                WM_TIMER if w == WAKE as usize || w == SHOW as usize => {
+                    KillTimer(h, w);
+                    PostMessageW(h, w as u32, 0, 0);
+                }
                 WAKE => self.drain()?,
                 SHOW => self.show(None)?,
                 TRAY if l as u32 == WM_LBUTTONUP => self.show(None)?,
@@ -786,7 +895,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, w: usize, l: isize) -> isiz
             let Ok(mut app) = a.try_borrow_mut() else {
                 if msg == WAKE || msg == SHOW {
                     unsafe {
-                        PostMessageW(h, msg, w, l);
+                        SetTimer(h, msg as usize, 100, None);
                     }
                     return Ok(Some(0));
                 }
@@ -850,7 +959,13 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
         tx,
         hwnd: owner.0 as usize,
     };
+    if c.model.is_none()
+        && let Err(e) = crate::catalog::startup(&mut c, base)
+    {
+        bus.post(UiEvent::Warning(e.to_string()));
+    }
     c.resolve_size();
+    let library = c.models.clone();
     let mut state = App {
         resume,
         stop: stop.clone(),
@@ -865,6 +980,7 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
         tx: None,
         model: SettingsModel {
             loading: true,
+            entries: crate::catalog::list(&library),
             gpu_task: "모델 확인 중".into(),
             installed: crate::update::install::installed(base),
             values: c.effective(&Settings::load(&c.settings)),
@@ -932,6 +1048,10 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
                     let Some((dev, size)) = start.recv()? else {
                         return Ok(());
                     };
+                    c.models = library.clone();
+                    c.custom_model = Settings::load(&c.settings)
+                        .custom_model
+                        .filter(|id| crate::catalog::entry(&library, id).is_ok());
                     c.model_size = Some(size);
                     requested = Some(if dev == Device::Cuda { "cuda" } else { "cpu" }.into());
                     if stop.check().is_err() {
@@ -1010,7 +1130,7 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
         .map_err(|_| anyhow::anyhow!("제어 스레드 종료"))?;
     let result = app.end.take().context("메시지 루프 종료")?;
     let previous = app.model.gpu;
-    let changed = app.plan.previous_saved;
+    let changed = app.plan.previous_saved.take();
     let settings_path = app.settings.clone();
     let restart = app
         .model
@@ -1030,6 +1150,9 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
         {
             let restored = Settings {
                 model_size: size,
+                custom_model: std::env::var("SORITYPE_RETURN_CUSTOM")
+                    .ok()
+                    .filter(|s| crate::catalog::valid_id(s)),
                 ..Default::default()
             };
             restored.save_edit(&settings_path, crate::config::Field::ModelSize)?;
@@ -1042,7 +1165,11 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn restart_on(gpu: bool, previous: Option<bool>, previous_size: Option<ModelSize>) -> Result<()> {
+fn restart_on(
+    gpu: bool,
+    previous: Option<bool>,
+    previous_size: Option<(ModelSize, Option<String>)>,
+) -> Result<()> {
     let mut child = std::process::Command::new(std::env::current_exe()?);
     child.args(restart_args(
         std::env::args_os().skip(1),
@@ -1051,8 +1178,12 @@ fn restart_on(gpu: bool, previous: Option<bool>, previous_size: Option<ModelSize
     ));
     child
         .env_remove("SORITYPE_RETURN_DEVICE")
-        .env_remove("SORITYPE_RETURN_SIZE");
-    if let Some(prev) = previous_size {
+        .env_remove("SORITYPE_RETURN_SIZE")
+        .env_remove("SORITYPE_RETURN_CUSTOM");
+    if let Some((prev, id)) = previous_size {
+        if let Some(id) = id {
+            child.env("SORITYPE_RETURN_CUSTOM", id);
+        }
         child.env("SORITYPE_RETURN_SIZE", prev.key());
     }
     if let Some(prev) = previous {

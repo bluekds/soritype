@@ -54,7 +54,36 @@ pub fn valid_for(models: &Path, dev: Device, size: ModelSize) -> bool {
             .iter()
             .any(|l| l.file.id == dev.folder() && verify(&p, &l.members))
 }
-fn origin(repo: &str, rev: &str) -> Result<String> {
+fn listed_hash(bytes: &[u8], key: &str) -> Result<String> {
+    for line in std::str::from_utf8(bytes)?
+        .trim_start_matches('\u{feff}')
+        .lines()
+    {
+        let mut fields = line.split_whitespace();
+        if let (Some(h), Some(f)) = (fields.next(), fields.next())
+            && f.trim_start_matches('*') == key
+        {
+            ensure!(
+                h.len() == 64 && h.bytes().all(|c| c.is_ascii_hexdigit()),
+                "개인 모델 해시 오류"
+            );
+            return Ok(h.to_ascii_lowercase());
+        }
+    }
+    anyhow::bail!("SHA256SUMS.txt에 모델 해시가 없습니다")
+}
+#[test]
+fn checksum_bom_and_missing_target() -> Result<()> {
+    let hash = "A".repeat(64);
+    let bytes = format!("\u{feff}{hash}  onnx/int8.zip\r\n");
+    assert_eq!(
+        listed_hash(bytes.as_bytes(), "onnx/int8.zip")?,
+        hash.to_lowercase()
+    );
+    assert!(listed_hash(bytes.as_bytes(), "onnx/gpu_int8.zip").is_err());
+    Ok(())
+}
+pub(crate) fn origin(repo: &str, rev: &str) -> Result<String> {
     ensure!(
         repo.split('/').count() == 2
             && [repo, rev].iter().all(|v| safe(v)
@@ -63,8 +92,12 @@ fn origin(repo: &str, rev: &str) -> Result<String> {
                     .all(|b| b.is_ascii_alphanumeric() || b"./_-".contains(&b))),
         "저장소 또는 revision 오류"
     );
-    Ok(format!("https://huggingface.co/{repo}/resolve/{rev}"))
+    Ok(format!(
+        "https://huggingface.co/{repo}/resolve/{}",
+        rev.replace('/', "%2F")
+    ))
 }
+#[derive(Clone)]
 pub struct Private {
     pub repo: String,
     pub revision: String,
@@ -118,19 +151,7 @@ impl Fetch<'_> {
                 )
                 .await?
             {
-                for line in std::str::from_utf8(&bytes)?.lines() {
-                    let mut fields = line.split_whitespace();
-                    if let (Some(h), Some(f)) = (fields.next(), fields.next())
-                        && f.trim_start_matches('*') == key
-                    {
-                        ensure!(
-                            h.len() == 64 && h.bytes().all(|c| c.is_ascii_hexdigit()),
-                            "개인 모델 해시 오류"
-                        );
-                        expected = Some(h.to_ascii_lowercase());
-                        break;
-                    }
-                }
+                expected = Some(listed_hash(&bytes, &key)?);
             }
             spec.file.url = format!("{root}/{key}");
             spec.file.size = 1024 << 20;
@@ -233,6 +254,7 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
                     | "--runtime"
                     | "--device"
                     | "--model-size"
+                    | "--stage-private"
                     | "--model-repo"
                     | "--model-revision"
                     | "--cancel-file"
@@ -241,7 +263,7 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
             ),
             "알 수 없는 옵션"
         );
-        let value = if matches!(key, "--fetch" | "--installer-proof") {
+        let value = if matches!(key, "--fetch" | "--installer-proof" | "--stage-private") {
             ""
         } else {
             it.next()
@@ -348,8 +370,31 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
             );
         }
     };
+    // setup.ps1 already owns a staging directory. A direct private fetch
+    // queues the pack for registration without replacing a public model.
+    ensure!(
+        !opts.contains_key("--stage-private")
+            || (personal
+                && models
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(".import-")
+                        && n.len() == 40
+                        && n[8..].bytes().all(|b| b.is_ascii_hexdigit()))),
+        "잘못된 임시 폴더"
+    );
+    let pending = if personal && !opts.contains_key("--stage-private") {
+        let temp = Stage::new(&models)?;
+        fs::copy(
+            models.join("silero_vad.onnx"),
+            temp.0.join("silero_vad.onnx"),
+        )?;
+        Some(temp)
+    } else {
+        None
+    };
     let fetch = Fetch {
-        models: &models,
+        models: pending.as_ref().map_or(&models, |p| &p.0),
         runtime: &runtime,
         device,
         size,
@@ -367,7 +412,13 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
             };
             return job
                 .prepare_from(
-                    models.parent().unwrap(),
+                    if opts.contains_key("--installer-proof")
+                        && models.parent().is_some_and(|p| p.ends_with("custom"))
+                    {
+                        models.ancestors().nth(3).context("설치 경로 오류")?
+                    } else {
+                        models.parent().unwrap()
+                    },
                     &Http::new(60, cancel.clone())?,
                     mode == "download",
                     &mut progress,
@@ -388,10 +439,40 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
         gpu::record(root, &d, result.as_ref().err().map(|e| status(e, 6)))?;
     }
     result?;
+    if let Some(temp) = pending {
+        let stage = Stage::new(&models)?;
+        fs::rename(temp.0.join(device.folder()), stage.0.join(device.folder()))?;
+        publish_pending(&stage.0, &models, crate::catalog::next_key()?)?;
+    }
     writeln!(std::io::stdout(), "{{\"event\":\"done\"}}")?;
     Ok(())
 }
 
+fn publish_pending(stage: &Path, models: &Path, mut key: u128) -> Result<()> {
+    loop {
+        let dest = models.join(format!(".pending-{key:032x}"));
+        if !dest.try_exists()? {
+            match fs::rename(stage, &dest) {
+                Ok(()) => return Ok(()),
+                Err(e) if !dest.try_exists()? => return Err(e.into()),
+                Err(_) => {}
+            }
+        }
+        key = key.checked_add(1).context("모델 ID 부족")?;
+    }
+}
+#[test]
+fn occupied_pending_key() -> Result<()> {
+    let tmp = Stage::new(&std::env::temp_dir())?;
+    for name in ["first", "second"] {
+        let stage = Stage::new(&tmp.0)?;
+        fs::write(stage.0.join(name), "x")?;
+        publish_pending(&stage.0, &tmp.0, 1)?;
+    }
+    assert!(tmp.0.join(format!(".pending-{:032x}/first", 1)).is_file());
+    assert!(tmp.0.join(format!(".pending-{:032x}/second", 2)).is_file());
+    Ok(())
+}
 #[derive(Debug)]
 pub enum Failure {
     Test(i32),

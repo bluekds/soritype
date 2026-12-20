@@ -52,6 +52,12 @@ cuda = gpu_ok and variant == "gpu_int8"
 if args.device == "cuda" and not cuda:
     sys.exit("CUDA 를 쓸 수 없거나 gpu_int8 모델이 없습니다.")
 base_dir = REPO / "models" / variant
+if not all((base_dir / f).is_file() and (base_dir / f).stat().st_size
+           for f in ("encoder.onnx", "decoder.onnx", "mel_filters.npy", "vocab.json")):
+    sys.exit("원본 모델이 없습니다. 설정 → 모델에서 받거나 setup.cmd 를 실행하세요.")
+
+if (base_dir / "SOURCE.txt").is_file():
+    print("경고: 기준 폴더의 모델은 원본이 아닌 개인 모델입니다.", file=sys.stderr)
 
 recs = Recordings()
 mine = eval_rows()

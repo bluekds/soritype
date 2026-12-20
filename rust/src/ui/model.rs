@@ -1,9 +1,17 @@
+use crate::config::ModelSize;
 use crate::{
     audio::Choice,
     config::{Keyboard, Settings, chord_name},
     control::Command,
     win::hook::Input,
 };
+fn model_name(size: ModelSize) -> &'static str {
+    match size {
+        ModelSize::Standard => "표준 · 원본",
+        ModelSize::Light => "경량",
+        ModelSize::Tiny => "초경량",
+    }
+}
 pub const SIZE: u16 = 100;
 pub const HOLD: u16 = 101;
 pub const TOGGLE: u16 = 102;
@@ -43,8 +51,13 @@ pub enum Action {
 #[derive(Default)]
 pub struct SettingsModel {
     pub values: Settings,
+    pub entries: Vec<crate::catalog::Entry>,
+    pub selected_id: Option<String>,
+    pub offered_gpu: Option<bool>,
+    pub fixed_device: Option<bool>,
     pub selection: Option<crate::config::ModelSize>,
     pub preparing: bool,
+    pub import_test_failed: bool,
     pub mics: Vec<(i32, String)>,
     pub gpu: bool,
     pub auto: bool,
@@ -70,7 +83,7 @@ impl SettingsModel {
         }
         self.open = true;
         if let Some(t) = tab {
-            self.tab = t.min(3)
+            self.tab = t.min(4)
         }
     }
     pub fn close(&mut self) {
@@ -80,13 +93,21 @@ impl SettingsModel {
         if self.preparing || self.restarting.is_some() || self.selection.is_none() {
             return false;
         }
+        self.selected_id = self.values.custom_model.clone();
         self.select_size(self.values.model_size, original);
         true
     }
     pub(super) fn select_size(&mut self, target: crate::config::ModelSize, original: &str) {
-        self.selection = (target != self.values.model_size).then_some(target);
+        self.offered_gpu = None;
+        self.selection = (target != self.values.model_size
+            || self.selected_id != self.values.custom_model)
+            .then_some(target);
         self.gpu_task = if self.selection.is_some() {
-            format!("{} 적용", target.label())
+            if self.selected_id.is_some() {
+                "내 모델 적용".into()
+            } else {
+                format!("{} 적용", model_name(target))
+            }
         } else {
             original.to_owned()
         };
@@ -97,13 +118,34 @@ impl SettingsModel {
         }
         let s = &self.values;
         let (mut names, i, extra): (Vec<String>, _, _) = match id {
-            SIZE => (
-                vec![
-                    "표준 · Cohere · 약 900 MB".into(),
-                    "경량 · 약 450 MB · 메모리를 덜 씀 · CPU에서 조금 느림".into(),
-                    "초경량 · 약 110 MB · 숫자를 한글로 쓰고 문장부호가 적음".into(),
-                ],
-                Some(self.selection.unwrap_or(s.model_size) as usize),
+            SIZE => {
+                let mut labels = [ModelSize::Standard, ModelSize::Light, ModelSize::Tiny]
+                    .map(|size| model_name(size).to_owned())
+                    .to_vec();
+                labels.extend(self.entries.iter().map(|e| format!("내 모델 · {}", e.name)));
+                let i = self
+                    .entries
+                    .iter()
+                    .position(|e| Some(&e.id) == self.chosen())
+                    .map_or(self.selection.unwrap_or(s.model_size) as usize, |i| i + 3);
+                (labels, Some(i), String::new())
+            }
+            DEVICE if self.selection.is_some() && self.offered_gpu.is_some() => (
+                vec![if self.offered_gpu == Some(true) {
+                    "GPU (CUDA)".into()
+                } else {
+                    "CPU".into()
+                }],
+                Some(0),
+                String::new(),
+            ),
+            DEVICE if self.fixed_device.is_some() => (
+                vec![if self.fixed_device == Some(true) {
+                    "GPU (CUDA)".into()
+                } else {
+                    "CPU".into()
+                }],
+                Some(0),
                 String::new(),
             ),
             HOLD => (
@@ -218,6 +260,7 @@ impl SettingsModel {
             DEVICE
                 if crate::runtime::CUDA_SUPPORTED
                     && i < 2
+                    && self.fixed_device.is_none()
                     && on != self.gpu
                     && self.restarting.is_none() =>
             {
@@ -302,6 +345,57 @@ impl SettingsModel {
         self.gpu = gpu;
         self.loading = false;
     }
+    pub fn chosen(&self) -> Option<&String> {
+        if self.selection.is_some() {
+            self.selected_id.as_ref()
+        } else {
+            self.values.custom_model.as_ref()
+        }
+    }
+    pub fn current(&self) -> Option<&crate::catalog::Entry> {
+        self.entries
+            .iter()
+            .find(|e| Some(&e.id) == self.values.custom_model.as_ref())
+    }
+    pub fn diagnostic_text(&self) -> String {
+        let model = if self.explicit_model {
+            "명령줄 지정"
+        } else if let Some(e) = self.current() {
+            if e.source == "Local model" {
+                "내 모델(폴더)"
+            } else {
+                "내 모델(Hugging Face)"
+            }
+        } else {
+            self.values.model_size.label()
+        };
+        format!(
+            "soritype {VERSION} · {} · {model} · 음성 인식: {}",
+            std::env::consts::ARCH,
+            self.device()
+        )
+    }
+    pub fn description(&self) -> String {
+        if self.explicit_model {
+            "명령줄에서 지정한 모델".into()
+        } else if let Some(e) = self.current() {
+            format!("내 모델 · {}", e.name)
+        } else {
+            model_name(self.values.model_size).into()
+        }
+    }
+    pub fn source_label(&self) -> String {
+        if self.explicit_model {
+            return String::new();
+        }
+        let Some(e) = self.current() else {
+            return String::new();
+        };
+        match e.source.split_once(" @ ") {
+            Some((repo, rev)) => format!("Hugging Face {repo} · {rev}"),
+            None => "폴더 또는 ZIP에서 추가".into(),
+        }
+    }
     pub fn footer(&self) -> String {
         let device = if self.loading {
             "준비 중"
@@ -310,7 +404,7 @@ impl SettingsModel {
         };
         format!(
             "soritype {VERSION} · {} · 음성 인식: {device}",
-            self.values.model_size.label()
+            self.description()
         )
     }
     pub fn device(&self) -> &'static str {

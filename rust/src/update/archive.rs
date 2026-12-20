@@ -142,8 +142,19 @@ pub fn unpack(
 ) -> Result<()> {
     regular(path)?;
     directory(dir)?;
-    let mut z = zip::ZipArchive::new(File::open(path)?)?;
-    central(&mut File::open(path)?, z.central_directory_start(), z.len())?;
+    unpack_file(File::open(path)?, dir, pack, wheel, private, cancel)
+}
+pub(crate) fn unpack_file(
+    file: File,
+    dir: &Path,
+    pack: &Pack,
+    wheel: bool,
+    private: bool,
+    cancel: &Cancel,
+) -> Result<()> {
+    let mut header = file.try_clone()?;
+    let mut z = zip::ZipArchive::new(file)?;
+    central(&mut header, z.central_directory_start(), z.len())?;
     let mut sum = 0u64;
     for i in 0..z.len() {
         cancel.check()?;

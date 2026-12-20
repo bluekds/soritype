@@ -85,6 +85,11 @@ function Install-SoriModels($Path) {
         if (!$ids.Count) {throw 'int8 또는 gpu_int8 모델이 필요합니다.'}
         [void][IO.Directory]::CreateDirectory("$stage\old")
         Stop-SoriApp $base
+        if (!$script:PublicFetch) {
+            $script:PendingModels="$base\models\.pending-$([guid]::NewGuid().ToString('N'))"
+            Invoke-SoriIO { [IO.Directory]::Move("$stage\new",$script:PendingModels) }
+            return
+        }
         try {
             foreach($id in $ids) {
                 $dst="$base\models\$id"
@@ -103,15 +108,30 @@ function Install-SoriModels($Path) {
         else {Write-Warning "이전 모델 보관 위치: $stage\old"}
     }
 }
-function Invoke-SoriFetch($Device) {
+function Add-SoriOptionalPack($Device,$Stage,$CanGpu,$GpuDeclined) {
+    if (!$CanGpu -or $GpuDeclined) {return}
+    if ($Device -eq 'cpu') {$second='cuda'; $label='GPU(NVIDIA)'; $id='gpu_int8'}
+    else {$second='cpu'; $label='CPU'; $id='int8'}
+    if ((Read-Host "$label 모델도 같은 저장소에서 받을까요? (y/N)") -ne 'y') {return}
+    # Keep partial output out of the directory scanned by Install-SoriModels.
+    $extra="$Stage\optional"
+    try {
+        [void][IO.Directory]::CreateDirectory($extra)
+        [IO.File]::Copy("$Stage\silero_vad.onnx","$extra\silero_vad.onnx")
+        Invoke-SoriFetch $second $extra
+        [IO.Directory]::Move("$extra\$id","$Stage\$id")
+    } catch {
+        Write-Warning "$label 모델을 받지 못했습니다. 먼저 받은 모델만 추가합니다."
+    }
+}
+function Invoke-SoriFetch($Device,$Stage) {
     $p=[Diagnostics.ProcessStartInfo]::new($exe)
     $p.UseShellExecute=$false
     $p.RedirectStandardOutput=$true
-    $stage="$base\models\.import-$([guid]::NewGuid().ToString('N'))"
     $p.Arguments='--fetch --device '+$Device+' --models "'+$stage+'" --runtime "'+$base+'\runtime"'
     if ($ModelRepo) {
         if ($ModelRepo -notmatch '^[\w.-]+/[\w.-]+$' -or $ModelRevision -notmatch '^[\w./-]+$') {throw '잘못된 저장소 이름이나 revision'}
-        $p.Arguments+=' --model-repo "'+$ModelRepo+'" --model-revision "'+$ModelRevision+'"'
+        $p.Arguments+=' --stage-private --model-repo "'+$ModelRepo+'" --model-revision "'+$ModelRevision+'"'
         if (!$env:HF_TOKEN) {
             foreach($path in @($env:HF_TOKEN_PATH,$(if($env:HF_HOME){"$env:HF_HOME\token"}),"$env:USERPROFILE\.cache\huggingface\token")) {
                 if ($path -and [IO.File]::Exists($path)) {$p.EnvironmentVariables['HF_TOKEN']=[IO.File]::ReadAllText($path).Trim();break}
@@ -119,28 +139,56 @@ function Invoke-SoriFetch($Device) {
         }
     }
     if (!$ModelRepo) {$p.EnvironmentVariables.Remove('HF_TOKEN')}
-    [void][IO.Directory]::CreateDirectory($stage)
+    $child=[Diagnostics.Process]::Start($p)
     try {
-        [IO.File]::Copy("$base\models\silero_vad.onnx","$stage\silero_vad.onnx")
-        $child=[Diagnostics.Process]::Start($p)
+        while (($line=$child.StandardOutput.ReadLine()) -ne $null) {Write-Host $line}
+        $child.WaitForExit()
+        if ($child.ExitCode) {throw "모델 받기 실패 ($($child.ExitCode))"}
+    } finally {
+        try {if (!$child.HasExited) {$child.Kill();$child.WaitForExit()}}
+        finally {$child.Dispose()}
+    }
+}
+
+function Get-SoriTestSize($Models) {
+    if ([IO.File]::Exists("$Models\int8\encoder.onnx")) {return 'standard'}
+    if ([IO.File]::Exists("$Models\int4\encoder.onnx")) {return 'light'}
+    if ([IO.File]::Exists("$Models\moonshine_tiny\encoder_model.onnx")) {return 'tiny'}
+}
+function Test-SoriCustom($Models,$Gpu) {
+    if (![IO.Directory]::Exists("$Models\custom") -or [IO.File]::GetAttributes("$Models\custom") -band [IO.FileAttributes]::ReparsePoint) {return $false}
+    foreach ($item in Get-ChildItem -LiteralPath "$Models\custom" -Directory -ErrorAction SilentlyContinue) {
+        if ($item.Name -cnotmatch '^m[0-9]{1,41}$' -or $item.Attributes -band [IO.FileAttributes]::ReparsePoint) {continue}
         try {
-            while (($line=$child.StandardOutput.ReadLine()) -ne $null) {Write-Host $line}
-            $child.WaitForExit()
-            if ($child.ExitCode) {throw "모델 받기 실패 ($($child.ExitCode))"}
-        } finally {
-            try {if (!$child.HasExited) {$child.Kill();$child.WaitForExit()}}
-            finally {$child.Dispose()}
+            $json=[IO.FileInfo]::new("$($item.FullName)\model.json")
+            $vad=[IO.FileInfo]::new("$($item.FullName)\silero_vad.onnx")
+            if (!$vad.Exists -or !$vad.Length -or !$json.Exists -or $json.Length -ge 4096 -or ($json.Attributes -bor $vad.Attributes) -band [IO.FileAttributes]::ReparsePoint) {continue}
+            $meta=Get-Content -LiteralPath "$($item.FullName)\model.json" -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            if ($meta.id -cne $item.Name -or $meta.name -isnot [string] -or $meta.source -isnot [string] -or $meta.name.Length -gt 24) {continue}
+        } catch {continue}
+        foreach ($id in 'int8','gpu_int8') {
+            if ($id -eq 'gpu_int8' -and !$Gpu) {continue}
+            $pack="$($item.FullName)\$id"
+            if (![IO.Directory]::Exists($pack) -or [IO.File]::GetAttributes($pack) -band [IO.FileAttributes]::ReparsePoint) {continue}
+            $ok=$true
+            foreach ($file in 'SOURCE.txt','encoder.onnx','decoder.onnx','mel_filters.npy','vocab.json') {
+                $info=[IO.FileInfo]::new("$($item.FullName)\$id\$file")
+                if (!$info.Exists -or $info.Length -eq 0 -or $info.Attributes -band [IO.FileAttributes]::ReparsePoint) {$ok=$false;break}
+            }
+            if ($ok) {return $true}
         }
-        $script:PublicFetch=!$ModelRepo
-        Install-SoriModels $stage
-    } finally {Remove-SoriTree $base $stage}
+    }
+    return $false
 }
 if ($Log) {Start-Transcript -LiteralPath $Log -Append | Out-Null}
 try {
     if ($Action -in 'Publish','Undo','Commit') {Publish-SoriGPU $base ([IO.Path]::GetDirectoryName($PSScriptRoot)) $Version $Action;return}
     if ($Action -eq 'Test') {
         $work=[IO.Path]::GetDirectoryName($PSScriptRoot)
-        $p=[Diagnostics.ProcessStartInfo]::new("$work\soritype.exe",'--self-test --device cpu --runtime "'+$PSScriptRoot+'" --models "'+$base+'\models" --installer-proof')
+        if (!$Models) {$Models="$base\models"}
+        $size=Get-SoriTestSize $Models
+        if (!$size) {exit 0} # No CPU model. The app will offer recovery on startup.
+        $p=[Diagnostics.ProcessStartInfo]::new("$work\soritype.exe",'--self-test --device cpu --runtime "'+$PSScriptRoot+'" --models "'+$Models+'" --model-size '+$size+' --installer-proof')
         $p.UseShellExecute=$false
         $p.CreateNoWindow=$true
         $p.EnvironmentVariables.Remove('HF_TOKEN')
@@ -165,31 +213,36 @@ try {
                 Remove-SoriTree $base $modelsDir
             } else {
                 foreach($item in Get-ChildItem -LiteralPath $modelsDir -Force) {
-                    if ($item.Name -in 'gpu_int8','int8','int4','moonshine_tiny','.downloads' -or $item.Name -match '^(?:(int8|gpu_int8|int4|moonshine_tiny)\.previous-)?\.staging-\d+(-\d+){1,2}$|^\.import-[a-f0-9]{32}$') {
+                    if ($item.Name -in 'gpu_int8','int8','int4','moonshine_tiny','.downloads','custom' -or $item.Name -match '^(?:(int8|gpu_int8|int4|moonshine_tiny)\.previous-)?\.staging-\d+(-\d+){1,2}$|^\.(import|pending)-[a-f0-9]{32}$') {
                         Remove-SoriTree $modelsDir $item.FullName
                     }
                 }
             }
         }
+        if ([IO.Directory]::Exists($modelsDir) -and !([IO.File]::GetAttributes($modelsDir) -band [IO.FileAttributes]::ReparsePoint)) {[IO.File]::Delete("$modelsDir\.migration.json")}
         foreach($dir in '.python','.venv','.tools','.cache','__pycache__','runtime') {Remove-SoriTree $base "$base\$dir"}
         return
     }
     $arm=Test-SoriArm64 $exe
     if ($Models -and $ModelRepo) {throw '-Models와 -ModelRepo는 하나만 지정하세요.'}
-    if ($Models) {Install-SoriModels $Models;Write-Host '모델 교체로 앱을 종료했습니다. 다시 켜세요.'}
+    if ($Models) {Install-SoriModels $Models;Write-Host '모델 추가를 위해 앱을 종료했습니다. 다시 켜세요.'}
     elseif ($ModelRepo -or (![IO.File]::Exists("$base\models\int8\encoder.onnx") -and ($arm -or ![IO.File]::Exists("$base\models\gpu_int8\encoder.onnx")))) {
         $probe=if (!$arm) {(& $exe --gpu-probe | Out-String) | ConvertFrom-Json}
         $policy=Get-Content -LiteralPath "$PSScriptRoot\manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
-        $device='cpu'
-        if (!$arm -and $probe.version -ge $policy.driver_min -and $probe.sm -ge $policy.sm_min -and $probe.sm -le $policy.sm_max -and
-            (Read-Host 'NVIDIA 모델과 필요한 라이브러리를 받을까요? 최대 약 1.45 GB (y/N)') -eq 'y') {$device='cuda'}
-        Write-Host '모델 준비가 끝나면 앱을 종료합니다. 교체 뒤 다시 켜세요.'
-        Invoke-SoriFetch $device
-        if ($ModelRepo -and !$arm) {
-            $second=if ($device -eq 'cpu') {'cuda'} else {'cpu'}
-            $id=if ($second -eq 'cpu') {'int8'} else {'gpu_int8'}
-            if ([IO.File]::Exists("$base\models\$id\encoder.onnx") -and
-                (Read-Host "기존 $id 모델도 같은 저장소에서 받을까요? (y/N)") -eq 'y') {Invoke-SoriFetch $second}
+        $canGpu=!$arm -and $probe.version -ge $policy.driver_min -and $probe.sm -ge $policy.sm_min -and $probe.sm -le $policy.sm_max
+        if ($ModelRepo -or !(Test-SoriCustom "$base\models" $canGpu)) {
+            $device='cpu'
+            if ($canGpu -and (Read-Host 'NVIDIA 모델과 필요한 라이브러리를 받을까요? 최대 약 1.45 GB (y/N)') -eq 'y') {$device='cuda'}
+            Write-Host '모델 준비가 끝나면 앱을 종료합니다. 추가 뒤 다시 켜세요.'
+            $stage="$base\models\.import-$([guid]::NewGuid().ToString('N'))"
+            [void][IO.Directory]::CreateDirectory($stage)
+            try {
+                [IO.File]::Copy("$base\models\silero_vad.onnx","$stage\silero_vad.onnx")
+                Invoke-SoriFetch $device $stage
+                if ($ModelRepo) {Add-SoriOptionalPack $device $stage $canGpu ($canGpu -and $device -eq 'cpu')}
+                $script:PublicFetch=!$ModelRepo
+                Install-SoriModels $stage
+            } finally {Remove-SoriTree $base $stage}
         }
     }
     Set-SoriShortcut "$base\$name"

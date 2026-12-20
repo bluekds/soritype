@@ -41,7 +41,12 @@ fn server(responses: Vec<String>, proxy: bool) -> Server {
 }
 #[allow(deprecated)]
 fn setup(responses: Vec<String>, proxy: bool, bypass: bool) -> Server {
-    let pair = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
+    let pair = rcgen::generate_simple_self_signed(vec![
+        "127.0.0.1".to_owned(),
+        "huggingface.co".into(),
+        "cdn.invalid".into(),
+    ])
+    .unwrap();
     let der = pair.cert.der().clone();
     let tls = Arc::new(
         ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
@@ -87,6 +92,8 @@ fn setup(responses: Vec<String>, proxy: bool, bypass: bool) -> Server {
     });
     let b = builder(4)
         .no_proxy()
+        .resolve("huggingface.co", addr)
+        .resolve("cdn.invalid", addr)
         .tls_certs_merge([reqwest::Certificate::from_der(&der).unwrap()]);
     let b = if bypass {
         b.proxy(soritype::update::proxy::fixture(
@@ -413,5 +420,73 @@ fn public_hf_cancel_file() -> Result<()> {
     assert!(result.is_err());
     assert!(s.http.cancel.check().is_err());
     assert_eq!(s.hits.lock().unwrap().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn private_origin_and_errors() -> Result<()> {
+    let s = server(
+        vec![
+            response(307, "Location: /api/resolve-cache/model\r\n", ""),
+            response(302, "Location: https://cdn.invalid/file\r\n", ""),
+            response(302, "Location: https://huggingface.co/back\r\n", ""),
+            response(200, "", "zip"),
+            response(401, "", ""),
+            response(404, "", ""),
+        ],
+        false,
+    );
+    let url = "https://huggingface.co/fixture/model/resolve/main/onnx/int8.zip";
+    assert_eq!(run(s.http.model_bytes(url, Some("dummy")))?, Some(3));
+    let err = run(s.http.model_bytes(url, Some("dummy")))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("401") && !err.contains("dummy"));
+    assert_eq!(run(s.http.model_bytes(url, None))?, None);
+    s.http.cancel.stop();
+    assert!(run(s.http.model_bytes(url, None)).is_err());
+    let hits = s.hits.lock().unwrap();
+    assert_eq!(hits.len(), 6);
+    assert!(hits[0].starts_with("head "));
+    assert!(hits[0].contains("authorization: bearer dummy"));
+    assert!(hits[1].contains("authorization: bearer dummy"));
+    assert!(!hits[2].contains("authorization"));
+    assert!(!hits[5].contains("authorization"));
+    assert!(!hits[3].contains("authorization"));
+    Ok(())
+}
+#[test]
+fn private_sum_mismatch() -> Result<()> {
+    use soritype::{
+        config::ModelSize,
+        runtime::Device,
+        update::models::{Failure, Fetch, Private},
+    };
+    let t = tmp();
+    fs::write(t.0.join("silero_vad.onnx"), "fake")?;
+    let s = server(
+        vec![
+            response(200, "", &format!("{}  onnx/int8.zip", "0".repeat(64))),
+            response(200, "", "bad zip"),
+        ],
+        false,
+    );
+    let job = Fetch {
+        models: &t.0,
+        runtime: &t.0,
+        device: Device::Cpu,
+        size: ModelSize::Standard,
+        private: Some(Private {
+            repo: "owner/test".into(),
+            revision: "main".into(),
+            token: Some("dummy".into()),
+        }),
+    };
+    let e = run(job.download(&s.http, &mut |_, _, _, _| {})).unwrap_err();
+    assert!(
+        matches!(e.downcast_ref::<Failure>(), Some(Failure::Hash)),
+        "{e}"
+    );
+    assert!(!t.0.join("int8").exists());
     Ok(())
 }

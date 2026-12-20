@@ -109,7 +109,7 @@ var
   Arguments: array[0..2] of String;
   RunArgs, IOFailure: String;
   PostFailed, Existing, Relaunch, Extracted, Fetching, Cancelled, Stopped, Finished, Switched: Boolean;
-  Chosen, Root, Work, OriginalRun: String;
+  Chosen, Root, Work, OriginalRun, TestModels: String;
   RunMine, HadRun, ChangedRun, HasRust: Boolean;
   Links: array[0..2] of String;
   Owned, Changed: array[0..2] of Boolean;
@@ -532,7 +532,7 @@ begin
   Fetching := True;
   Cancelled := False;
   Models := Work+'\models';
-  if Existing then Models := Root+'\models';
+  if Existing then Models := TestModels;
   Args := '--fetch --installer-proof --models "'+Models+'" --runtime "'+Work+'\runtime" --device '+Chosen+' --cancel-file "'+Work+'\cancel"';
   if Mode<>'' then Args := Args+' --runtime-only '+Mode;
   if not WizardSilent then begin
@@ -598,6 +598,23 @@ begin
   finally FindClose(F); end;
 end;
 
+{ A migrated installation may have no public standard pack. Prefer a CPU test. }
+function ExistingModels: String;
+var F: TFindRec; Candidate: String;
+begin
+  Result := Root+'\models';
+  if FileExists(Result+'\int8\encoder.onnx') then exit;
+  if FindFirst(Root+'\models\custom\m*',F) then try
+    repeat
+      Candidate := Root+'\models\custom\'+F.Name;
+      if ((F.Attributes and $400)=0) and FileExists(Candidate+'\model.json') then begin
+        if FileExists(Candidate+'\int8\encoder.onnx') then begin Result := Candidate; exit; end;
+        if not IsArm64 and HasRust and FileExists(Candidate+'\gpu_int8\encoder.onnx') then Result := Candidate;
+      end;
+    until not FindNext(F);
+  finally FindClose(F); end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var Rc: Integer; Temp: String;
 begin
@@ -645,7 +662,10 @@ begin
     Chosen := 'cpu';
     if Existing then begin
       BackupRust(True);
-      if not IsArm64 and HasRust and not FileExists(Root+'\models\int8\encoder.onnx') and FileExists(Root+'\models\gpu_int8\encoder.onnx') then begin
+      TestModels := ExistingModels;
+      { Action Test chooses light or tiny when the root has no standard pack.
+        Without any compatible model, startup offers recovery. }
+      if not IsArm64 and HasRust and not FileExists(TestModels+'\int8\encoder.onnx') and FileExists(TestModels+'\gpu_int8\encoder.onnx') then begin
         Chosen := 'cuda';
         Rc := Fetch('reuse');
         if (Rc=13) and not WizardSilent then
@@ -653,7 +673,7 @@ begin
       end else begin
         RetryDelete(Work+'\self-test.sha256');
         if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
-          '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+Work+'\runtime\setup.ps1" -InstallRoot "'+Root+'" -Action Test',Work,SW_HIDE,ewWaitUntilTerminated,Rc) then Rc := 3;
+          '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+Work+'\runtime\setup.ps1" -InstallRoot "'+Root+'" -Action Test -Models "'+TestModels+'"',Work,SW_HIDE,ewWaitUntilTerminated,Rc) then Rc := 3;
         { self-test code 6 is distinct from fetch network error 6. }
         if Rc=6 then Rc := 14;
       end;

@@ -37,7 +37,7 @@ if ($LASTEXITCODE) { throw 'memory probe' }
 & $bash "$f/scripts/run.sh" "$tests/compare_memory.py" | Tee-Object "$env:TEMP/memprobe/table.txt"
 ```
 
-`finetune\.cache\tmp\memprobe`에 {cpu,cuda}-{python,rust}-{1,2,3}.json 원시 바이트, medians.json과 table.txt를 남긴다. 두 probe는 개발용으로만 빌드·실행한다.
+개발 작업 폴더의 `.cache\tmp\memprobe`에 {cpu,cuda}-{python,rust}-{1,2,3}.json 원시 바이트, medians.json과 table.txt를 남긴다. 두 probe는 개발용으로만 빌드·실행한다.
 
 ## 검수 반영 시험
 

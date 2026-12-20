@@ -1,7 +1,7 @@
 use super::*;
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
-pub(super) const TABS: [&str; 4] = ["단축키", "받아쓴 글", "마이크·시작", "업데이트"];
+pub(super) const TABS: [&str; 5] = ["단축키", "받아쓴 글", "마이크·시작", "업데이트", "모델"];
 const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 // Logical pixels at 96 DPI. Colors use Win32 COLORREF (BGR).
 const WIDTH: i32 = 744;
@@ -17,11 +17,11 @@ const VALUE_W: i32 = PAGE_W - PAD - FIELD;
 const GLYPH: i32 = 20;
 const INDENT: i32 = PAD + GLYPH;
 const LABEL_W: i32 = 150;
-const BACK: u32 = 0xf0f0f0;
+pub(super) const BACK: u32 = 0xf0f0f0;
 const WHITE: u32 = 0xffffff;
-const BORDER: u32 = 0xe9e1dc;
-const MUTED: u32 = 0x695847;
-const TITLE: u32 = 0x5c3619;
+pub(super) const BORDER: u32 = 0xe9e1dc;
+pub(super) const MUTED: u32 = 0x695847;
+pub(super) const TITLE: u32 = 0x5c3619;
 const RADIUS: i32 = 9;
 const PAGE_ID: usize = 200;
 use windows_sys::Win32::Graphics::Dwm::{
@@ -32,19 +32,25 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled}
 #[derive(Default, Clone, Copy, PartialEq)]
 struct Flow {
     mic: i32,
-    task: i32,
+    source: i32,
+
     status: i32,
 }
 impl Flow {
     fn cards(self, page: usize) -> [(i32, i32); 3] {
-        let shift = self.mic + self.task;
+        let shift = self.mic;
         match page {
             0 => [(0, 112), (120, 240), (248, 376)],
             1 => [(0, 144), (152, 256), (264, 376)],
             2 => [
-                (0, 64 + self.mic),
-                (72 + self.mic, 256 + shift),
-                (264 + shift, 376 + shift),
+                (0, 96 + shift),
+                (104 + shift, 176 + shift),
+                (184 + shift, 288 + shift),
+            ],
+            4 => [
+                (0, 224 + self.source),
+                (232 + self.source, 332 + self.source),
+                (0, 0),
             ],
             _ => [(0, 104), (112, 328 + self.status), (0, 0)],
         }
@@ -52,14 +58,14 @@ impl Flow {
     fn dividers(self, page: usize) -> [i32; 2] {
         match page {
             1 => [72, 0],
-            2 => [164 + self.mic - self.task, 312 + self.mic + self.task],
+            4 => [48 + self.source, 164 + self.source],
             3 => [181, 262 + self.status],
             _ => [0, 0],
         }
     }
     fn extra(self, page: usize) -> i32 {
         match page {
-            2 => self.mic + self.task,
+            2 => self.mic,
             3 => (self.status - 48).max(0),
             _ => 0,
         }
@@ -78,7 +84,7 @@ struct Paint {
     pen: Cell<HPEN>,
     buffered: bool,
 }
-fn high_contrast() -> bool {
+pub(super) fn high_contrast() -> bool {
     // HIGHCONTRASTW layout (the Accessibility bindings are optional).
     #[repr(C)]
     struct Contrast {
@@ -302,6 +308,12 @@ pub(super) struct View {
     pub pages: Vec<HWND>,
     paint: Rc<Paint>,
     heading: Font,
+    current: HWND,
+    source: HWND,
+    source_text: String,
+    model_hint: HWND,
+    import_hint: HWND,
+    hints: [&'static str; 2],
     mic_note: HWND,
     mic_name: String,
     font: Font,
@@ -399,6 +411,12 @@ impl View {
             let mut v = Self {
                 paint,
                 heading,
+                current: null_mut(),
+                source: null_mut(),
+                source_text: String::new(),
+                model_hint: null_mut(),
+                import_hint: null_mut(),
+                hints: ["", ""],
                 mic_note: null_mut(),
                 mic_name: String::new(),
                 win,
@@ -432,9 +450,9 @@ impl View {
                 [MARGIN, 12, PAGE_W, 42],
             )?;
             SendMessageW(v.tabs, TCM_SETPADDING, 0, (px(14) | (px(7) << 16)) as _);
-            SendMessageW(v.tabs, TCM_SETITEMSIZE, 0, (px(150) | (px(34) << 16)) as _);
+            SendMessageW(v.tabs, TCM_SETITEMSIZE, 0, (px(134) | (px(34) << 16)) as _);
             for (i, title) in TABS.iter().enumerate() {
-                let label = extent(v.tabs, &v.font, title, px(150), false);
+                let label = extent(v.tabs, &v.font, title, px(134), false);
                 if label.right > px(142) || label.bottom > px(31) {
                     v.clipped.push(title.to_string())
                 }
@@ -566,34 +584,28 @@ impl View {
             v.combo(p, MIC, [FIELD, 20, VALUE_W, 300])?;
             v.mic_note = v.child(p, "STATIC", "", SS_NOPREFIX, 0, [PAD, 52, LINE, 1])?;
             ShowWindow(v.mic_note, SW_HIDE);
-            v.label(p, "모델 크기", [PAD, 100, LABEL_W, 24])?;
-            v.combo(p, SIZE, [FIELD, 96, VALUE_W, 150])?;
             v.label(
                 p,
-                "경량과 초경량은 CPU 전용입니다. 초경량 · Powered by Moonshine AI",
-                [FIELD, 130, VALUE_W, 28],
+                "마이크는 다음 받아쓰기부터 적용됩니다. 새 마이크는 앱을 다시 켜면 표시됩니다.",
+                [PAD, 60, LINE, 26],
             )?;
-            v.label(p, "음성 인식 장치", [PAD, 180, LABEL_W, 24])?;
-            v.combo(p, DEVICE, [FIELD, 176, 310, 120])?;
-            v.label(
-                p,
-                "모델이나 장치를 바꾸면 진행 중인 녹음과 글 입력이 끝난 뒤 다시 시작합니다.",
-                [FIELD, 210, VALUE_W, 32],
-            )?;
-            let task = v.button(p, "", 123, 0, [PAD, 244, LINE, 32])?;
-            ShowWindow(task, SW_HIDE);
             v.button(
                 p,
                 "Windows를 켜면 soritype도 함께 켜기",
                 AUTO,
                 BS_AUTOCHECKBOX,
-                [PAD, 274, 550, 32],
+                [PAD, 114, 550, 32],
             )?;
             v.label(
                 p,
-                "마이크는 다음 받아쓰기부터 적용됩니다. 새 마이크는 앱을 다시 켜면 표시됩니다.
-설정은 자동 저장됩니다. 모델 크기는 적용 버튼으로 확정하세요.",
-                [PAD, 320, LINE, 48],
+                "설정은 자동 저장됩니다.",
+                [INDENT, 148, LINE - GLYPH, 24],
+            )?;
+            v.button(p, "진단 정보 복사", 128, 0, [PAD, 200, 152, 34])?;
+            v.label(
+                p,
+                "앱 버전과 모델 종류, 장치만 복사합니다. 내 모델 이름과 경로는 제외합니다.",
+                [PAD, 244, LINE, 32],
             )?;
             let p = v.pages[3];
             v.button(
@@ -635,6 +647,41 @@ impl View {
             }
             v.label(p, &m.update_hint(), [PAD, 276, LINE, 48])?;
             v.hint = v.layout.last().unwrap().0;
+            let p = v.pages[4];
+            v.label(p, "지금 쓰는 모델", [PAD, 14, LABEL_W, 24])?;
+            v.current = v.child(
+                p,
+                "STATIC",
+                &m.description(),
+                SS_NOPREFIX,
+                0,
+                [FIELD, 14, VALUE_W, 24],
+            )?;
+            v.source = v.child(
+                p,
+                "STATIC",
+                "",
+                SS_NOPREFIX | 0x4000,
+                0,
+                [FIELD, 38, VALUE_W, 22],
+            )?;
+            ShowWindow(v.source, SW_HIDE);
+            v.label(p, "모델 고르기", [PAD, 66, LABEL_W, 24])?;
+            v.combo(p, SIZE, [FIELD, 62, VALUE_W, 240])?;
+            v.button(p, "적용", 123, 0, [FIELD, 98, 368, 32])?;
+            v.button(p, "이 모델 삭제", 127, 0, [FIELD + 376, 98, 140, 32])?;
+            v.model_hint = v.child(p, "STATIC", "", SS_NOPREFIX, 0, [FIELD, 136, VALUE_W, 24])?;
+            v.label(p, "음성 인식 장치", [PAD, 184, LABEL_W, 24])?;
+            v.combo(p, DEVICE, [FIELD, 180, VALUE_W, 120])?;
+            v.label(p, "내 모델 추가", [PAD, 250, LABEL_W, 24])?;
+            v.import_hint = v.child(p, "STATIC", "", SS_NOPREFIX, 0, [FIELD, 250, VALUE_W, 24])?;
+            for (id, title, x, w) in [
+                (124, "폴더…", FIELD, 144),
+                (125, "ZIP…", FIELD + 152, 144),
+                (126, "Hugging Face…", FIELD + 304, 212),
+            ] {
+                v.button(p, title, id, 0, [x, 282, w, 34])?;
+            }
             v.label(hwnd, &m.footer(), [24, 464, 576, 32])?;
             v.footer = v.layout.last().unwrap().0;
             v.button(hwnd, "닫기", CLOSE, 0, [616, 456, 112, 32])?;
@@ -690,7 +737,9 @@ impl View {
             );
             ensure!(!c.is_null(), "컨트롤 생성 오류 {class}");
             // Version values use body text while retaining their STATIC control IDs.
-            let note = id == 0 && !(self.pages.get(3) == Some(&p) && b[0] == FIELD);
+            let note = id == 0
+                && !(self.pages.get(3) == Some(&p) && b[0] == FIELD)
+                && !(self.pages.get(4) == Some(&p) && b[1] == 14 && b[0] == FIELD);
             self.layout.push((c, b, note));
             let font = self.font_for(note, b);
             SendMessageW(c, WM_SETFONT, font.0 as usize, 0);
@@ -796,7 +845,7 @@ impl View {
                 escape,
             ) {
                 KeyAction::Switch => {
-                    m.tab = (m.tab + if shift { 3 } else { 1 }) % TABS.len();
+                    m.tab = (m.tab + if shift { 4 } else { 1 }) % TABS.len();
                     self.select(m.tab);
                     if !self.hidden {
                         SetFocus(self.tabs);
@@ -921,13 +970,9 @@ impl View {
                 SetWindowTextW(self.status, wide(&status).as_ptr());
             }
             let f = Flow {
+                source: if self.source_text.is_empty() { 0 } else { 24 },
                 mic: if long {
                     height(&mic, LINE, &self.note) + GAP
-                } else {
-                    0
-                },
-                task: if GetWindowLongW(self.controls[&123], GWL_STYLE) as u32 & WS_VISIBLE != 0 {
-                    2 * GAP
                 } else {
                     0
                 },
@@ -983,7 +1028,7 @@ impl View {
                 ..Default::default()
             };
             SetScrollInfo(self.win.0, SB_VERT, &info, 1);
-            let audio = scale || old.mic != f.mic || old.task != f.task;
+            let audio = scale || old.mic != f.mic;
             let update = scale || old.status != f.status;
             for &(h, b, note) in &self.layout {
                 let parent = GetParent(h);
@@ -998,12 +1043,13 @@ impl View {
                     if reserve {
                         x -= GAP;
                     }
+                } else if parent == self.pages[4] && y >= 48 && (scale || old.source != f.source) {
+                    y += f.source;
                 } else if parent == self.pages[2] && audio {
                     if h == self.mic_note {
                         height = f.mic.max(1);
-                    } else if y >= 72 {
-                        // Tighten the model section when its action appears.
-                        y += f.mic + if y >= 264 { f.task } else { -f.task };
+                    } else if y >= 60 {
+                        y += f.mic;
                     }
                 } else if parent == self.pages[3] && update {
                     if h == self.status {
@@ -1032,7 +1078,7 @@ impl View {
                     SWP_NOZORDER | SWP_NOACTIVATE,
                 );
             }
-            for (i, changed) in [(2, audio), (3, update)] {
+            for (i, changed) in [(2, audio), (3, update), (4, old.source != f.source)] {
                 if changed {
                     InvalidateRect(self.pages[i], null(), 0);
                 }
@@ -1043,7 +1089,7 @@ impl View {
                     self.tabs,
                     TCM_SETITEMSIZE,
                     0,
-                    (px(150) | (px(34) << 16)) as _,
+                    (px(134) | (px(34) << 16)) as _,
                 );
                 RedrawWindow(
                     self.win.0,
@@ -1139,6 +1185,11 @@ impl View {
         self.paint.contrast.set(on || high_contrast());
     }
     #[cfg(feature = "measure")]
+    pub(super) fn resized_fixture(&mut self) {
+        self.limit = 1;
+        self.reflow(true);
+    }
+    #[cfg(feature = "measure")]
     pub(super) fn cards(&self, i: usize) -> [RECT; 3] {
         self.paint.flow.get().cards(i).map(|(top, bottom)| RECT {
             left: 0,
@@ -1205,29 +1256,65 @@ impl View {
                 }
                 let enabled = (!m.loading
                     || id == CLOSE
-                    || (m.recovering && matches!(id, SIZE | DEVICE | 123)))
+                    || (m.recovering && matches!(id, SIZE | DEVICE | 123..=127)))
                     && (id != DEVICE || m.values.model_size == crate::config::ModelSize::Standard)
-                    && (id != SIZE
+                    && (id != DEVICE || m.fixed_device.is_none())
+                    && (id != 123 || !m.gpu_task.is_empty())
+                    && (id != 127
+                        || (m.chosen().is_some() && m.chosen() != m.values.custom_model.as_ref()))
+                    && (!matches!(id, SIZE | 124..=127)
                         || (!m.explicit_model && !m.preparing && m.restarting.is_none()))
-                    && (id != DEVICE || (m.selection.is_none() && !m.preparing));
+                    && (id != DEVICE
+                        || (m.selection.is_none() && !m.preparing && m.restarting.is_none()));
                 if focus == h && (!enabled || (id == 123 && m.gpu_task.is_empty())) {
                     SetFocus(self.tabs);
                 }
                 EnableWindow(h, enabled as _);
             }
-            let task = self.controls[&123];
-            if !self.task_matches(&m.gpu_task) {
-                changed = true;
-                SetWindowTextW(task, wide(&m.gpu_task).as_ptr());
+            let label = if m.gpu_task.is_empty() {
+                "적용"
+            } else {
+                &m.gpu_task
+            };
+            if !self.task_matches(label) {
+                SetWindowTextW(self.controls[&123], wide(label).as_ptr());
+            }
+            let source = m.source_label();
+            if source != self.source_text {
+                self.source_text = source;
+                SetWindowTextW(self.source, wide(&self.source_text).as_ptr());
                 ShowWindow(
-                    task,
-                    if m.gpu_task.is_empty() {
+                    self.source,
+                    if self.source_text.is_empty() {
                         SW_HIDE
                     } else {
                         SW_SHOWNOACTIVATE
                     },
                 );
+                changed = true;
             }
+            let hints = [
+                if m.chosen().is_some() && m.chosen() == m.values.custom_model.as_ref() {
+                    "지금 쓰는 모델은 다른 모델로 바꾼 뒤 삭제할 수 있습니다."
+                } else if m.selection.unwrap_or(m.values.model_size) == ModelSize::Tiny {
+                    "CPU 전용 · 적용하면 앱이 다시 시작됩니다. Powered by Moonshine AI"
+                } else if m.selection.unwrap_or(m.values.model_size) == ModelSize::Light {
+                    "CPU 전용 · 적용하면 녹음과 글 입력이 끝난 뒤 앱이 다시 시작됩니다."
+                } else {
+                    "적용하면 녹음과 글 입력이 끝난 뒤 앱이 다시 시작됩니다."
+                },
+                if m.import_test_failed {
+                    "정답 시험을 통과하지 못해 모델을 추가하지 않았습니다."
+                } else {
+                    "직접 미세조정한 모델을 가져옵니다. 원본은 그대로 둡니다."
+                },
+            ];
+            for (i, h) in [self.model_hint, self.import_hint].into_iter().enumerate() {
+                if hints[i] != self.hints[i] {
+                    SetWindowTextW(h, wide(hints[i]).as_ptr());
+                }
+            }
+            self.hints = hints;
             for (i, on) in m.update_buttons(true).into_iter().enumerate() {
                 let h = self.controls[&(120 + i as u16)];
                 if focus == h && (!on || m.loading) {
@@ -1237,6 +1324,7 @@ impl View {
             }
             let footer = m.footer();
             if footer != self.last_footer {
+                SetWindowTextW(self.current, wide(&m.description()).as_ptr());
                 SetWindowTextW(self.footer, wide(&footer).as_ptr());
                 self.last_footer = footer;
             }

@@ -42,6 +42,84 @@ fn identity(path: &Path) -> Result<String> {
         meta.last_write_time()
     ))
 }
+// A single handoff from local import to activation. Model paths change on
+// publication, so compare names and file identities relative to the pack.
+#[derive(PartialEq)]
+pub(crate) struct ImportCheck {
+    device: crate::runtime::Device,
+    files: BTreeMap<std::path::PathBuf, String>,
+    driver: Option<String>,
+}
+impl ImportCheck {
+    pub(crate) fn snapshot(
+        base: &Path,
+        models: &Path,
+        device: crate::runtime::Device,
+    ) -> Result<Self> {
+        let gpu = device == crate::runtime::Device::Cuda;
+        let rt = if gpu {
+            super::gpu::target(base)
+        } else {
+            base.join("runtime")
+        };
+        let mut files = BTreeMap::new();
+        for (key, folder) in [("runtime", rt), ("pack", models.join(device.folder()))] {
+            ensure!(folder.is_dir());
+            archive::directory(&folder)?;
+            for entry in folder.read_dir()? {
+                let entry = entry?;
+                if entry.path().is_file() {
+                    files.insert(
+                        Path::new(key).join(entry.file_name()),
+                        identity(&entry.path())?,
+                    );
+                }
+            }
+        }
+        files.insert("vad".into(), identity(&models.join("silero_vad.onnx"))?);
+        files.insert("exe".into(), identity(&std::env::current_exe()?)?);
+        let driver = if gpu {
+            Some(driver_key().ok_or_else(|| anyhow::anyhow!("driver fingerprint"))?)
+        } else {
+            None
+        };
+        Ok(Self {
+            device,
+            files,
+            driver,
+        })
+    }
+    pub(crate) fn matches(
+        &self,
+        base: &Path,
+        models: &Path,
+        device: crate::runtime::Device,
+    ) -> bool {
+        self.device == device && Self::snapshot(base, models, device).is_ok_and(|now| now == *self)
+    }
+}
+#[test]
+fn import_check_survives_rename_but_not_replacement() -> Result<()> {
+    use crate::runtime::Device;
+    let tmp = archive::Stage::new(&std::env::temp_dir())?;
+    let base = &tmp.0;
+    let stage = base.join("stage");
+    let dest = base.join("m1");
+    fs::create_dir_all(stage.join("int8"))?;
+    fs::create_dir(base.join("runtime"))?;
+    fs::write(stage.join("int8/encoder.onnx"), "x")?;
+    fs::write(stage.join("silero_vad.onnx"), "vad")?;
+    let check = ImportCheck::snapshot(base, &stage, Device::Cpu)?;
+    fs::rename(stage, &dest)?;
+    assert!(check.matches(base, &dest, Device::Cpu));
+    assert!(!check.matches(base, &dest, Device::Cuda));
+    fs::write(dest.join("int8/encoder.onnx"), "changed")?;
+    assert!(!check.matches(base, &dest, Device::Cpu));
+    let check = ImportCheck::snapshot(base, &dest, Device::Cpu)?;
+    fs::write(base.join("runtime/engine.dll"), "changed")?;
+    assert!(!check.matches(base, &dest, Device::Cpu));
+    Ok(())
+}
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 pub struct Cache {
     #[serde(default)]

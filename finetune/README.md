@@ -33,7 +33,7 @@ PowerShell 이나 명령 프롬프트를 열고 `finetune` 폴더에서 실행�
 | 6. 학습 | `.\run.cmd train.py` | 12분 (학습 9분 + 원본 평가 등) |
 | 7. 앱 모델로 변환 | `.\run.cmd export_model.py run1` | 3분 |
 | 8. 기본 모델과 비교 | `.\run.cmd check_model.py run1` | 1~2분 |
-| 9. 앱에 넣기 | (저장소 폴더에서) `.\setup.cmd "finetune\work\models\run1"` | 1분 |
+| 9. 앱에 넣기 | 설정 → 모델 → 내 모델 추가 → 폴더… | 1분 |
 
 만들어지는 파일은 모두 `finetune\work` 아래에 있습니다. `finetune\my_data` 와 `finetune\work` 는 git 에 올라가지 않습니다(`.gitignore`).
 
@@ -179,19 +179,14 @@ gpu_int8 (GPU) | 내 평가 45구간 CER | FLEURS 300문장 CER | 5초 발화
 
 ## 9. 앱에 넣기, 되돌리기
 
-저장소 폴더에서:
+1. soritype 설정에서 **모델 → 내 모델 추가 → 폴더…**를 누르고 `finetune\work\models\run1`을 고르세요. **ZIP…**으로 `int8.zip` 또는 `gpu_int8.zip` 하나를 고르거나, **Hugging Face…**에 저장소와 revision을 입력해도 됩니다.
+2. 알아보기 쉬운 이름을 적고 **추가**를 누르세요. 앱이 이 PC에서 음성 인식을 시험하고, 진행 중인 받아쓰기가 끝나면 새 모델로 다시 시작합니다.
+3. **되돌리기**는 **모델** 탭에서 **표준 · 원본**을 고르고 **적용**을 누르면 됩니다. 이전 버전에서 원본을 덮어썼다면 처음에 한 번 받아야 합니다. 내 모델은 그대로 남습니다.
 
-```
-.\setup.cmd "finetune\work\models\run1"
-```
-
-받아쓰기 앱이 켜져 있으면 끄고, 모델 파일을 확인한 뒤 `models\gpu_int8`, `models\int8` 을 바꿉니다. 끝나면 앱을 다시 켜세요. `gpu_int8` 폴더 하나나 `gpu_int8.zip` 만 줘도 됩니다.
-
-설치판에서는 설치 폴더의 `.\runtime\setup.cmd -Models "모델 상위 폴더의 전체 경로"` 를 씁니다. 1.5.0 에서 업데이트한 경우에도 이 경로를 쓰세요. 새로 설치한 경우 `.\setup.cmd` 도 됩니다. 교체 뒤 앱을 다시 켭니다.
+명령줄에서도 추가할 수 있습니다. 저장소에서는 `.\setup.cmd -Models "finetune\work\models\run1"`, 설치판에서는 설치 폴더에서 `.\runtime\setup.cmd -Models "모델 상위 폴더의 전체 경로"`를 실행하고 앱을 다시 켜세요.
 
 - **한 번만 시험하기**: 앱을 끄고 저장소에서 `.\soritype.exe --device cpu --model ".\finetune\work\models\run1\int8"` 으로 실행합니다. GPU 모델은 `--device cuda --model ".\finetune\work\models\run1\gpu_int8"` 로 실행합니다. x64 에서 `--model` 만 지정하면 준비된 GPU 라이브러리를 먼저 사용합니다. CPU 모델(`int8`) 폴더를 쓸 때는 지금처럼 `--device cpu` 를 붙이세요. GPU 라이브러리가 없는 PC 에서는 붙이지 않아도 CPU 로 실행됩니다. 이때 지원되는 NVIDIA 드라이버와 GPU 가 있으면 GPU 준비 방법을 한 번 알려 드립니다. `--device cuda` 를 지정했는데 라이브러리가 없으면 안내 후 종료합니다. 이때는 인자 없이 앱을 한 번 실행해 GPU 를 준비하거나 `--runtime` 으로 GPU DLL 폴더를 지정하세요.
-- **되돌리기**: 교체 전에 원래 모델 폴더를 따로 복사해 두고, 같은 `-Models` 옵션으로 다시 넣습니다. 공개 모델 zip 은 [models-v2](https://github.com/bluekds/soritype/releases/tag/models-v2)에서 받을 수 있습니다.
-- **다른 PC 에서 쓰기**: `.\run.cmd export_model.py run1 --zip` 은 `work\models\run1\gpu_int8.zip`, `int8.zip` 을 만듭니다. 이 두 파일을 Hugging Face 비공개 저장소의 `onnx/` 폴더에 올리고, 다른 PC 에서 `setup.cmd -ModelRepo 사용자/저장소` (설치판은 `runtime\setup.cmd -ModelRepo 사용자/저장소`) 로 받습니다([고급 안내](../docs/ADVANCED.md#직접-학습한-모델-쓰기-hugging-face)). zip 을 USB 등으로 옮겨 `setup.cmd "D:\받은곳"` 으로 넣어도 됩니다.
+- **다른 PC 에서 쓰기**: `.\run.cmd export_model.py run1 --zip` 은 `work\models\run1\gpu_int8.zip`, `int8.zip` 을 만듭니다. 이 두 파일을 Hugging Face 비공개 저장소의 `onnx/` 폴더에 올리고, 다른 PC 에서 **설정 → 모델 → 내 모델 추가 → Hugging Face…**를 열어 저장소와 버전을 입력하세요. ZIP 파일을 옮겼다면 **내 모델 추가 → ZIP…**에서 해당 PC용 파일 하나를 고르세요. 명령줄에서는 `setup.cmd -ModelRepo 사용자/저장소` (설치판은 `runtime\setup.cmd -ModelRepo 사용자/저장소`) 로 받습니다([고급 안내](../docs/ADVANCED.md#직접-학습한-모델-쓰기-hugging-face)). zip 을 USB 등으로 옮겨 `setup.cmd "D:\받은곳"` 으로 넣어도 됩니다.
 
 ## 해 보며 배운 것
 

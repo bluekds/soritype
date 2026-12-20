@@ -207,19 +207,49 @@ class ASR:
         return self._decode(np.asarray(wav, np.float32))
 
 
+def _complete_pack(folder):
+    return all((folder / f).is_file() and (folder / f).stat().st_size
+               for f in ("encoder.onnx", "decoder.onnx", "mel_filters.npy", "vocab.json"))
+
+
+def _selected_models(models):
+    import re
+
+    try:
+        settings = json.loads((models.parent / "settings.json").read_text(encoding="utf-8-sig"))
+        key = settings.get("custom_model")
+        if isinstance(key, str) and re.fullmatch(r"m[0-9]{1,41}", key):
+            folder = models / "custom" / key
+            meta = json.loads((folder / "model.json").read_text(encoding="utf-8"))
+            if meta.get("id") == key and isinstance(meta.get("name"), str) and isinstance(meta.get("source"), str):
+                return folder
+    except (OSError, ValueError, AttributeError):
+        pass
+    return models
+
+
 def open_default(device=None, threads=None, models=None):
-    """The shipped model for the device: models/gpu_int8 (int8 weights, fp16 compute; or models/fp16) with CUDA,
-    models/int8 otherwise (CPU, or DirectML if asked).
-    If CUDA was wanted but does not load (driver / missing CUDA DLLs), falls back to int8 on the CPU."""
+    """Prefer the selected personal model, falling back to the original for this device."""
     import sys
 
     models = Path(models) if models else Path(__file__).resolve().parent / "models"
-    gpu = next((models / n for n in ("gpu_int8", "fp16") if (models / n).exists()), None)
-    if device in (None, "cuda") and gpu and "CUDAExecutionProvider" in ort.get_available_providers():
-        asr = ASR(gpu, device="cuda", threads=threads)
-        if asr.device == "CUDAExecutionProvider":
-            return asr
-        print("CUDA를 쓸 수 없어 CPU int8 모델로 전환합니다 (onnxruntime-gpu[cuda,cudnn] 설치 확인)", file=sys.stderr)
+    selected = _selected_models(models)
+    if device in (None, "cuda") and "CUDAExecutionProvider" in ort.get_available_providers():
+        gpu = selected / "gpu_int8"
+        if not _complete_pack(gpu) and (selected == models or not _complete_pack(selected / "int8")):
+            gpu = next((models / n for n in ("gpu_int8", "fp16") if _complete_pack(models / n)), None)
+        if gpu and _complete_pack(gpu):
+            asr = ASR(gpu, device="cuda", threads=threads)
+            if asr.device == "CUDAExecutionProvider":
+                return asr
+            if selected == models or _complete_pack(selected / "int8"):
+                print("CUDA를 쓸 수 없어 CPU int8 모델로 전환합니다.", file=sys.stderr)
+    if _complete_pack(selected / "int8"):
+        models = selected
+    if not _complete_pack(models / "int8"):
+        raise FileNotFoundError("원본 모델이 없습니다. 설정 → 모델에서 받거나 setup.cmd 를 실행하세요.")
+    if selected != models and _complete_pack(selected / "gpu_int8"):
+        print("선택한 내 모델은 GPU 전용이라 현재 장치에서는 원본 int8 모델을 사용합니다.", file=sys.stderr)
     return ASR(models / "int8", device="dml" if device == "dml" else "cpu", threads=threads)
 
 

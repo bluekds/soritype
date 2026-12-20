@@ -14,12 +14,45 @@ fn footer_tracks_running_engine() {
     m.engine_ready(true);
     assert_eq!(
         m.footer(),
-        format!("soritype {VERSION} · Cohere 표준 · 음성 인식: GPU")
+        format!("soritype {VERSION} · 표준 · 원본 · 음성 인식: GPU")
     );
     m.restarting = Some(false);
     assert!(m.footer().ends_with("음성 인식: GPU"));
     m.engine_ready(false);
     assert!(m.footer().ends_with("음성 인식: CPU"));
+}
+
+#[test]
+fn model_names_and_local_source() {
+    use soritype::config::ModelSize;
+    let mut m = SettingsModel::default();
+    m.entries.push(soritype::catalog::Entry {
+        id: "m1".into(),
+        name: "강의 v2".into(),
+        source: "example/lecture @ v2".into(),
+    });
+    let (labels, _) = m.combo(SIZE, 0).unwrap();
+    assert_eq!(
+        labels,
+        ["표준 · 원본", "경량", "초경량", "내 모델 · 강의 v2"]
+    );
+    for size in [ModelSize::Light, ModelSize::Tiny, ModelSize::Standard] {
+        m.values.model_size = size;
+        assert_eq!(m.description(), labels[size as usize]);
+        assert!(m.source_label().is_empty());
+    }
+    m.values.custom_model = Some("m1".into());
+    m.engine_ready(true);
+    assert_eq!(m.description(), labels[3]);
+    assert_eq!(
+        m.footer(),
+        format!("soritype {VERSION} · 내 모델 · 강의 v2 · 음성 인식: GPU")
+    );
+    assert_eq!(m.source_label(), "Hugging Face example/lecture · v2");
+    assert!(!m.diagnostic_text().contains("lecture"));
+    assert!(!m.diagnostic_text().contains("강의"));
+    m.entries[0].source = "Local model".into();
+    assert_eq!(m.source_label(), "폴더 또는 ZIP에서 추가");
 }
 
 #[test]

@@ -15,7 +15,7 @@ pub(super) const RETRY: &str = "GPU 준비 안 됨 · 다시 시도";
 fn offer(d: Device) -> String {
     offer_for(d, ModelSize::Standard, true)
 }
-fn offer_for(d: Device, size: ModelSize, runtime: bool) -> String {
+pub(super) fn offer_for(d: Device, size: ModelSize, runtime: bool) -> String {
     if size != ModelSize::Standard {
         return format!(
             "{} · {} MB 받기",
@@ -61,9 +61,13 @@ fn download(
 #[derive(Default)]
 pub(crate) struct Plan {
     pub size: ModelSize,
+    pub library: PathBuf,
+    pub target_id: Option<String>,
+    pub(super) import_checks: Vec<crate::update::verify::ImportCheck>,
+    pub active_id: Option<String>,
     pub pending: Option<ModelSize>,
     pub confirmed_device: Option<Device>,
-    pub previous_saved: Option<ModelSize>,
+    pub previous_saved: Option<(ModelSize, Option<String>)>,
     preferred: Option<String>,
     pub upgrade: bool,
     pub driver: Option<gpu::Driver>,
@@ -74,9 +78,8 @@ pub(crate) struct Plan {
     pub managed: bool,
     pub auto: bool,
     pub label: String,
-    pub models: PathBuf,
     pub cancel: Option<Cancel>,
-    worker: Option<std::thread::JoinHandle<()>>,
+    pub(super) worker: Option<std::thread::JoinHandle<()>>,
     pub quitting: bool,
 }
 impl Drop for Plan {
@@ -91,20 +94,30 @@ impl Drop for Plan {
 }
 impl Plan {
     pub fn startup(c: &mut Cli, base: &Path, bus: &Bus, stop: &Cancel) -> Result<Self> {
-        if c.model.is_some() || c.runtime.is_some() {
+        let preferred = c.device.clone();
+        let library = c.models.clone();
+        c.models = crate::catalog::root(&library, c.custom_model.as_deref());
+        let conflict = c
+            .custom_model
+            .as_ref()
+            .and_then(|_| crate::catalog::select_device(&mut c.device, &c.models).err());
+        if conflict.is_none() && (c.model.is_some() || c.runtime.is_some()) {
             if let Some(message) = crate::console::custom_runtime(c, base)? {
                 bus.post(UiEvent::Warning(message.into()));
             }
             return Ok(Self::default());
         }
         let mut plan = Self {
+            library,
+            active_id: c.custom_model.clone(),
+            target_id: None,
+            import_checks: Vec::new(),
             size: c.size(),
             pending: None,
             confirmed_device: None,
             previous_saved: None,
-            preferred: c.device.clone(),
+            preferred,
             managed: true,
-            models: c.models.clone(),
             upgrade: false,
             driver: None,
             using_gpu: false,
@@ -117,6 +130,12 @@ impl Plan {
             worker: None,
             quitting: false,
         };
+        if let Some(error) = conflict {
+            plan.label = error.to_string();
+            plan.cpu = c.device.as_deref() != Some("cuda");
+            plan.recovery = true;
+            return Ok(plan);
+        }
         if plan.size != ModelSize::Standard {
             c.device = Some("cpu".into());
             plan.cpu = true;
@@ -235,6 +254,13 @@ impl Plan {
                 plan.consent = true;
             }
         }
+        if !want_gpu
+            && crate::runtime::CUDA_SUPPORTED
+            && c.custom_model.is_some()
+            && models::valid(&c.models, Device::Cuda)
+        {
+            plan.driver = Some(cache.driver());
+        }
         if cache.save(root).is_err() {
             bus.post(UiEvent::Warning(
                 "모델 검증 기록을 저장하지 못했습니다.".into(),
@@ -258,6 +284,16 @@ impl Plan {
                 }
             }
         }
+        if c.custom_model.is_some() {
+            if !gpu_current && cpu && !models::valid(&c.models, Device::Cuda) {
+                plan.label.clear();
+                plan.consent = false;
+            }
+            if plan.recovery && (plan.cpu || !gpu_current) {
+                plan.label.clear();
+                plan.consent = false;
+            }
+        }
         Ok(plan)
     }
     pub fn begin(&mut self, base: PathBuf, bus: Bus, device: Device, button: bool) {
@@ -266,11 +302,18 @@ impl Plan {
         }
         let token = Cancel::default();
         self.cancel = Some(token.clone());
-        let models = self.models.clone();
+        let custom = if self.pending.is_some() {
+            self.target_id.as_deref()
+        } else {
+            self.active_id.as_deref()
+        };
+        let models = crate::catalog::root(&self.library, custom);
+        let personal = custom.is_some();
         let size = self.pending.unwrap_or(self.size);
         let upgrade = self.pending.is_none() && button && self.upgrade;
         let switching = self.pending.is_some();
-        let preferred = self.preferred.clone();
+        let mut preferred = self.preferred.clone();
+        let checks = std::mem::take(&mut self.import_checks);
         let confirmed = self.confirmed_device.take();
         let consent = button
             && if switching {
@@ -299,6 +342,13 @@ impl Plan {
                     last = pct;
                 }
             };
+            if personal
+                && switching
+                && let Err(e) = crate::catalog::select_device(&mut preferred, &models)
+            {
+                bus.post(UiEvent::Prepared(device, Err(e)));
+                return;
+            }
             let device = if switching {
                 confirmed
                     .unwrap_or_else(|| switch_device(size, preferred.as_deref(), &models, &base))
@@ -311,6 +361,7 @@ impl Plan {
                     d.check()?;
                 }
                 if upgrade || !models::valid_for(&models, device, size) {
+                    ensure!(!personal, "해당 장치용 내 모델이 없습니다");
                     ensure!(
                         size != ModelSize::Standard
                             || !models::custom(&models.join(device.folder())),
@@ -324,6 +375,13 @@ impl Plan {
                         )))
                     }
                     download(&base, &models, device, size, token.clone(), &mut progress)?;
+                } else if personal
+                    && switching
+                    && checks
+                        .iter()
+                        .any(|check| check.matches(&base, &models, device))
+                {
+                    return token.check();
                 } else if device == Device::Cuda {
                     gpu::prepare(&base, &models, consent, token.clone(), &mut progress)?;
                 } else {
@@ -438,6 +496,50 @@ fn missing_small_model_is_cpu_recovery() -> Result<()> {
                 Device::Cuda
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn explicit_personal_device_conflict() -> Result<()> {
+    let tmp = archive::Stage::new(&std::env::temp_dir())?;
+    let bus = Bus {
+        hwnd: 0,
+        tx: unbounded().0,
+    };
+    for (requested, pack) in [("cpu", "gpu_int8"), ("cuda", "int8")] {
+        let mut c = Cli::parse(["--device".into(), requested.into()], &tmp.0)?;
+        c.custom_model = Some("m1".into());
+        let root = c.models.join("custom/m1");
+        let p = root.join(pack);
+        std::fs::create_dir_all(&p)?;
+        for file in [
+            "encoder.onnx",
+            "decoder.onnx",
+            "mel_filters.npy",
+            "vocab.json",
+            "SOURCE.txt",
+        ] {
+            std::fs::write(p.join(file), "x")?;
+        }
+        let mut auto = None;
+        let choice = crate::catalog::select_device(&mut auto, &root);
+        if pack == "gpu_int8" && !crate::runtime::CUDA_SUPPORTED {
+            assert!(choice.is_err());
+        } else {
+            choice?;
+            assert_eq!(
+                auto.as_deref(),
+                Some(if requested == "cpu" { "cuda" } else { "cpu" })
+            );
+        }
+        let error = crate::catalog::select_device(&mut c.device, &root).unwrap_err();
+        assert!(error.to_string().contains(requested));
+        let plan = Plan::startup(&mut c, &tmp.0, &bus, &Cancel::default())?;
+        assert!(plan.recovery && !plan.consent && plan.label.contains("자동 실행"));
+        assert_eq!(plan.label, error.to_string());
+        assert_eq!(c.device.as_deref(), Some(requested));
+        std::fs::remove_dir_all(p)?;
     }
     Ok(())
 }

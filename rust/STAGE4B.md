@@ -492,3 +492,23 @@ clippy --locked --all-targets의 기본 기능과 --all-features 모두 -D warni
 | soritype-portable-1.8.0-x64.zip | 12926646 | 9CDBE2902C5EBA6C0C3B6501E0B5EFE851F6D86C127E72EAA0C4FB30977C24B7 |
 | soritype-setup-1.8.0.exe | 20910558 | 06203E5140A85C25099220520BAD51930D02FFC9A721E56C79A9B2827DCA18DC |
 | soritype-update-1.8.0.exe | 20909488 | 3BF47C25980327CD3275239FF92A8DA7FB7C268C43A91B82301CFE2308462EE1 |
+
+## 1.9.0 모델 관리
+
+- 탭 204에서 원본과 개인 모델을 고른다. 폴더 이름은 m과 숫자만 사용하고 표시 이름과 출처는 model.json에 둔다. settings.json의 custom_model과 model_size를 한 번에 저장한다. 재시작 실패 시 두 값 모두 복원한다. 1.8.0의 Settings::parse는 아는 키만 읽는다.
+- 시작 전에 SOURCE.txt의 저장소와 revision별로 묶는다. Local model은 내 모델로 묶고 이름이 겹치면 번호를 붙인다. 기존 표준 사용자의 선호 장치 팩만 선택한다. setup으로 명시적으로 추가한 모델은 다음 실행에서 선택한다. --runtime만 지정한 경우에도 저장한 개인 모델 경로를 적용한 뒤 지정한 DLL을 사용한다. .migration.json을 먼저 게시하고 디렉터리를 rename한다. 설정 저장 뒤에만 기록을 지우므로 재실행 시 같은 id로 이어 간다. setup과 직접 실행한 개인 --fetch는 .pending- 아래 준비하고 다음 시작 때 등록한다.
+- 설정 창 추가는 같은 볼륨에서 준비한다. 장치별 팩에 기존 압축 검사와 알려진 음성 정답 시험을 적용한 뒤 모델 전체를 게시한다. 각 모델에 VAD를 복사해 기존 엔진과 설치기 검사를 함께 사용한다. 토큰은 HTTPS HF 동일 출처 안에서만 유지하고 진단에는 출처 종류만 쓴다.
+- tests/catalog.rs에서 이전, 중단 복구, 선택과 삭제, CLI 우선순위 및 FLEURS 토큰 일치(무거운 시험)를 확인한다. http_fixture는 로컬 TLS 서버로 인증 범위와 해시 오류를 검증한다. settings_win32는 새 탭, 추가 창, 고대비와 768p를 숨김 창에서 검사한다. installer/test-logic.ps1은 가짜 모델로 보존과 제거를 검사한다.
+
+cargo test --locked에서 122개 통과, 19개 기본 제외. catalog는 기본 제외된 모델 이전 후 음성 인식 시험까지 10개가 통과했다. measure 기능의 settings_win32 숨김 창 시험에서 96·120·144·192 DPI 모두 잘림 0건, 반복 전후 GDI/USER 23/7로 동일했다. BMP 58장을 저장했다.
+
+clippy --locked --all-targets는 기본 기능과 --all-features 모두 -D warnings로 통과했다. fmt --check, cargo check --locked --target aarch64-pc-windows-msvc, installer/test-logic.ps1도 통과했다. installer/test-portable.ps1은 a14에서 3회 연속 통과했다. 실제 설치·업데이트와 ARM64 기기 시험은 별도다.
+
+작업 폴더의 .cache/tmp/armbuild/a14와 b14에 1.9.0을 -Arch both로 두 번 빌드했다. 네 파일 모두 바이트 단위로 일치했다(a14=b14). 두 ZIP의 크기와 SHA-256은 installer/portable.json과 일치했고 Moonshine 라이선스는 원문과 같았다. check-packages.py는 양쪽에서 각각 portable x64 25개, ARM64 24개, setup 36개, update 34개를 확인했다. 모델 관리 기능은 기존 실행 파일과 설치 스크립트에 포함되어 1.8.0(a13)과 파일 목록이 같다.
+
+| 파일 | 바이트 | SHA-256 |
+|---|---:|---|
+| soritype-portable-1.9.0-arm64.zip | 12453185 | 76FAB2810F1B04A3651678A13A6AF79EDCC369B22DC869E4B4C3E6E76B6B845A |
+| soritype-portable-1.9.0-x64.zip | 13026457 | 295EB60F28998E8A3BE4728D7609653AC0617E934B94499A1FB8D9F5618BF9BB |
+| soritype-setup-1.9.0.exe | 21073023 | B39F315AD13BB0511EE03F182DC2D83C8144CB6DE16A338474C215E0716D6412 |
+| soritype-update-1.9.0.exe | 21071922 | 455B18A4CE9872035CF73AA7DA26F771C6F311B96F85436690328C550FF4BA42 |

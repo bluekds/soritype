@@ -8,22 +8,21 @@
 
 ```powershell
 $w=$PWD.Path
+$env:CUDA_CACHE_DISABLE=1
 $t="$w\.cache\tmp"
 $env:TEMP=$env:TMP=$t
-$env:CARGO_TARGET_DIR="$t\soritype-target"
-Set-Location "$w\dist\soritype"
+$env:CARGO_TARGET_DIR="$t\target190-rel"
+Set-Location "$w\.wt\soritype190"
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\test-logic.ps1
-foreach($id in 'a13','b13'){
-  $env:TEMP=$env:TMP=[IO.Directory]::CreateDirectory("$t\armbuild\iso-$id").FullName
+foreach($id in 'a14','b14'){
   $dir="$t\armbuild\$id"
   powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Out $dir
   if($LASTEXITCODE){throw 'build'}
-  & "$env:ProgramFiles\Git\bin\bash.exe" "$w/scripts/run.sh" "$PWD/installer/check-packages.py" $dir 1.8.0
+  & "$env:ProgramFiles\Git\bin\bash.exe" "$w/scripts/run.sh" "$PWD/installer/check-packages.py" $dir 1.9.0
   if($LASTEXITCODE){throw 'package check'}
   Get-FileHash "$dir\soritype-*"
 }
-$env:TEMP=$env:TMP=$t
-powershell -NoProfile -ExecutionPolicy Bypass -File rust\tests\snap-kit.ps1 -Packages "$t\armbuild\a13"
+powershell -NoProfile -ExecutionPolicy Bypass -File rust\tests\snap-kit.ps1 -Packages "$t\armbuild\a14"
 ```
 
 release 시험이 일반 빌드 경로의 exe를 바꿀 수 있으므로 cargo test --release 뒤에는 build-release.ps1을 다시 거쳐 smoke를 실행한다. 두 타깃 모두 정적 CRT·경로 치환·/Brepro·PDB 파일명 처리와 금지 문자열 검사, dumpbin /headers 검사를 적용한다. 패키징 중 모든 exe·DLL의 PE machine을 직접 검사한다. check-packages.py는 portable의 바이트를 다시 검사하고 Inno 내부의 임시 이름·설치 경로·크기·SHA-256 레코드를 payload-아키텍처.json과 대조한다. IsArm64 조건에 연결된 파일과 자체 시험용 임시 파일의 데이터 인덱스까지 비교한다. x64 ZIP에 ARM64 PortAudio를 넣은 오류 주입 시험은 machine 검사에서 거부됐다.
@@ -60,14 +59,14 @@ ORT 코어와 shared의 dumpbin /dependents에 따라 ARM64 VC143.CRT에서 msvc
 
 ## 빌드 결과와 검증 범위
 
-작업 폴더의 .cache/tmp/armbuild/a13와 b13에서 1.8.0을 -Arch both로 두 차례 빌드했다. 네 파일은 각각 바이트까지 일치했다. portable.json은 a13와 일치하며 양쪽 ZIP의 Moonshine 라이선스도 원문과 같다. check-packages.py에서 x64 25개, ARM64 24개, setup 36개, update 34개를 확인했다.
+작업 폴더의 .cache/tmp/armbuild/a14와 b14에 1.9.0을 -Arch both로 두 번 빌드했다. 네 파일 모두 바이트 단위로 일치했다(a14=b14). 두 ZIP의 크기와 SHA-256은 installer/portable.json과 일치했고 Moonshine 라이선스는 원문과 같았다. check-packages.py는 양쪽에서 각각 portable x64 25개, ARM64 24개, setup 36개, update 34개를 확인했다. 모델 관리 기능은 기존 실행 파일과 설치 스크립트에 포함되어 1.8.0(a13)과 파일 목록이 같다.
 
 | 파일 | 바이트 | SHA-256 |
 |---|---:|---|
-| soritype-portable-1.8.0-arm64.zip | 12362386 | 4A148C078B499EC7C1F98403768F8E03A8270DC801435EA526464BD2254BC92B |
-| soritype-portable-1.8.0-x64.zip | 12926646 | 9CDBE2902C5EBA6C0C3B6501E0B5EFE851F6D86C127E72EAA0C4FB30977C24B7 |
-| soritype-setup-1.8.0.exe | 20910558 | 06203E5140A85C25099220520BAD51930D02FFC9A721E56C79A9B2827DCA18DC |
-| soritype-update-1.8.0.exe | 20909488 | 3BF47C25980327CD3275239FF92A8DA7FB7C268C43A91B82301CFE2308462EE1 |
+| soritype-portable-1.9.0-arm64.zip | 12453185 | 76FAB2810F1B04A3651678A13A6AF79EDCC369B22DC869E4B4C3E6E76B6B845A |
+| soritype-portable-1.9.0-x64.zip | 13026457 | 295EB60F28998E8A3BE4728D7609653AC0617E934B94499A1FB8D9F5618BF9BB |
+| soritype-setup-1.9.0.exe | 21073023 | B39F315AD13BB0511EE03F182DC2D83C8144CB6DE16A338474C215E0716D6412 |
+| soritype-update-1.9.0.exe | 21071922 | 455B18A4CE9872035CF73AA7DA26F771C6F311B96F85436690328C550FF4BA42 |
 
 x64의 ORT는 기존 PyPI onnxruntime_gpu 1.32.0 cp312 win_amd64에서 가져온 CPU용 코어와 shared, PortAudio는 sounddevice 0.5.6 비 ASIO 파일이다. ARM64는 위 두 wheel을 사용했다. VC는 양쪽 모두 VS 2022 Redist 14.44.35112 Microsoft.VC143.CRT의 파일 버전 14.44.35208.0이다. ARM64 VC 파일은 dumpbin에서 AA64 ARM64X로 표시된다.
 

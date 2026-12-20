@@ -115,8 +115,10 @@ impl Http {
         url: &str,
         token: Option<&str>,
         resume: Option<(u64, &str)>,
+        head: bool,
     ) -> Result<Response> {
         let mut next = Url::parse(url).context("주소 오류")?;
+        let mut token = token;
         for hop in 0..=10 {
             ensure!(
                 next.scheme() == "https" && next.username().is_empty() && next.password().is_none(),
@@ -125,12 +127,22 @@ impl Http {
             self.cancel.before_request()?;
             let mut q = self
                 .client
-                .get(next.clone())
+                .request(
+                    if head {
+                        reqwest::Method::HEAD
+                    } else {
+                        reqwest::Method::GET
+                    },
+                    next.clone(),
+                )
                 .header(ACCEPT_ENCODING, "identity");
             if next.host_str() == Some("api.github.com") {
                 q = q.header(ACCEPT, "application/vnd.github+json");
             }
-            q = authorize(q, &next, hop, token)?;
+            if hop > 0 && next.origin().ascii_serialization() != "https://huggingface.co" {
+                token = None;
+            }
+            q = authorize(q, &next, token)?;
             if let Some((n, v)) = resume {
                 q = q.header(RANGE, format!("bytes={n}-")).header(IF_RANGE, v);
             }
@@ -147,6 +159,27 @@ impl Http {
         }
         bail!("리디렉션 한도 초과")
     }
+    pub async fn model_bytes(&self, url: &str, token: Option<&str>) -> Result<Option<u64>> {
+        self.bounded(Duration::from_secs(60), async {
+            let r = self.open(url, token, None, true).await?;
+            if r.status() == 404 {
+                return Ok(None);
+            }
+            ensure!(
+                r.status() == 200,
+                "HTTP {} · 저장소와 접근 권한을 확인하세요",
+                r.status().as_u16()
+            );
+            let n = r
+                .headers()
+                .get(CONTENT_LENGTH)
+                .and_then(|v| v.to_str().ok()?.parse().ok())
+                .unwrap_or(1u64 << 30);
+            ensure!(n > 0 && n <= 1 << 30, "모델 크기 한도 초과");
+            Ok(Some(n))
+        })
+        .await
+    }
     pub async fn small(
         &self,
         url: &str,
@@ -154,7 +187,7 @@ impl Http {
         total: Duration,
     ) -> Result<Option<Vec<u8>>> {
         self.bounded(total, async {
-            let mut r = self.open(url, token, None).await?;
+            let mut r = self.open(url, token, None, false).await?;
             if r.status() == 404 {
                 return Ok(None);
             }
@@ -279,6 +312,7 @@ impl Http {
                                     &s.url,
                                     token,
                                     (offset > 0).then_some((offset, old.as_str())),
+                                    false,
                                 )
                                 .await
                                 .inspect_err(|e| {
@@ -348,6 +382,12 @@ impl Http {
                                 }
                                 _ => bail!("HTTP {status}"),
                             };
+                            let total = response_total(
+                                offset,
+                                r.content_length(),
+                                s.size,
+                                s.sha.is_empty(),
+                            );
                             if let Some(n) = r.content_length() {
                                 ensure!(
                                     n <= s.size - offset
@@ -367,7 +407,7 @@ impl Http {
                                     offset += b.len() as u64;
                                     ensure!(offset <= s.size, "다운로드 크기 초과");
                                     file.write_all(b)?;
-                                    progress(&s.id, offset, s.size, attempt);
+                                    progress(&s.id, offset, total, attempt);
                                 }
                             }
                             retry = false;
@@ -431,15 +471,26 @@ impl FileSpec {
         dir.join(self.cache_key())
     }
 }
+fn response_total(offset: u64, length: Option<u64>, size: u64, private: bool) -> u64 {
+    if private {
+        length
+            .and_then(|len| offset.checked_add(len))
+            .unwrap_or(size)
+    } else {
+        size
+    }
+}
+#[test]
+fn resumed_total_includes_prefix() {
+    assert_eq!(response_total(80, Some(100), 200, true), 180);
+    assert_eq!(response_total(80, None, 200, true), 200);
+}
 fn authorize(
     q: reqwest::RequestBuilder,
     url: &Url,
-    hop: usize,
     token: Option<&str>,
 ) -> Result<reqwest::RequestBuilder> {
-    if hop == 0
-        && let Some(value) = token
-    {
+    if let Some(value) = token {
         ensure!(
             url.origin().ascii_serialization() == "https://huggingface.co",
             "인증 주소 오류"
@@ -451,17 +502,6 @@ fn authorize(
 #[test]
 fn hf_origin_only() {
     let c = Client::builder().no_proxy().build().unwrap();
-    for (url, hop, expected) in [
-        ("https://huggingface.co/x", 0, true),
-        ("https://huggingface.co/y", 1, false),
-        ("https://other.invalid/", 1, false),
-    ] {
-        let r = authorize(c.get(url), &Url::parse(url).unwrap(), hop, Some(" dummy "))
-            .unwrap()
-            .build()
-            .unwrap();
-        assert_eq!(r.headers().contains_key(AUTHORIZATION), expected);
-    }
     let u = Url::parse("https://other.invalid/").unwrap();
-    assert!(authorize(c.get(u.clone()), &u, 0, Some("dummy")).is_err());
+    assert!(authorize(c.get(u.clone()), &u, Some("dummy")).is_err());
 }

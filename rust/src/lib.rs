@@ -5,6 +5,7 @@ compile_error!(
 
 pub mod answer;
 pub mod audio;
+pub mod catalog;
 pub mod clean;
 pub mod config;
 pub mod console;

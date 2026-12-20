@@ -110,6 +110,7 @@ impl ModelSize {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub model_size: ModelSize,
+    pub custom_model: Option<String>,
     pub keys: Vec<u8>,
     pub toggle: Chord,
     pub keyboard: Keyboard,
@@ -125,6 +126,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             model_size: ModelSize::Standard,
+            custom_model: None,
             keys: group(163),
             toggle: vec![group(163), group(91)],
             keyboard: Keyboard::Auto,
@@ -247,7 +249,10 @@ impl Settings {
             Field::Clean => self.clean = current.clean,
             Field::Space => self.space = current.space,
             Field::Updates => self.update_check = current.update_check,
-            Field::ModelSize => self.model_size = current.model_size,
+            Field::ModelSize => {
+                self.model_size = current.model_size;
+                self.custom_model.clone_from(&current.custom_model);
+            }
             Field::Mic => self.mic = current.mic.clone(),
         }
     }
@@ -275,6 +280,10 @@ impl Settings {
             Some("noup") => Keyboard::NoUp,
             _ => Keyboard::Auto,
         };
+        st.custom_model = v["custom_model"]
+            .as_str()
+            .filter(|s| crate::catalog::valid_id(s))
+            .map(str::to_owned);
         st.model_size = v["model_size"]
             .as_str()
             .and_then(|s| ModelSize::parse(s).ok())
@@ -350,7 +359,7 @@ impl Settings {
             Keyboard::Normal => "normal",
             Keyboard::NoUp => "noup",
         };
-        let v = json!({"model_size":self.model_size,"keys":self.keys,"toggle":self.toggle,"keyboard":mode,"typing":self.typing,"space":self.space,"clean":self.clean,"mic":self.mic,"update_check":self.update_check,"update_checked":self.update_checked,"update_notified":self.update_notified});
+        let v = json!({"custom_model":self.custom_model,"model_size":self.model_size,"keys":self.keys,"toggle":self.toggle,"keyboard":mode,"typing":self.typing,"space":self.space,"clean":self.clean,"mic":self.mic,"update_check":self.update_check,"update_checked":self.update_checked,"update_notified":self.update_notified});
         Self::write_json(path, v)
     }
     fn write_json(path: &Path, v: serde_json::Value) -> Result<()> {
@@ -381,6 +390,7 @@ pub struct Cli {
     pub autostart: Option<bool>,
     pub device: Option<String>,
     pub model_size: Option<ModelSize>,
+    pub custom_model: Option<String>,
     pub model: Option<PathBuf>,
     pub threads: usize,
     pub mic: Option<i32>,
@@ -453,13 +463,21 @@ impl Cli {
     }
     pub fn resolve_size(&mut self) {
         if self.model.is_none() && self.model_size.is_none() {
-            self.model_size = Some(Settings::load(&self.settings).model_size);
+            let saved = Settings::load(&self.settings);
+            self.model_size = Some(saved.model_size);
+            self.custom_model = saved
+                .custom_model
+                .filter(|id| crate::catalog::entry(&self.models, id).is_ok());
+            if self.custom_model.is_some() {
+                self.model_size = Some(ModelSize::Standard);
+            }
         }
     }
     pub fn effective(&self, saved: &Settings) -> Settings {
         let mut s = saved.clone();
         if self.model_size.is_some() || self.model.is_some() {
             s.model_size = self.size();
+            s.custom_model.clone_from(&self.custom_model);
         }
         if let Some(keys) = &self.keys {
             s.keys = keys.clone()

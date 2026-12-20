@@ -11,7 +11,7 @@ fn handles() -> [u32; 2] {
         ]
     }
 }
-fn shot(h: HWND, path: &Path) -> Result<()> {
+pub(super) fn shot(h: HWND, path: &Path) -> Result<()> {
     unsafe {
         let mut r = RECT::default();
         GetWindowRect(h, &mut r);
@@ -170,7 +170,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
                 && (bounds.right - bounds.left) * 96 <= 1000 * dpi
         );
         ensure!(v.clipped.is_empty(), "dpi {dpi} clipped {:?}", v.clipped);
-        ensure!(SendMessageW(v.tabs, TCM_GETITEMCOUNT, 0, 0) == 4);
+        ensure!(SendMessageW(v.tabs, TCM_GETITEMCOUNT, 0, 0) == 5);
         for id in SIZE..=DEVICE {
             ensure!(
                 SendMessageW(v.controls[&id], CB_GETCURSEL, 0, 0) == 0,
@@ -193,7 +193,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         let paper = SendMessageW(v.pages[0], WM_CTLCOLORSTATIC, dc as _, label as _);
         ReleaseDC(hwnd, dc);
         ensure!(button != 0 && paper != 0);
-        for i in 0..4 {
+        for i in 0..5 {
             v.select(i);
             RedrawWindow(
                 hwnd,
@@ -217,7 +217,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
             key.wParam = 9;
             m.tab = 0;
             v.select(0);
-            for (shift, expected) in [(true, 3), (false, 0), (false, 1)] {
+            for (shift, expected) in [(true, 4), (false, 0), (false, 1)] {
                 ensure!(v.shortcut(&mut m, &key, true, shift, Default::default()));
                 ensure!(SendMessageW(v.tabs, TCM_GETCURSEL, 0, 0) == expected);
             }
@@ -228,13 +228,14 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         m.capture = Some(true);
         ensure!(!v.shortcut(&mut m, &key, false, false, Default::default()));
         m.capture = None;
-        v.select(2);
+        v.select(4);
         m.gpu_task = "경량 모델 적용".into();
         v.sync(&m, 700);
-        check_page(&v, 2)?;
+        check_page(&v, 4)?;
         if let Some(dir) = out {
             shot(hwnd, &dir.join(format!("task-{dpi}.bmp")))?;
         }
+        v.select(2);
         let long = "회의실 원격 회의용 디지털 마이크 배열 USB Audio Device ".repeat(4);
         m.mics = vec![(0, long.clone())];
         m.values.mic = Some(long);
@@ -304,7 +305,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         m.update = UpdateState::Idle(None);
         v.sync(&m, 850);
         v.force_contrast(true);
-        for i in 0..4 {
+        for i in 0..5 {
             v.select(i);
             check_page(&v, i)?;
             if dpi == 96
@@ -319,7 +320,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         {
             for d in [96, 192, 120] {
                 v.rescale(d, bounds)?;
-                for i in 0..4 {
+                for i in 0..5 {
                     v.select(i);
                     check_page(&v, i)?;
                 }
@@ -355,8 +356,9 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         for (tab, ids) in [
             vec![HOLD, CAP_HOLD, TOGGLE, CAP_TOGGLE, KEYBOARD, CLOSE],
             vec![CLEAN, SPACE, TYPE, DICT, CLOSE],
-            vec![MIC, SIZE, DEVICE, AUTO, CLOSE],
+            vec![MIC, AUTO, 128, CLOSE],
             vec![UPDATES, 120, CLOSE],
+            vec![SIZE, DEVICE, 124, 125, 126, CLOSE],
         ]
         .iter()
         .enumerate()
@@ -420,6 +422,102 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         v.sync(&m, 1000);
         v.rescale(if dpi == 96 { 144 } else { 96 }, bounds)?;
         ensure!(hwnd == v.win.0 && IsWindowVisible(hwnd) == 0 && GetDpiForWindow(hwnd) > 0);
+        if dpi == 144
+            && let Some(dir) = out
+        {
+            v.rescale(144, bounds)?;
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                -16000,
+                -16000,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOZORDER,
+            );
+            v.select(4);
+            m.values.model_size = crate::config::ModelSize::Standard;
+            m.entries.push(crate::catalog::Entry {
+                id: "m1".into(),
+                name: "강의 v2".into(),
+                source: "example/lecture @ v2".into(),
+            });
+            m.values.custom_model = Some("m1".into());
+            m.gpu_task.clear();
+            m.gpu = true;
+            v.sync(&m, 1200);
+            check_page(&v, 4)?;
+            ensure!(SendMessageW(v.controls[&SIZE], CB_GETCURSEL, 0, 0) == 3);
+            ensure!(SendMessageW(v.controls[&DEVICE], CB_GETCURSEL, 0, 0) == 1); // running GPU
+            shot(hwnd, &dir.join("model-1080p-150.bmp"))?;
+            m.restarting = Some(true);
+            v.sync(&m, 1201);
+            ensure!(GetWindowLongW(v.controls[&DEVICE], GWL_STYLE) as u32 & WS_DISABLED != 0);
+            m.restarting = None;
+            v.sync(&m, 1202);
+            let remove = v.controls[&127];
+            ensure!(GetWindowLongW(remove, GWL_STYLE) as u32 & WS_DISABLED != 0);
+            ensure!(!m.diagnostic_text().contains("lecture"));
+            for state in ["folder", "download", "progress", "failed", "selected"] {
+                match state {
+                    "folder" => m.entries[0].source = "Local model".into(),
+                    "download" => {
+                        m.selected_id = None;
+                        m.select_size(ModelSize::Standard, "");
+                        m.offered_gpu = Some(true);
+                        m.gpu_task = super::provision::offer_for(
+                            crate::runtime::Device::Cuda,
+                            ModelSize::Standard,
+                            false,
+                        );
+                    }
+                    "progress" => {
+                        m.preparing = true;
+                        m.gpu_task = "gpu_int8 받는 중 42% · 취소".into();
+                    }
+                    "failed" => {
+                        m.preparing = false;
+                        m.discard_selection("");
+                        m.import_test_failed = true;
+                    }
+                    _ => {
+                        m.import_test_failed = false;
+                        m.values.custom_model = None;
+                        m.selected_id = Some("m1".into());
+                        m.select_size(ModelSize::Standard, "");
+                    }
+                }
+                v.sync(&m, 1300);
+                check_page(&v, 4)?;
+                ensure!(
+                    (GetWindowLongW(remove, GWL_STYLE) as u32 & WS_DISABLED == 0)
+                        == (state == "selected")
+                );
+                shot(hwnd, &dir.join(format!("model-{state}.bmp")))?;
+            }
+            m.values.custom_model = Some("m1".into());
+            m.entries[0].source = "example/lecture @ v2".into();
+            m.discard_selection("");
+            v.sync(&m, 1400);
+            let mut rect = RECT::default();
+            GetWindowRect(hwnd, &mut rect);
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                0,
+                0,
+                rect.right - rect.left,
+                708,
+                SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE,
+            );
+            v.resized_fixture();
+            v.select(4);
+            v.scroll(2);
+            shot(hwnd, &dir.join("model-768p-150.bmp"))?;
+            v.scroll(3);
+            ensure!(GetScrollPos(hwnd, SB_VERT) > 0);
+            shot(hwnd, &dir.join("model-768p-150-bottom.bmp"))?;
+        }
         let timers = [KillTimer(hwnd, 1), KillTimer(hwnd, 1)];
         ensure!(timers[0] != 0 && timers[1] == 0);
         drop(v);
@@ -463,6 +561,7 @@ pub fn verify() -> Result<()> {
     init()?;
     let out = capture_dir();
     fs::create_dir_all(&out)?;
+    super::picker::verify(&out)?;
     let id = std::process::id();
     let name = format!(r"Local\soritype_test_{id}");
     let _one = crate::win::Instance::claim(&name)?.context("first")?;

@@ -68,7 +68,7 @@ pub fn snapshot(d: &impl Desktop) -> Option<Items> {
     }
     Some(data)
 }
-fn utf16(text: &str) -> Vec<u8> {
+pub(crate) fn utf16(text: &str) -> Vec<u8> {
     text.encode_utf16()
         .chain([0])
         .flat_map(u16::to_le_bytes)

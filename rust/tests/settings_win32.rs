@@ -4,20 +4,42 @@
 fn hidden() -> anyhow::Result<()> {
     let out = soritype::ui::diagnostics::capture_dir();
     let mut files = vec!["overlay.bmp".to_string()];
+    files.extend(
+        [
+            "add-folder.bmp",
+            "add-zip.bmp",
+            "model-folder.bmp",
+            "model-selected.bmp",
+            "model-download.bmp",
+            "model-progress.bmp",
+            "model-failed.bmp",
+            "add-hub.bmp",
+            "add-login.bmp",
+        ]
+        .map(String::from),
+    );
     for dpi in [96, 120, 144, 192] {
         for state in ["task", "mic", "mic-bottom", "error"] {
             files.push(format!("{state}-{dpi}.bmp"));
         }
-        for i in 0..4 {
+        for i in 0..5 {
             files.push(format!("settings-{dpi}-{i}.bmp"));
         }
     }
-    for i in 0..4 {
+    for i in 0..5 {
         files.push(format!("contrast-{i}.bmp"));
     }
     for dpi in [96, 192, 120] {
         files.push(format!("move-{dpi}.bmp"));
     }
+    files.extend(
+        [
+            "model-1080p-150.bmp",
+            "model-768p-150.bmp",
+            "model-768p-150-bottom.bmp",
+        ]
+        .map(String::from),
+    );
     for file in &files {
         let path = out.join(file);
         if path.is_file() {

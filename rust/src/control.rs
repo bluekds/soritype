@@ -157,6 +157,7 @@ pub struct World {
     pub seconds: f64,
 }
 pub enum Command {
+    CancelCapture,
     Capture(bool),
     Keys(Vec<u8>),
     Chord(Chord),
@@ -269,6 +270,14 @@ impl Control {
     pub fn command(&mut self, cmd: Command, now: f64) -> Vec<Effect> {
         let mut out = vec![];
         let edit = match cmd {
+            Command::CancelCapture => {
+                if self.state == Capture {
+                    self.cap.clear();
+                    self.state = Idle;
+                    out.push(Status("capturecancel"));
+                }
+                return out;
+            }
             Command::Keyboard(k) => {
                 self.settings.keyboard = k;
                 Some(Field::Keyboard)
@@ -676,4 +685,18 @@ impl Control {
             .chain(self.settings.keys.iter().copied())
             .chain(MODS)
     }
+}
+
+#[test]
+fn cancel_only_shortcut_capture() {
+    let mut c = Control::default();
+    c.command(Command::Capture(true), 0.);
+    assert_eq!(
+        c.command(Command::CancelCapture, 0.),
+        vec![Status("capturecancel")]
+    );
+    assert_eq!(c.state, Idle);
+    c.state = Recording;
+    assert!(c.command(Command::CancelCapture, 0.).is_empty());
+    assert_eq!(c.state, Recording);
 }
