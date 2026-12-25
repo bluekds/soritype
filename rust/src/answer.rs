@@ -47,7 +47,7 @@ pub fn measure(engine: &mut Engine) -> Result<f64> {
 pub fn validate(rate: f64) -> Result<()> {
     ensure!(
         rate <= 0.20,
-        "음성 인식 자체 시험에서 결과가 틀렸습니다 (CER {rate:.4}). 모델과 장치 호환성을 확인하세요."
+        crate::text::speech_test_failed_cer_check_model(rate)
     );
     Ok(())
 }

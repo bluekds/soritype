@@ -54,7 +54,7 @@ pub struct Instance(HANDLE);
 impl Instance {
     pub fn acquire() -> Result<Self> {
         Self::claim(r"Local\voice_asr_dictate")?
-            .ok_or_else(|| anyhow::anyhow!("이미 실행 중입니다. 기존 soritype를 종료하세요."))
+            .ok_or_else(|| anyhow::anyhow!(crate::text::quit_the_running_instance_of_soritype()))
     }
     pub fn claim(name: &str) -> Result<Option<Self>> {
         unsafe {

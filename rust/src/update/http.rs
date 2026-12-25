@@ -39,7 +39,7 @@ impl Cancel {
         self.0.store(true, Ordering::Release);
     }
     pub fn check(&self) -> Result<()> {
-        ensure!(!self.0.load(Ordering::Acquire), "취소했습니다");
+        ensure!(!self.0.load(Ordering::Acquire), crate::text::canceled());
         Ok(())
     }
 }
@@ -108,7 +108,7 @@ impl Http {
                 sleep(Duration::from_millis(100)).await;
             }
         };
-        tokio::select! {biased;result=watch=>result,r=timeout(duration,task)=>r.context("응답이 너무 늦습니다")?}
+        tokio::select! {biased;result=watch=>result,r=timeout(duration,task)=>r.context(crate::text::response_timed_out())?}
     }
     async fn open(
         &self,
@@ -117,12 +117,12 @@ impl Http {
         resume: Option<(u64, &str)>,
         head: bool,
     ) -> Result<Response> {
-        let mut next = Url::parse(url).context("주소 오류")?;
+        let mut next = Url::parse(url).context(crate::text::invalid_url())?;
         let mut token = token;
         for hop in 0..=10 {
             ensure!(
                 next.scheme() == "https" && next.username().is_empty() && next.password().is_none(),
-                "HTTPS 주소만 허용합니다"
+                crate::text::https_required()
             );
             self.cancel.before_request()?;
             let mut q = self
@@ -153,11 +153,11 @@ impl Http {
             next = next.join(
                 r.headers()
                     .get(LOCATION)
-                    .context("이동 주소 없음")?
+                    .context(crate::text::missing_redirect_url())?
                     .to_str()?,
             )?;
         }
-        bail!("리디렉션 한도 초과")
+        bail!(crate::text::too_many_redirects())
     }
     pub async fn model_bytes(&self, url: &str, token: Option<&str>) -> Result<Option<u64>> {
         self.bounded(Duration::from_secs(60), async {
@@ -167,15 +167,14 @@ impl Http {
             }
             ensure!(
                 r.status() == 200,
-                "HTTP {} · 저장소와 접근 권한을 확인하세요",
-                r.status().as_u16()
+                crate::text::UpdateDetail::Http(r.status().as_u16())
             );
             let n = r
                 .headers()
                 .get(CONTENT_LENGTH)
                 .and_then(|v| v.to_str().ok()?.parse().ok())
                 .unwrap_or(1u64 << 30);
-            ensure!(n > 0 && n <= 1 << 30, "모델 크기 한도 초과");
+            ensure!(n > 0 && n <= 1 << 30, crate::text::model_too_large());
             Ok(Some(n))
         })
         .await
@@ -194,11 +193,14 @@ impl Http {
             ensure!(r.status() == 200, "HTTP {}", r.status());
             ensure!(
                 r.content_length().is_none_or(|n| n <= 8 * MIB),
-                "응답이 너무 큽니다"
+                crate::text::response_too_large()
             );
             let mut out = Vec::new();
             while let Some(b) = r.chunk().await.map_err(|e| e.without_url())? {
-                ensure!(out.len() + b.len() <= 8 << 20, "응답이 너무 큽니다");
+                ensure!(
+                    out.len() + b.len() <= 8 << 20,
+                    crate::text::response_too_large()
+                );
                 out.extend(b);
             }
             Ok(Some(out))
@@ -250,7 +252,7 @@ impl Http {
             self.fetch(spec, dir, None, false, &mut report).await
         })
         .await
-        .context("파일 시간 초과")??;
+        .context(crate::text::file_timed_out())??;
         progress(&spec.id, spec.size, spec.size, last_attempt);
         Ok(path)
     }
@@ -339,7 +341,7 @@ impl Http {
                                 if !matches(&part, s.size, &s.sha) {
                                     reset();
                                     retry = true;
-                                    bail!("이어받기 위치 오류");
+                                    bail!(crate::text::invalid_resume_position());
                                 }
                                 return Ok(());
                             }
@@ -359,7 +361,7 @@ impl Http {
                                     {
                                         reset();
                                         retry = true;
-                                        bail!("이어받기 응답 오류");
+                                        bail!(crate::text::invalid_resume_response());
                                     }
                                     // Never append to a pre-existing hard link.
                                     let f = OpenOptions::new().append(true).open(&part)?;
@@ -392,7 +394,7 @@ impl Http {
                                 ensure!(
                                     n <= s.size - offset
                                         && (s.sha.is_empty() || n == s.size - offset),
-                                    "응답 길이 오류"
+                                    crate::text::invalid_response_length()
                                 );
                             }
                             loop {
@@ -405,7 +407,7 @@ impl Http {
                                 for b in chunk.chunks(65536) {
                                     self.cancel.check()?;
                                     offset += b.len() as u64;
-                                    ensure!(offset <= s.size, "다운로드 크기 초과");
+                                    ensure!(offset <= s.size, crate::text::download_too_large());
                                     file.write_all(b)?;
                                     progress(&s.id, offset, total, attempt);
                                 }
@@ -415,7 +417,7 @@ impl Http {
                             drop(file);
                             ensure!(
                                 offset > 0 && (s.sha.is_empty() || offset == s.size),
-                                "다운로드 길이 오류"
+                                crate::text::incorrect_download_length()
                             );
                             if !s.sha.is_empty() && !matches(&part, s.size, &s.sha) {
                                 reset();
@@ -460,7 +462,7 @@ impl FileSpec {
                 .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
                 && !self.id.starts_with('.')
                 && self.sha.bytes().all(|b| b.is_ascii_hexdigit()),
-            "manifest ID 오류"
+            crate::text::invalid_manifest_id()
         );
         Ok(())
     }
@@ -493,7 +495,7 @@ fn authorize(
     if let Some(value) = token {
         ensure!(
             url.origin().ascii_serialization() == "https://huggingface.co",
-            "인증 주소 오류"
+            crate::text::invalid_authentication_url()
         );
         return Ok(q.bearer_auth(value.trim()));
     }

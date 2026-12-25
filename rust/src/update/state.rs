@@ -23,7 +23,7 @@ fn now() -> f64 {
         .unwrap_or_default()
         .as_secs_f64()
 }
-fn when(t: f64) -> Option<String> {
+pub(crate) fn when(t: f64) -> Option<String> {
     use windows_sys::Win32::{
         Foundation::{FILETIME, SYSTEMTIME},
         Storage::FileSystem::FileTimeToLocalFileTime,
@@ -46,9 +46,8 @@ fn when(t: f64) -> Option<String> {
             return None;
         }
     }
-    Some(format!(
-        "{}월 {}일 {}:{:02}",
-        s.wMonth, s.wDay, s.wHour, s.wMinute
+    Some(crate::text::last_check_time(
+        s.wMonth, s.wDay, s.wHour, s.wMinute,
     ))
 }
 pub fn current() -> &'static str {
@@ -60,13 +59,46 @@ pub async fn latest(http: &Http, url: &str, version: &str) -> Result<Option<Rele
         .await
         .map_err(|e| {
             if e.is::<reqwest::Error>() {
-                anyhow::anyhow!("인터넷 연결을 확인하세요")
+                anyhow::anyhow!(crate::text::check_your_internet_connection())
             } else {
                 e
             }
         })?
-        .context("릴리스 목록 없음")?;
+        .context(crate::text::no_release_list())?;
     release::select(&b, version)
+}
+// Keep the original chain and localize only app messages when drawing the tab.
+#[derive(Clone, Debug)]
+pub struct UpdateError {
+    source: Arc<anyhow::Error>,
+    details: bool,
+}
+impl UpdateError {
+    pub(crate) fn new(source: anyhow::Error, details: bool) -> Self {
+        Self {
+            source: Arc::new(source),
+            details,
+        }
+    }
+}
+impl From<&str> for UpdateError {
+    fn from(s: &str) -> Self {
+        Self::new(anyhow::Error::msg(s.to_owned()), false)
+    }
+}
+impl std::fmt::Display for UpdateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (i, cause) in self.source.chain().enumerate() {
+            if i > 0 {
+                if !self.details {
+                    break;
+                }
+                f.write_str(": ")?;
+            }
+            f.write_str(crate::text::cached(&cause.to_string()))?;
+        }
+        Ok(())
+    }
 }
 #[derive(Clone)]
 pub struct State {
@@ -81,7 +113,7 @@ impl State {
     pub fn new(s: &Settings, installed: bool) -> Self {
         Self {
             installed,
-            phase: Phase::Idle(when(s.update_checked)),
+            phase: Phase::Idle(s.update_checked),
             info: None,
             enabled: s.update_check,
             checked: s.update_checked,
@@ -123,9 +155,9 @@ impl State {
         match result {
             Err(e) => {
                 self.phase = if self.info.is_some() {
-                    Phase::Available(Some(e.to_string()))
+                    Phase::Available(Some(UpdateError::new(e, false)))
                 } else if manual {
-                    Phase::Failed(e.to_string())
+                    Phase::Failed(UpdateError::new(e, false))
                 } else {
                     before
                 }
@@ -142,7 +174,7 @@ impl State {
                         }
                     }
                 } else {
-                    self.phase = Phase::Latest(when(now));
+                    self.phase = Phase::Latest(now);
                 }
             }
         }
@@ -238,9 +270,9 @@ impl Updater {
                         }
                         post(&s);
                         if let Some(ver) = toast {
-                            bus.post(UiEvent::Warning(format!(
-                                "새 버전 {ver} 이 나왔습니다. 트레이 아이콘을 눌러 업데이트하세요."
-                            )));
+                            bus.post(UiEvent::Warning(
+                                crate::text::version_is_available_click_the_tray(&ver),
+                            ));
                         }
                     }
                     Job::Install => {
@@ -268,7 +300,7 @@ impl Updater {
                         if let Err(e) = result {
                             let mut s = shared.lock().unwrap();
                             s.installed = install::installed(&base);
-                            s.phase = Phase::Available(Some(format!("{e:#}")));
+                            s.phase = Phase::Available(Some(UpdateError::new(e, true)));
                             post(&s);
                         } else {
                             bus.post(UiEvent::Installed);

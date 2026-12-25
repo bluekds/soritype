@@ -1,7 +1,15 @@
 use super::*;
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
-pub(super) const TABS: [&str; 5] = ["단축키", "받아쓴 글", "마이크·시작", "업데이트", "모델"];
+fn tabs() -> [&'static str; 5] {
+    [
+        crate::text::shortcuts(),
+        crate::text::dictation(),
+        crate::text::mic_startup(),
+        crate::text::updates(),
+        crate::text::models(),
+    ]
+}
 const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 // Logical pixels at 96 DPI. Colors use Win32 COLORREF (BGR).
 const WIDTH: i32 = 744;
@@ -31,6 +39,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled}
 
 #[derive(Default, Clone, Copy, PartialEq)]
 struct Flow {
+    tiny: bool,
     mic: i32,
     source: i32,
 
@@ -41,7 +50,7 @@ impl Flow {
         let shift = self.mic;
         match page {
             0 => [(0, 112), (120, 240), (248, 376)],
-            1 => [(0, 144), (152, 256), (264, 376)],
+            1 => [(0, 176), (184, 282), (290, 392)],
             2 => [
                 (0, 96 + shift),
                 (104 + shift, 176 + shift),
@@ -57,7 +66,8 @@ impl Flow {
     }
     fn dividers(self, page: usize) -> [i32; 2] {
         match page {
-            1 => [72, 0],
+            1 if self.tiny => [60, 117],
+            1 => [46, 110],
             4 => [48 + self.source, 164 + self.source],
             3 => [181, 262 + self.status],
             _ => [0, 0],
@@ -65,6 +75,7 @@ impl Flow {
     }
     fn extra(self, page: usize) -> i32 {
         match page {
+            1 => 16,
             2 => self.mic,
             3 => (self.status - 48).max(0),
             _ => 0,
@@ -305,6 +316,9 @@ fn shortcut_action(
 pub(super) struct View {
     pub win: Window,
     pub tabs: HWND,
+    language_hint: HWND,
+    language_value: HWND,
+    tiny: bool,
     pub pages: Vec<HWND>,
     paint: Rc<Paint>,
     heading: Font,
@@ -335,8 +349,60 @@ pub(super) struct View {
     rendered_status: String,
     hidden: bool,
 }
+fn position(area: RECT, w: i32, h: i32, previous: Option<RECT>) -> (i32, i32) {
+    let (aw, ah) = (area.right - area.left, area.bottom - area.top);
+    previous.map_or(
+        (
+            area.left + ((aw - w) / 2).max(0),
+            area.top + ((ah - h) / 3).max(0),
+        ),
+        |r| {
+            (
+                r.left.clamp(area.left, (area.right - w).max(area.left)),
+                r.top.clamp(area.top, (area.bottom - h).max(area.top)),
+            )
+        },
+    )
+}
+#[test]
+fn monitor_work_area() {
+    let left = RECT {
+        left: -1920,
+        top: -100,
+        right: 0,
+        bottom: 920,
+    };
+    let old = Some(RECT {
+        left: -1234,
+        top: 14,
+        ..Default::default()
+    });
+    assert_eq!(position(left, 800, 600, old), (-1234, 14));
+    assert_eq!(position(left, 2400, 1200, old), (-1920, -100));
+    let primary = RECT {
+        left: 0,
+        top: 40,
+        right: 1280,
+        bottom: 768,
+    };
+    assert_eq!(position(primary, 800, 600, old), (0, 40));
+    assert_eq!(position(left, 800, 600, Some(primary)), (-800, 40));
+}
 impl View {
     pub fn create(m: &SettingsModel, dpi: i32, hidden: bool) -> Result<Self> {
+        Self::create_at(m, dpi, hidden, None)
+    }
+    pub fn rebuild(&self, m: &SettingsModel) -> Result<Self> {
+        let mut rect = RECT::default();
+        ensure!(unsafe { GetWindowRect(self.win.0, &mut rect) } != 0);
+        Self::create_at(m, self.dpi, self.hidden, Some(rect))
+    }
+    fn create_at(
+        m: &SettingsModel,
+        dpi: i32,
+        hidden: bool,
+        previous: Option<RECT>,
+    ) -> Result<Self> {
         unsafe {
             let px = |v: i32| v * dpi / 96;
             let mut r = RECT {
@@ -347,11 +413,28 @@ impl View {
             };
             AdjustWindowRectExForDpi(&mut r, STYLE, 0, 0, dpi as _);
             let (w, h) = (r.right - r.left, r.bottom - r.top);
-            let area = primary()?.0.rcWork;
-            let (aw, ah) = (area.right - area.left, area.bottom - area.top);
+            let area = if let Some(rect) = previous {
+                let mut info = MONITORINFO {
+                    cbSize: std::mem::size_of::<MONITORINFO>() as _,
+                    ..Default::default()
+                };
+                ensure!(
+                    GetMonitorInfoW(MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST), &mut info)
+                        != 0
+                );
+                info.rcWork
+            } else {
+                primary()?.0.rcWork
+            };
+            let ah = area.bottom - area.top;
+            let (x, y) = if hidden {
+                (-16000, -16000)
+            } else {
+                position(area, w, h, previous)
+            };
             let limit = if hidden { 0 } else { (h - ah).max(0) };
             let win = window(
-                "soritype 설정",
+                crate::text::soritype_settings(),
                 STYLE | WS_CLIPCHILDREN | if limit > 0 { WS_VSCROLL } else { 0 },
                 if hidden {
                     WS_EX_NOACTIVATE | WS_EX_CONTROLPARENT
@@ -365,16 +448,8 @@ impl View {
             SetWindowPos(
                 hwnd,
                 null_mut(),
-                if hidden {
-                    -16000
-                } else {
-                    area.left + ((aw - w) / 2).max(0)
-                },
-                if hidden {
-                    -16000
-                } else {
-                    area.top + ((ah - h) / 3).max(0)
-                },
+                x,
+                y,
                 0,
                 0,
                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
@@ -421,6 +496,9 @@ impl View {
                 mic_name: String::new(),
                 win,
                 tabs: null_mut(),
+                language_hint: null_mut(),
+                language_value: null_mut(),
+                tiny: false,
                 pages: vec![],
                 font: Font::new(10, dpi)?,
                 note,
@@ -451,7 +529,7 @@ impl View {
             )?;
             SendMessageW(v.tabs, TCM_SETPADDING, 0, (px(14) | (px(7) << 16)) as _);
             SendMessageW(v.tabs, TCM_SETITEMSIZE, 0, (px(134) | (px(34) << 16)) as _);
-            for (i, title) in TABS.iter().enumerate() {
+            for (i, title) in tabs().iter().enumerate() {
                 let label = extent(v.tabs, &v.font, title, px(134), false);
                 if label.right > px(142) || label.bottom > px(31) {
                     v.clipped.push(title.to_string())
@@ -493,20 +571,20 @@ impl View {
                 (
                     HOLD,
                     20,
-                    "길게 누르고 말하기",
-                    "이 키를 누르고 있는 동안 듣고, 떼면 받아 적어 커서 자리에 넣습니다. 짧게 누르거나 다른 키와 함께 누르면 원래 키로 동작합니다.",
+                    crate::text::hold_label(),
+                    crate::text::hold_the_key_to_speak_release(),
                 ),
                 (
                     TOGGLE,
                     144,
-                    "한 번 눌러 켜고 끄기",
-                    "한 번 누르면 듣기 시작하고, 다시 누르면 받아 적습니다. 길게 말할 때 편합니다. Esc를 누르면 취소합니다. 어느 방식이든 한 번에 2분까지 듣습니다.",
+                    crate::text::toggle(),
+                    crate::text::press_once_to_start_again_to(),
                 ),
                 (
                     KEYBOARD,
                     272,
-                    "키보드 종류",
-                    "한/영·한자 키를 단축키로 쓸 때만 상관있습니다. 한/영·한자 키를 뗄 때 신호가 오는지 자동으로 알아냅니다. 키를 떼도 받아쓰기가 끝나지 않거나 한/영 전환이 잘 안 되면 직접 고르세요.",
+                    crate::text::keyboard_type(),
+                    crate::text::only_for_korean_keyboards_auto_checks(),
                 ),
             ] {
                 v.label(p, label, [PAD, y + 4, LABEL_W, 24])?;
@@ -527,7 +605,7 @@ impl View {
                 if id != KEYBOARD {
                     v.button(
                         p,
-                        "누르는 키로 지정…",
+                        crate::text::set_shortcut(),
                         if id == HOLD { CAP_HOLD } else { CAP_TOGGLE },
                         0,
                         [PAGE_W - PAD - 176, y - 3, 176, 32],
@@ -536,91 +614,115 @@ impl View {
                 v.label(p, note, [PAD, y + 36, LINE, 54])?;
             }
             let p = v.pages[1];
+            v.label(p, crate::text::language(), [PAD, 13, LABEL_W, 24])?;
+            v.combo(p, LANGUAGE, [FIELD, 8, 260, 340])?;
+            v.language_value = v.child(
+                p,
+                "STATIC",
+                crate::text::korean(),
+                SS_NOPREFIX,
+                0,
+                [FIELD, 13, VALUE_W, 24],
+            )?;
+            v.language_hint = v.child(
+                p,
+                "STATIC",
+                crate::text::tiny_is_available_only_for_korean(),
+                SS_NOPREFIX,
+                0,
+                [PAD, 37, LINE, 20],
+            )?;
             v.button(
                 p,
-                "군말·반복 지우기",
+                crate::text::remove_fillers_and_repeats(),
                 CLEAN,
                 BS_AUTOCHECKBOX,
-                [PAD, 10, 360, 28],
+                [PAD, 50, 360, 28],
             )?;
-            v.label(
-                p,
-                "‘어어’, ‘음음’ 같은 군말과 ‘그 그’처럼 더듬은 말을 지웁니다.",
-                [INDENT, 43, LINE - GLYPH, 24],
-            )?;
+            v.label(p, crate::text::clean_help(), [INDENT, 78, LINE - GLYPH, 24])?;
             v.button(
                 p,
-                "끝에 띄어쓰기 붙이기",
+                crate::text::add_a_trailing_space(),
                 SPACE,
                 BS_AUTOCHECKBOX,
-                [PAD, 82, 360, 28],
+                [PAD, 114, 360, 28],
             )?;
             v.label(
                 p,
-                "이어서 받아쓴 글과 붙지 않게 끝에 빈칸을 하나 넣습니다.",
-                [INDENT, 115, LINE - GLYPH, 24],
+                crate::text::space_help(),
+                [INDENT, 142, LINE - GLYPH, 24],
             )?;
-            v.label(p, "넣는 방식", [PAD, 172, LABEL_W, 24])?;
+            v.label(p, crate::text::insert_text(), [PAD, 200, LABEL_W, 24])?;
             v.button(
                 p,
-                "붙여넣기 (빠름)",
+                crate::text::paste_fast(),
                 PASTE,
                 BS_AUTORADIOBUTTON,
-                [FIELD, 166, 144, 30],
+                [FIELD, 194, 144, 30],
             )?;
             v.button(
                 p,
-                "글자 입력 (클립보드 안 씀)",
+                crate::text::type_without_clipboard(),
                 TYPE,
                 BS_AUTORADIOBUTTON,
-                [FIELD + 152, 166, 330, 30],
+                [FIELD + 152, 194, 330, 30],
             )?;
-            v.label(p,"붙여넣기는 클립보드를 잠깐 빌려 쓰고 원래 내용을 되돌려 놓습니다. 붙여넣기가 잘 안 되는 프로그램에서는 글자 입력을 고르세요. 긴 글은 조금 느립니다.",[FIELD+GLYPH,200,VALUE_W-GLYPH,52])?;
-            v.label(p, "바꾸기 사전", [PAD, 287, LABEL_W, 24])?;
-            v.button(p, "열기", DICT, 0, [FIELD, 280, 116, 32])?;
-            v.label(p,"자주 틀리는 말을 원하는 말로 고칩니다. 한 줄에 ‘틀린 말 => 바꿀 말’로 적고 저장하면 바로 적용됩니다. 오른쪽을 비우면 그 말을 지웁니다.",[PAD,320,LINE,48])?;
+            v.label(
+                p,
+                crate::text::paste_help(),
+                [FIELD + GLYPH, 226, VALUE_W - GLYPH, 52],
+            )?;
+            v.label(p, crate::text::replacements(), [PAD, 305, LABEL_W, 24])?;
+            v.button(p, crate::text::open(), DICT, 0, [FIELD, 298, 116, 32])?;
+            v.label(p, crate::text::dictionary_help(), [PAD, 336, LINE, 48])?;
             let p = v.pages[2];
-            v.label(p, "사용할 마이크", [PAD, 24, LABEL_W, 24])?;
+            v.label(p, crate::text::microphone(), [PAD, 24, LABEL_W, 24])?;
             v.combo(p, MIC, [FIELD, 20, VALUE_W, 300])?;
             v.mic_note = v.child(p, "STATIC", "", SS_NOPREFIX, 0, [PAD, 52, LINE, 1])?;
             ShowWindow(v.mic_note, SW_HIDE);
             v.label(
                 p,
-                "마이크는 다음 받아쓰기부터 적용됩니다. 새 마이크는 앱을 다시 켜면 표시됩니다.",
+                crate::text::changes_apply_next_time_you_dictate(),
                 [PAD, 60, LINE, 26],
             )?;
             v.button(
                 p,
-                "Windows를 켜면 soritype도 함께 켜기",
+                crate::text::start_soritype_with_windows(),
                 AUTO,
                 BS_AUTOCHECKBOX,
                 [PAD, 114, 550, 32],
             )?;
             v.label(
                 p,
-                "설정은 자동 저장됩니다.",
+                crate::text::settings_are_saved_automatically(),
                 [INDENT, 148, LINE - GLYPH, 24],
             )?;
-            v.button(p, "진단 정보 복사", 128, 0, [PAD, 200, 152, 34])?;
+            v.button(
+                p,
+                crate::text::copy_diagnostics(),
+                128,
+                0,
+                [PAD, 200, 152, 34],
+            )?;
             v.label(
                 p,
-                "앱 버전과 모델 종류, 장치만 복사합니다. 내 모델 이름과 경로는 제외합니다.",
+                crate::text::copies_version_languages_model_type_and(),
                 [PAD, 244, LINE, 32],
             )?;
             let p = v.pages[3];
             v.button(
                 p,
-                "새 버전이 나오면 알려 주기",
+                crate::text::notify_me_of_new_versions(),
                 UPDATES,
                 BS_AUTOCHECKBOX,
                 [PAD, 24, 550, 30],
             )?;
             v.label(
                 p,
-                "하루 한 번 GitHub 에 최신 버전 번호만 물어봅니다. 음성이나 받아쓴 글은 보내지 않습니다.",
-                [INDENT,60,LINE-GLYPH,36],
+                crate::text::checks_github_once_a_day_for(),
+                [INDENT, 60, LINE - GLYPH, 36],
             )?;
-            v.label(p, "지금 버전", [PAD, 150, LABEL_W, 24])?;
+            v.label(p, crate::text::installed(), [PAD, 150, LABEL_W, 24])?;
             v.child(
                 p,
                 "STATIC",
@@ -629,12 +731,18 @@ impl View {
                 0,
                 [FIELD, 150, VALUE_W, 24],
             )?;
-            v.label(p, "새 버전", [PAD, 194, LABEL_W, 24])?;
+            v.label(p, crate::text::available(), [PAD, 194, LABEL_W, 24])?;
             v.last = m.update_text();
             v.status = v.child(p, "STATIC", "", SS_NOPREFIX, 0, [FIELD, 194, VALUE_W, 24])?;
 
             let y = 222;
-            for (i, text) in ["지금 확인", "업데이트", "바뀐 점 보기"].iter().enumerate()
+            for (i, text) in [
+                crate::text::check_now(),
+                crate::text::update_button(),
+                crate::text::release_notes(),
+            ]
+            .iter()
+            .enumerate()
             {
                 let b = v.button(
                     p,
@@ -648,7 +756,7 @@ impl View {
             v.label(p, &m.update_hint(), [PAD, 276, LINE, 48])?;
             v.hint = v.layout.last().unwrap().0;
             let p = v.pages[4];
-            v.label(p, "지금 쓰는 모델", [PAD, 14, LABEL_W, 24])?;
+            v.label(p, crate::text::current_model(), [PAD, 14, LABEL_W, 24])?;
             v.current = v.child(
                 p,
                 "STATIC",
@@ -666,17 +774,23 @@ impl View {
                 [FIELD, 38, VALUE_W, 22],
             )?;
             ShowWindow(v.source, SW_HIDE);
-            v.label(p, "모델 고르기", [PAD, 66, LABEL_W, 24])?;
+            v.label(p, crate::text::choose_model(), [PAD, 66, LABEL_W, 24])?;
             v.combo(p, SIZE, [FIELD, 62, VALUE_W, 240])?;
-            v.button(p, "적용", 123, 0, [FIELD, 98, 368, 32])?;
-            v.button(p, "이 모델 삭제", 127, 0, [FIELD + 376, 98, 140, 32])?;
+            v.button(p, crate::text::apply_button(), 123, 0, [FIELD, 98, 368, 32])?;
+            v.button(
+                p,
+                crate::text::remove_model(),
+                127,
+                0,
+                [FIELD + 376, 98, 140, 32],
+            )?;
             v.model_hint = v.child(p, "STATIC", "", SS_NOPREFIX, 0, [FIELD, 136, VALUE_W, 24])?;
-            v.label(p, "음성 인식 장치", [PAD, 184, LABEL_W, 24])?;
+            v.label(p, crate::text::device(), [PAD, 184, LABEL_W, 24])?;
             v.combo(p, DEVICE, [FIELD, 180, VALUE_W, 120])?;
-            v.label(p, "내 모델 추가", [PAD, 250, LABEL_W, 24])?;
+            v.label(p, crate::text::add_a_model(), [PAD, 250, LABEL_W, 24])?;
             v.import_hint = v.child(p, "STATIC", "", SS_NOPREFIX, 0, [FIELD, 250, VALUE_W, 24])?;
             for (id, title, x, w) in [
-                (124, "폴더…", FIELD, 144),
+                (124, crate::text::folder(), FIELD, 144),
                 (125, "ZIP…", FIELD + 152, 144),
                 (126, "Hugging Face…", FIELD + 304, 212),
             ] {
@@ -684,12 +798,12 @@ impl View {
             }
             v.label(hwnd, &m.footer(), [24, 464, 576, 32])?;
             v.footer = v.layout.last().unwrap().0;
-            v.button(hwnd, "닫기", CLOSE, 0, [616, 456, 112, 32])?;
+            v.button(hwnd, crate::text::close(), CLOSE, 0, [616, 456, 112, 32])?;
             v.reflow(true);
             v.select(m.tab);
             v.sync(m, u64::MAX);
             if hidden {
-                for id in SIZE..=DEVICE {
+                for id in LANGUAGE..=DEVICE {
                     let c = v.controls[&id];
                     let mut r = RECT::default();
                     GetClientRect(c, &mut r);
@@ -700,7 +814,7 @@ impl View {
                         }
                     }
                 }
-                let caption = "지금 키를 누르세요…";
+                let caption = crate::text::press_keys_now();
                 let size = extent(hwnd, &v.font, caption, px(175), false);
                 if size.right > px(154) || size.bottom > px(30) {
                     v.clipped.push(caption.into());
@@ -735,9 +849,10 @@ impl View {
                 module(),
                 null(),
             );
-            ensure!(!c.is_null(), "컨트롤 생성 오류 {class}");
+            ensure!(!c.is_null(), crate::text::cannot_create_control(class));
             // Version values use body text while retaining their STATIC control IDs.
             let note = id == 0
+                && !(self.pages.get(1) == Some(&p) && b[0] == FIELD && b[1] == 13)
                 && !(self.pages.get(3) == Some(&p) && b[0] == FIELD)
                 && !(self.pages.get(4) == Some(&p) && b[1] == 14 && b[0] == FIELD);
             self.layout.push((c, b, note));
@@ -833,7 +948,7 @@ impl View {
     ) -> bool {
         unsafe {
             let dropped = self.controls.iter().any(|(&id, &h)| {
-                (SIZE..=DEVICE).contains(&id) && SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0) != 0
+                (LANGUAGE..=DEVICE).contains(&id) && SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0) != 0
             });
             match shortcut_action(
                 self.win.0,
@@ -845,7 +960,7 @@ impl View {
                 escape,
             ) {
                 KeyAction::Switch => {
-                    m.tab = (m.tab + if shift { 4 } else { 1 }) % TABS.len();
+                    m.tab = (m.tab + if shift { 4 } else { 1 }) % tabs().len();
                     self.select(m.tab);
                     if !self.hidden {
                         SetFocus(self.tabs);
@@ -970,6 +1085,7 @@ impl View {
                 SetWindowTextW(self.status, wide(&status).as_ptr());
             }
             let f = Flow {
+                tiny: self.tiny,
                 source: if self.source_text.is_empty() { 0 } else { 24 },
                 mic: if long {
                     height(&mic, LINE, &self.note) + GAP
@@ -1028,6 +1144,7 @@ impl View {
                 ..Default::default()
             };
             SetScrollInfo(self.win.0, SB_VERT, &info, 1);
+            let dictation = scale || old.tiny != f.tiny;
             let audio = scale || old.mic != f.mic;
             let update = scale || old.status != f.status;
             for &(h, b, note) in &self.layout {
@@ -1042,6 +1159,11 @@ impl View {
                     }
                     if reserve {
                         x -= GAP;
+                    }
+                } else if parent == self.pages[1] && dictation && (50..=142).contains(&y) {
+                    // Divide the extra line between the two checkbox rows.
+                    if f.tiny {
+                        y += if y < 110 { 14 } else { 7 };
                     }
                 } else if parent == self.pages[4] && y >= 48 && (scale || old.source != f.source) {
                     y += f.source;
@@ -1063,8 +1185,13 @@ impl View {
                 }
                 if scale {
                     SendMessageW(h, WM_SETFONT, self.font_for(note, b).0 as _, 1);
-                    if (SIZE..=DEVICE).contains(&(id as u16)) {
-                        SendMessageW(h, CB_SETDROPPEDWIDTH, px(620) as _, 0);
+                    if (LANGUAGE..=DEVICE).contains(&(id as u16)) {
+                        SendMessageW(
+                            h,
+                            CB_SETDROPPEDWIDTH,
+                            px(if id as u16 == LANGUAGE { 260 } else { 620 }) as _,
+                            0,
+                        );
                     }
                 }
                 let top = px(y) - if parent == self.win.0 { self.scroll } else { 0 };
@@ -1078,7 +1205,12 @@ impl View {
                     SWP_NOZORDER | SWP_NOACTIVATE,
                 );
             }
-            for (i, changed) in [(2, audio), (3, update), (4, old.source != f.source)] {
+            for (i, changed) in [
+                (1, dictation),
+                (2, audio),
+                (3, update),
+                (4, old.source != f.source),
+            ] {
                 if changed {
                     InvalidateRect(self.pages[i], null(), 0);
                 }
@@ -1206,7 +1338,25 @@ impl View {
     pub fn sync(&mut self, m: &SettingsModel, now: u64) {
         unsafe {
             let mut changed = false;
-            for id in SIZE..=DEVICE {
+            // Disabled dropdowns can render without their selected text in WM_PRINT.
+            // Use a read-only value and explanation while Tiny locks the language.
+            let locked =
+                m.values.model_size == ModelSize::Tiny || m.selection == Some(ModelSize::Tiny);
+            changed |= self.tiny != locked;
+            self.tiny = locked;
+            ShowWindow(
+                self.language_value,
+                if locked { SW_SHOWNOACTIVATE } else { SW_HIDE },
+            );
+            ShowWindow(
+                self.language_hint,
+                if locked { SW_SHOWNOACTIVATE } else { SW_HIDE },
+            );
+            ShowWindow(
+                self.controls[&LANGUAGE],
+                if locked { SW_HIDE } else { SW_SHOWNOACTIVATE },
+            );
+            for id in LANGUAGE..=DEVICE {
                 let c = self.controls[&id];
                 if SendMessageW(c, CB_GETDROPPEDSTATE, 0, 0) != 0 {
                     continue;
@@ -1254,9 +1404,12 @@ impl View {
                 if (120..=122).contains(&id) {
                     continue;
                 }
-                let enabled = (!m.loading
-                    || id == CLOSE
-                    || (m.recovering && matches!(id, SIZE | DEVICE | 123..=127)))
+                let enabled = (id != LANGUAGE
+                    || (!locked && !m.preparing && m.restarting.is_none()))
+                    && (id != SPACE || !m.values.language.separator().is_empty())
+                    && (!m.loading
+                        || id == CLOSE
+                        || (m.recovering && matches!(id, SIZE | DEVICE | 123..=127)))
                     && (id != DEVICE || m.values.model_size == crate::config::ModelSize::Standard)
                     && (id != DEVICE || m.fixed_device.is_none())
                     && (id != 123 || !m.gpu_task.is_empty())
@@ -1272,7 +1425,7 @@ impl View {
                 EnableWindow(h, enabled as _);
             }
             let label = if m.gpu_task.is_empty() {
-                "적용"
+                crate::text::apply_button()
             } else {
                 &m.gpu_task
             };
@@ -1295,18 +1448,18 @@ impl View {
             }
             let hints = [
                 if m.chosen().is_some() && m.chosen() == m.values.custom_model.as_ref() {
-                    "지금 쓰는 모델은 다른 모델로 바꾼 뒤 삭제할 수 있습니다."
+                    crate::text::apply_a_different_model_before_removing()
                 } else if m.selection.unwrap_or(m.values.model_size) == ModelSize::Tiny {
-                    "CPU 전용 · 적용하면 앱이 다시 시작됩니다. Powered by Moonshine AI"
+                    crate::text::cpu_only_restart_required_powered_by()
                 } else if m.selection.unwrap_or(m.values.model_size) == ModelSize::Light {
-                    "CPU 전용 · 적용하면 녹음과 글 입력이 끝난 뒤 앱이 다시 시작됩니다."
+                    crate::text::cpu_only_restarts_after_dictation_and()
                 } else {
-                    "적용하면 녹음과 글 입력이 끝난 뒤 앱이 다시 시작됩니다."
+                    crate::text::restarts_after_dictation_and_typing_finish()
                 },
                 if m.import_test_failed {
-                    "정답 시험을 통과하지 못해 모델을 추가하지 않았습니다."
+                    crate::text::recognition_test_failed_model_was_not()
                 } else {
-                    "직접 미세조정한 모델을 가져옵니다. 원본은 그대로 둡니다."
+                    crate::text::import_a_fine_tuned_model_source()
                 },
             ];
             for (i, h) in [self.model_hint, self.import_hint].into_iter().enumerate() {

@@ -148,7 +148,7 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
         return Ok(());
     }
     if args.len() == 1 && args[0] == "--gpu-probe" {
-        ensure!(runtime::CUDA_SUPPORTED, runtime::CPU_ONLY);
+        ensure!(runtime::CUDA_SUPPORTED, runtime::cpu_only());
         let d = soritype::update::gpu::probe().unwrap_or_default();
         let _ = writeln!(std::io::stdout(), "{}", serde_json::to_string(&d)?);
         return Ok(());
@@ -159,10 +159,13 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
     if !args.iter().any(|a| a == "--self-test") {
         let exe = std::env::current_exe()?;
         let base = exe.parent().context("missing executable directory")?;
-        let cli = soritype::config::Cli::parse(
-            args.iter().map(|x| x.to_string_lossy().into_owned()),
-            base,
-        )?;
+        let options: Vec<_> = args
+            .iter()
+            .map(|x| x.to_string_lossy().into_owned())
+            .collect();
+        let startup = soritype::config::Cli::startup_language(&options, base);
+        soritype::text::set(startup);
+        let mut cli = soritype::config::Cli::parse(options, base)?;
         cli.validate_mode()?;
         if cli.attach() {
             attach_console()
@@ -173,16 +176,20 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
             let enabled = soritype::ui::startup::autostart(Some(on))?;
             let _ = writeln!(
                 std::io::stdout(),
-                "자동 실행: {}",
+                "{}: {}",
+                soritype::text::autostart_label(),
                 if enabled {
-                    "켬"
+                    soritype::text::autostart_on()
                 } else if Run.read()?.is_some() {
-                    "다른 앱 항목이 있음"
+                    soritype::text::other_startup_entry()
                 } else {
-                    "끔"
+                    soritype::text::off()
                 }
             );
             return Ok(());
+        }
+        if !cli.list {
+            soritype::text::set(cli.initialize_language(base, startup)?);
         }
         if cli.console || cli.list {
             return soritype::console::run(cli, base);

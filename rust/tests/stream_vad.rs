@@ -79,6 +79,7 @@ fn irregular_callback_sizes() -> Result<()> {
             released: 0.,
             target: (1, 2),
             typing: false,
+            language: Default::default(),
             clean: true,
             space: true,
         };

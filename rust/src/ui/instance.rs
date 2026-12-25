@@ -10,7 +10,7 @@ impl Drop for Handle {
 }
 pub fn event(name: &str, manual: bool) -> Result<Handle> {
     let h = unsafe { CreateEventW(null(), manual.into(), 0, wide(name).as_ptr()) };
-    ensure!(!h.is_null(), "이벤트 생성 실패");
+    ensure!(!h.is_null(), crate::text::cannot_create_event());
     Ok(Handle(h))
 }
 pub fn signal(name: &str) -> bool {
@@ -52,7 +52,7 @@ impl Wait {
                     INFINITE,
                     WT_EXECUTEDEFAULT
                 ) != 0,
-                "설정 이벤트 등록 실패"
+                crate::text::cannot_register_settings_event()
             );
             Ok(Self {
                 wait,
@@ -65,7 +65,10 @@ impl Wait {
         #[cfg(feature = "install-test")]
         std::hint::black_box("SORITYPE_INSTALL_TEST_NO_READY");
         #[cfg(not(feature = "install-test"))]
-        ensure!(unsafe { SetEvent(self.ready.0) } != 0, "준비 신호 실패");
+        ensure!(
+            unsafe { SetEvent(self.ready.0) } != 0,
+            crate::text::cannot_signal_readiness()
+        );
         Ok(())
     }
 }

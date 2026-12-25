@@ -1,3 +1,5 @@
+# Use original => replacement, one rule per line. Save to apply on the next dictation.
+# A blank replacement deletes text when Remove fillers and repeats is on.
 # 받아쓰기 바꾸기 사전 (soritype). 저장하면 다음 받아쓰기부터 바로 적용됩니다.
 #
 #   잘못 나온 말 => 바꿀 말      글자 그대로 한 번에 바꿉니다 (긴 것 먼저, 바꾼 결과를 다시 바꾸지 않음).

@@ -3,7 +3,7 @@
 #[ignore = "Hidden windows, isolated PID-scoped named objects and temporary tray registration"]
 fn hidden() -> anyhow::Result<()> {
     let out = soritype::ui::diagnostics::capture_dir();
-    let mut files = vec!["overlay.bmp".to_string()];
+    let mut files = vec!["overlay.bmp".to_string(), "languages.bmp".to_string()];
     files.extend(
         [
             "add-folder.bmp",
@@ -48,6 +48,10 @@ fn hidden() -> anyhow::Result<()> {
     }
     soritype::ui::diagnostics::verify()?;
     for file in files {
+        assert!(
+            out.join("en").join(&file).is_file(),
+            "missing English {file}"
+        );
         assert!(out.join(&file).is_file(), "missing {file}");
     }
     Ok(())

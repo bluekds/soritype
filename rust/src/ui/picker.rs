@@ -68,7 +68,7 @@ fn choose(h: HWND, folder: bool) -> Result<Option<PathBuf>> {
     unsafe {
         ensure!(
             CoInitializeEx(null(), COINIT_APARTMENTTHREADED as _) >= 0,
-            "파일 선택 초기화 실패"
+            crate::text::cannot_initialize_file_picker()
         );
         let _apt = Apartment;
         let iid = windows_sys::core::GUID::from_u128(0xd57c7288_d4ad_4768_be02_9d969532d960);
@@ -81,7 +81,7 @@ fn choose(h: HWND, folder: bool) -> Result<Option<PathBuf>> {
                 &iid,
                 &mut raw
             ) >= 0,
-            "파일 선택 창을 열 수 없습니다"
+            crate::text::cannot_open_file_picker()
         );
         let dlg = ComObject(raw);
         let v = &**(raw as *const *const DialogTable);
@@ -95,7 +95,7 @@ fn choose(h: HWND, folder: bool) -> Result<Option<PathBuf>> {
                 FOS_FILEMUSTEXIST
             };
         ensure!((v.options)(dlg.0, options) >= 0);
-        let label = wide("모델 ZIP");
+        let label = wide(crate::text::model_zip());
         let pattern = wide("int8.zip;gpu_int8.zip");
         if !folder {
             let filter = COMDLG_FILTERSPEC {
@@ -110,7 +110,7 @@ fn choose(h: HWND, folder: bool) -> Result<Option<PathBuf>> {
         }
         ensure!(
             status >= 0 && (v.result)(dlg.0, &mut raw) >= 0,
-            "선택한 경로를 읽을 수 없습니다"
+            crate::text::cannot_read_selected_path()
         );
         let item = ComObject(raw);
         let mut name = null_mut();
@@ -156,7 +156,13 @@ fn required(h: HWND) -> bool {
 fn background(h: HWND, dc: HDC) {
     unsafe {
         let contrast = view::high_contrast();
-        let px = |n: i32| (n * GetDpiForWindow(h) as i32 + 48) / 96;
+        let dpi = GetDpiForWindow(h) as i32;
+        #[cfg(feature = "measure")]
+        let dpi = match GetPropW(h, wide("SoriFixtureDpi").as_ptr()) as i32 {
+            0 => dpi,
+            n => n,
+        };
+        let px = |n: i32| (n * dpi + 48) / 96;
         let mut r = RECT::default();
         GetClientRect(h, &mut r);
         let paper = GetSysColorBrush(COLOR_WINDOW);
@@ -215,7 +221,7 @@ fn hub_fields(repo: &str, revision: &str) -> Result<(String, String)> {
             Some((repo, rev)) => {
                 ensure!(
                     revision.is_empty() || revision == rev,
-                    "주소의 버전과 버전 칸이 다릅니다. 둘을 맞추거나 버전 칸을 비우세요."
+                    crate::text::match_the_revision_in_the_url()
                 );
                 (repo, rev)
             }
@@ -224,7 +230,8 @@ fn hub_fields(repo: &str, revision: &str) -> Result<(String, String)> {
         None => (repo, revision),
     };
     let rev = if rev.is_empty() { "main" } else { rev };
-    crate::update::models::origin(repo, rev).map_err(|_| anyhow::anyhow!("저장소는 사용자/이름 또는 Hugging Face 주소로 입력하세요. 버전에는 영문, 숫자, 점, 밑줄, 하이픈, 슬래시를 쓸 수 있습니다."))?;
+    crate::update::models::origin(repo, rev)
+        .map_err(|_| anyhow::anyhow!(crate::text::enter_owner_name_or_a_hugging()))?;
     Ok((repo.to_owned(), rev.to_owned()))
 }
 #[test]
@@ -328,10 +335,10 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, w: usize, l: isize) -> isize
                     let (repo, revision) = match hub_fields(&f.values[1], &f.values[2]) {
                         Ok(pair) => pair,
                         Err(error) => {
-                            MessageBoxW(
+                            message_box(
                                 h,
                                 wide(&error.to_string()).as_ptr(),
-                                wide("저장소와 버전을 확인하세요").as_ptr(),
+                                wide(crate::text::check_repository_and_revision()).as_ptr(),
                                 MB_OK | MB_ICONWARNING,
                             );
                             return 1;
@@ -352,6 +359,9 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, w: usize, l: isize) -> isize
     }
 }
 fn template(f: &Fields) -> Vec<u32> {
+    layout(f, |_, _| {})
+}
+fn layout(f: &Fields, mut record: impl FnMut(u16, [u16; 4])) -> Vec<u32> {
     // DLGTEMPLATE followed by DWORD-aligned DLGITEMTEMPLATE records.
     let style = WS_POPUP
         | WS_CAPTION
@@ -373,14 +383,15 @@ fn template(f: &Fields) -> Vec<u32> {
         0,
         0,
     ];
-    t.extend(wide("내 모델 추가"));
+    t.extend(wide(crate::text::add_a_model()));
     t.push(10);
-    t.extend(wide("Malgun Gothic"));
+    t.extend(wide(super::font_face()));
     let mut add =
         |class: u16, id: u16, title: &str, style: u32, x: u16, y: u16, width: u16, height: u16| {
             if t.len() % 2 != 0 {
                 t.push(0)
             }
+            record(id, [x, y, width, height]);
             t[4] += 1;
             let s = WS_CHILD | if id == 13 && f.logged { 0 } else { WS_VISIBLE } | style;
             t.extend([
@@ -402,10 +413,10 @@ fn template(f: &Fields) -> Vec<u32> {
     const CENTER: u32 = 0x200;
     const PATH_ELLIPSIS: u32 = 0x8000;
     for (i, label) in [
-        "이름",
-        "저장소 (사용자/이름)",
-        "버전 (revision, 비우면 main)",
-        "토큰 (비공개 저장소만)",
+        crate::text::name(),
+        crate::text::repository_owner_name(),
+        crate::text::revision_default_main(),
+        crate::text::token_private_only(),
     ]
     .iter()
     .enumerate()
@@ -418,17 +429,17 @@ fn template(f: &Fields) -> Vec<u32> {
             add(
                 0x80,
                 37,
-                "다른 토큰 쓰기",
+                crate::text::use_another_token(),
                 WS_TABSTOP | BS_AUTOCHECKBOX as u32,
                 18,
                 top,
-                112,
+                108,
                 10,
             );
             add(
                 0x82,
                 33,
-                "이 PC의 Hugging Face 로그인 정보를 씁니다.",
+                crate::text::using_your_hugging_face_login_on(),
                 CENTER,
                 134,
                 top,
@@ -436,7 +447,7 @@ fn template(f: &Fields) -> Vec<u32> {
                 10,
             );
         } else {
-            add(0x82, 20 + i as u16, label, CENTER, 18, top, 112, 10);
+            add(0x82, 20 + i as u16, label, CENTER, 18, top, 108, 10);
         }
         // Native password edits reject WM_COPY and WM_CUT.
         add(
@@ -454,7 +465,7 @@ fn template(f: &Fields) -> Vec<u32> {
         add(
             0x82,
             34,
-            "이름을 비우면 버전 이름을 씁니다.\r\n공개 저장소는 토큰이 필요 없습니다.",
+            crate::text::a_blank_name_uses_the_revision(),
             SS_NOPREFIX,
             18,
             106,
@@ -462,7 +473,16 @@ fn template(f: &Fields) -> Vec<u32> {
             24,
         );
     } else {
-        add(0x82, 24, "선택한 경로", CENTER, 18, 41, 108, 10);
+        add(
+            0x82,
+            24,
+            crate::text::selected_path(),
+            CENTER,
+            18,
+            41,
+            108,
+            10,
+        );
         add(
             0x82,
             35,
@@ -473,20 +493,29 @@ fn template(f: &Fields) -> Vec<u32> {
             164,
             10,
         );
-        add(0x82, 25, "찾은 모델", CENTER, 18, 60, 108, 10);
+        add(
+            0x82,
+            25,
+            crate::text::models_found(),
+            CENTER,
+            18,
+            60,
+            108,
+            10,
+        );
         add(0x82, 36, &f.packs, SS_NOPREFIX, 134, 60, 164, 25);
     }
     add(
         0x80,
         1,
-        "추가",
+        crate::text::add(),
         WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
         203,
         y,
         51,
         17,
     );
-    add(0x80, 2, "취소", WS_TABSTOP, 258, y, 51, 17);
+    add(0x80, 2, crate::text::cancel(), WS_TABSTOP, 258, y, 51, 17);
     t.chunks(2)
         .map(|pair| {
             u32::from(pair[0]) | (u32::from(pair.get(1).copied().unwrap_or_default()) << 16)
@@ -503,7 +532,7 @@ pub(super) fn verify(out: &Path) -> Result<()> {
     ] {
         let mut fields = Fields {
             values: [
-                "강의 v2".into(),
+                crate::text::lecture_v().into(),
                 "example/lecture".into(),
                 "v2".into(),
                 String::new(),
@@ -518,9 +547,9 @@ pub(super) fn verify(out: &Path) -> Result<()> {
             }
             .into(),
             packs: if name == "zip" {
-                "CPU 모델(int8)"
+                crate::text::cpu_model_int()
             } else {
-                "CPU 모델(int8)\r\nGPU 모델(gpu_int8)"
+                crate::text::cpu_model_int_r_ngpu_model()
             }
             .into(),
         };
@@ -566,6 +595,79 @@ pub(super) fn verify(out: &Path) -> Result<()> {
                 ensure!(GetWindowLongW(token, GWL_STYLE) & ES_PASSWORD != 0);
             }
             super::diagnostics::shot(h.0, &out.join(format!("add-{name}.bmp")))?;
+            if name == "hub" {
+                verify_scales(h.0, &fields, out)?;
+            }
+        }
+    }
+    Ok(())
+}
+// Recompute dialog units with the target font in a hidden dialog. The host
+// monitor still supplies the caption and nonclient metrics.
+#[cfg(feature = "measure")]
+fn verify_scales(h: HWND, fields: &Fields, out: &Path) -> Result<()> {
+    let lang = if crate::text::ko() { "ko" } else { "en" };
+    let out = if lang == "en" {
+        out.parent().unwrap_or(out)
+    } else {
+        out
+    };
+    let mut controls = vec![];
+    layout(fields, |id, b| controls.push((id, b)));
+    unsafe {
+        let mut frame = RECT::default();
+        let mut client = RECT::default();
+        GetWindowRect(h, &mut frame);
+        GetClientRect(h, &mut client);
+        let original = SendMessageW(h, WM_GETFONT, 0, 0);
+        for dpi in [96, 120, 144, 192] {
+            let font = Font::new(10, dpi)?;
+            let metrics = extent(
+                h,
+                &font,
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+                4096,
+                false,
+            );
+            let dx = (metrics.right / 26 + 1) / 2;
+            let dy = metrics.bottom;
+            let x = |n: i32| (n * dx + 2) / 4;
+            let y = |n: i32| (n * dy + 4) / 8;
+            ensure!(SetPropW(h, wide("SoriFixtureDpi").as_ptr(), dpi as usize as _) != 0);
+            MoveWindow(
+                h,
+                -16000,
+                -16000,
+                x(318) + frame.right - frame.left - client.right,
+                y(167) + frame.bottom - frame.top - client.bottom,
+                0,
+            );
+            for &(id, b) in &controls {
+                let c = GetDlgItem(h, id as _);
+                let [left, top, width, height] = b.map(i32::from);
+                MoveWindow(c, x(left), y(top), x(width), y(height), 0);
+                SendMessageW(c, WM_SETFONT, font.0 as _, 0);
+                if (20..=23).contains(&id) {
+                    let mut buf = [0; 128];
+                    let len = GetWindowTextW(c, buf.as_mut_ptr(), 128);
+                    let title = String::from_utf16_lossy(&buf[..len as usize]);
+                    let size = extent(c, &font, &title, 4096, false);
+                    ensure!(
+                        len > 0
+                            && size.right <= x(width)
+                            && size.bottom <= y(height)
+                            && x(left) + x(width) < x(134) - (8 * dpi + 48) / 96,
+                        "{title} {dpi}: {} / {}",
+                        size.right,
+                        x(width)
+                    );
+                }
+            }
+            super::diagnostics::shot(h, &out.join(format!("add-{lang}-{dpi}.bmp")))?;
+            for &(id, _) in &controls {
+                SendDlgItemMessageW(h, id as _, WM_SETFONT, original as _, 0);
+            }
+            RemovePropW(h, wide("SoriFixtureDpi").as_ptr());
         }
     }
     Ok(())
@@ -581,7 +683,7 @@ fn form(h: HWND, f: &mut Fields) -> Result<bool> {
             f as *mut _ as isize,
         )
     };
-    ensure!(n >= 0, "추가 창을 열 수 없습니다");
+    ensure!(n >= 0, crate::text::cannot_open_model_dialog());
     Ok(n == 1)
 }
 pub(super) fn request(h: HWND, id: u16) -> Result<Option<Request>> {
@@ -614,15 +716,15 @@ pub(super) fn request(h: HWND, id: u16) -> Result<Option<Request>> {
             .map(|p| {
                 let mut names = Vec::new();
                 for (device, label) in [
-                    (Device::Cpu, "CPU 모델(int8)"),
-                    (Device::Cuda, "GPU 모델(gpu_int8)"),
+                    (Device::Cpu, crate::text::cpu_model_int()),
+                    (Device::Cuda, crate::text::gpu_model_gpu_int()),
                 ] {
                     if super::import::candidate(p, device.folder()).is_some() {
                         names.push(label);
                     }
                 }
                 if names.is_empty() {
-                    "int8 또는 gpu_int8을 찾지 못했습니다.".into()
+                    crate::text::no_int_or_gpu_int_found().into()
                 } else {
                     names.join("\r\n")
                 }

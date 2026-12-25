@@ -13,6 +13,7 @@ soritype 의 기본 모델을 **내 목소리, 내 마이크, 내가 자주 쓰�
 
 ## 필요한 것
 
+- **한국어 녹음.** 지금 스크립트는 한국어 음성만 학습합니다. 학습 토큰과 일반 자료(FLEURS)가 한국어로 정해져 있습니다.
 - **NVIDIA GPU, RTX 30 시리즈 이상.** 학습에 bfloat16 을 써서 RTX 20 시리즈 이전 GPU 로는 할 수 없습니다. RTX 4090 에서 학습 약 9분, GPU 메모리는 기본 설정에서 최대 약 14 GB, `--bs 4 --accum 4` 로 줄이면 약 7 GB 였습니다(6단계). GPU 가 없어도 다른 PC 에서 만든 모델을 받아 쓰는 것은 됩니다.
 - **디스크 약 20 GB.** 학습 패키지 4.5 GB와 내려받기 캐시 약 2 GB, 기본 모델 0.9 GB, FLEURS 3.6 GB(내려받은 것 + 푼 것), 학습 결과 1 GB, 변환 중 임시 파일 몇 GB.
 - **soritype 저장소.** 설치 프로그램으로 설치한 폴더에는 이 `finetune` 폴더가 없으니 `git clone https://github.com/bluekds/soritype` 로 받아 저장소 폴더의 `setup.cmd -PythonTools` 를 한 번 실행해 둡니다.

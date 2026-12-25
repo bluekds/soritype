@@ -26,16 +26,14 @@ pub struct Driver {
 impl Driver {
     pub fn check(&self) -> Result<()> {
         let m = manifest();
-        ensure!(self.version > 0, "NVIDIA 드라이버를 찾을 수 없습니다");
+        ensure!(self.version > 0, crate::text::nvidia_driver_not_found());
         ensure!(
             self.version >= m.driver_min,
-            "CUDA 13 지원 드라이버가 필요합니다 ({})",
-            self.version
+            crate::text::a_cuda_driver_is_required(self.version)
         );
         ensure!(
             (m.sm_min..=m.sm_max).contains(&self.sm),
-            "지원하지 않는 GPU입니다 (SM {})",
-            self.sm
+            crate::text::unsupported_gpu_sm(self.sm)
         );
         Ok(())
     }
@@ -83,7 +81,7 @@ fn file_version() -> Option<u64> {
 }
 /// Only called inside the short-lived probe process.
 pub fn probe() -> Result<Driver> {
-    ensure!(crate::runtime::CUDA_SUPPORTED, crate::runtime::CPU_ONLY);
+    ensure!(crate::runtime::CUDA_SUPPORTED, crate::runtime::cpu_only());
     unsafe {
         use libloading::os::windows::Library;
         use windows_sys::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_SYSTEM32;
@@ -133,7 +131,7 @@ pub fn available() -> Driver {
             if start.elapsed() > Duration::from_secs(8) {
                 let _ = child.kill();
                 let _ = child.wait();
-                anyhow::bail!("GPU 응답 시간 초과");
+                anyhow::bail!(crate::text::gpu_timeout());
             }
             std::thread::sleep(Duration::from_millis(25));
         }
@@ -141,7 +139,7 @@ pub fn available() -> Driver {
         child
             .stdout
             .take()
-            .context("GPU 정보")?
+            .context(crate::text::gpu_details())?
             .read_to_end(&mut bytes)?;
         Ok(serde_json::from_slice(&bytes)?)
     }
@@ -183,7 +181,11 @@ pub fn record(base: &Path, d: &Driver, status: Option<i32>) -> Result<()> {
 pub struct Download(pub u64);
 impl std::fmt::Display for Download {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "GPU 준비 · 최대 {} MB 받기", self.0.div_ceil(1_000_000))
+        write!(
+            f,
+            "{}",
+            crate::text::prepare_gpu_up_to_mb(self.0.div_ceil(1_000_000))
+        )
     }
 }
 impl std::error::Error for Download {}
@@ -252,7 +254,7 @@ pub fn reuse(src: &Path, dest: &Path, m: &Member, link: bool) -> Result<bool> {
     if !http::matches(src, m.size, &m.sha) {
         return Ok(false);
     }
-    directory(dest.parent().context("경로 오류")?)?;
+    directory(dest.parent().context(crate::text::invalid_path())?)?;
     if !link || fs::hard_link(src, dest).is_err() {
         let mut out = fs::File::create_new(dest)?;
         std::io::copy(&mut fs::File::open(src)?, &mut out)?;
@@ -260,7 +262,7 @@ pub fn reuse(src: &Path, dest: &Path, m: &Member, link: bool) -> Result<bool> {
     }
     ensure!(
         http::matches(dest, m.size, &m.sha),
-        "복사한 파일이 다릅니다"
+        crate::text::copied_file_differs()
     );
     Ok(true)
 }
@@ -292,8 +294,8 @@ impl Preparation<'_> {
         progress: &mut Progress<'_>,
         test: impl FnOnce(&Path) -> Result<()>,
     ) -> Result<()> {
-        ensure!(crate::runtime::CUDA_SUPPORTED, crate::runtime::CPU_ONLY);
-        let parent = self.target.parent().context("runtime 경로")?;
+        ensure!(crate::runtime::CUDA_SUPPORTED, crate::runtime::cpu_only());
+        let parent = self.target.parent().context(crate::text::runtime_path())?;
         recover(parent, &["win-x64-gpu"])?;
         let stage = Stage::new(parent)?;
         let dir = stage.0.join("win-x64-gpu.staging");
@@ -302,8 +304,7 @@ impl Preparation<'_> {
             net.cancel.check()?;
             ensure!(
                 reuse(&self.core.join(&m.name), &dir.join(&m.to), m, true)?,
-                "기본 runtime 파일 오류: {}",
-                m.name
+                crate::text::invalid_runtime_file(&m.name)
             );
         }
         let pending = self.target.with_extension("pending");
@@ -392,10 +393,16 @@ impl Preparation<'_> {
             }
         }
         ensure!(needed == 0, Download(needed));
-        ensure!(ready(&dir, self.manifest), "GPU runtime 검증 실패");
+        ensure!(
+            ready(&dir, self.manifest),
+            crate::text::gpu_runtime_verification_failed()
+        );
         test(&dir)?;
         net.cancel.check()?;
-        ensure!(ready(&dir, self.manifest), "GPU runtime 변경 감지");
+        ensure!(
+            ready(&dir, self.manifest),
+            crate::text::gpu_runtime_changed()
+        );
         stage.publish(&dir, self.target)?;
         let _ = fs::remove_dir_all(pending);
         for p in &self.manifest.wheels {

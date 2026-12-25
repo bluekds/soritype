@@ -85,8 +85,8 @@ impl<S: Capture> Mic<'_, S> {
     fn request(&mut self, choice: Choice, recording: bool) {
         if let Err(e) = self.selection.request(choice, recording, &self.probe) {
             self.log
-                .emit(Ui::Warning(format!("마이크를 못 열어요: {e}")));
-            status!(self.log, "마이크를 못 열어요: {e}")
+                .emit(Ui::Warning(crate::text::cannot_open_microphone(&e)));
+            status!(self.log, "{}", crate::text::cannot_open_microphone(&e))
         }
         self.save_mic();
     }
@@ -112,15 +112,16 @@ impl<S: Capture> Mic<'_, S> {
             Err(_) => {
                 self.reset(ctrl);
                 self.log.emit(Ui::Status("error", "panic".into()));
-                status!(self.log, "error: panic, 녹음 초기화");
+                status!(self.log, "{}", crate::text::error_panic_resetting_audio());
             }
         }
         true
     }
     fn persist(&self, field: Field) {
         if let Err(e) = self.saved.save_edit(self.file, field) {
-            self.log.emit(Ui::Warning(format!("설정 저장 실패: {e}")));
-            status!(self.log, "설정 저장 실패: {e}")
+            self.log
+                .emit(Ui::Warning(crate::text::cannot_save_settings(&e)));
+            status!(self.log, "{}", crate::text::cannot_save_settings(&e))
         }
     }
     fn save_mic(&mut self) {
@@ -140,8 +141,9 @@ impl<S: Capture> Mic<'_, S> {
         self.listening.store(false, Ordering::Release);
         let (mut stream, rec) = self.active.take().context("not recording")?;
         if let Err(e) = stream.stop() {
-            self.log.emit(Ui::Warning(format!("마이크 중지 오류: {e}")));
-            status!(self.log, "마이크 중지 오류: {e}");
+            self.log
+                .emit(Ui::Warning(crate::text::cannot_stop_microphone(&e)));
+            status!(self.log, "{}", crate::text::cannot_stop_microphone(&e));
         }
         if self.verbose
             && let Some(first) = stream.ring().first_us()
@@ -196,6 +198,7 @@ impl<S: Capture> Mic<'_, S> {
                         released,
                         target,
                         typing: settings.typing,
+                        language: settings.language,
                         clean: settings.clean,
                         space: settings.space,
                     }))?;
@@ -247,7 +250,9 @@ impl<S: Capture> Mic<'_, S> {
         Ok(())
     }
 }
-const CPU_NOTICE: &str = "GPU 라이브러리가 없어 CPU 로 실행합니다. soritype 을 인자 없이 한 번 실행하면 GPU 를 준비합니다";
+fn cpu_notice() -> &'static str {
+    crate::text::using_cpu_run_soritype_once_without()
+}
 
 pub(crate) fn custom_runtime(c: &mut Cli, base: &Path) -> Result<Option<&'static str>> {
     select_runtime(
@@ -274,11 +279,9 @@ fn select_runtime(
             c.runtime = Some(dir);
         } else if c.device.is_none() {
             c.device = Some("cpu".into());
-            return Ok(driver().check().is_ok().then_some(CPU_NOTICE));
+            return Ok(driver().check().is_ok().then_some(cpu_notice()));
         } else {
-            anyhow::bail!(
-                "GPU 라이브러리가 없습니다. soritype을 인자 없이 한 번 실행해 GPU를 준비하거나 --runtime으로 GPU DLL 폴더를 지정하세요. CPU 모델이면 --device cpu로 실행하세요."
-            );
+            anyhow::bail!(crate::text::run_soritype_without_arguments_to_prepare());
         }
     }
     Ok(None)
@@ -303,15 +306,17 @@ fn model_path(c: &Cli, dev: Device) -> std::path::PathBuf {
 fn prepare(c: &Cli, dir: &Path, log: &Reporter) -> Result<(Engine, Vad)> {
     let gpu = wants_cuda(c);
     if c.device.as_deref() == Some("dml") {
-        status!(log, "DirectML 지원 안 함, CPU 사용")
+        status!(log, "{}", crate::text::directml_unavailable_using_cpu())
     }
     let (env, device) = if gpu {
         match runtime::load_threads(dir, Device::Cuda, c.threads) {
             Ok(env) => (env, Device::Cuda),
-            Err(e) if c.model.is_some() => return Err(e).context("--model CUDA 로드 실패"),
+            Err(e) if c.model.is_some() => {
+                return Err(e).context(crate::text::cannot_load_model_with_cuda());
+            }
             Err(e) => {
-                log.emit(Ui::Warning(format!("GPU 준비 안 됨, CPU 사용: {e}")));
-                status!(log, "GPU 준비 안 됨, CPU 사용: {e}");
+                log.emit(Ui::Warning(crate::text::gpu_unavailable_using_cpu(&e)));
+                status!(log, "{}", crate::text::gpu_unavailable_using_cpu(&e));
                 (runtime::load(dir, Device::Cpu)?, Device::Cpu)
             }
         }
@@ -337,11 +342,11 @@ fn prepare(c: &Cli, dir: &Path, log: &Reporter) -> Result<(Engine, Vad)> {
         };
         let engine = match open(device) {
             Err(e) if device == Device::Cuda && c.model.is_some() => {
-                return Err(e).context("--model CUDA 준비 실패");
+                return Err(e).context(crate::text::cannot_prepare_model_for_cuda());
             }
             Err(e) if device == Device::Cuda => {
-                log.emit(Ui::Warning(format!("CUDA 사용 불가, CPU 사용: {e}")));
-                status!(log, "CUDA 사용 불가, CPU 사용: {e}");
+                log.emit(Ui::Warning(crate::text::cuda_unavailable_using_cpu(&e)));
+                status!(log, "{}", crate::text::cuda_unavailable_using_cpu(&e));
                 open(Device::Cpu)?
             }
             result => result?,
@@ -409,6 +414,9 @@ pub(crate) fn drive(
     }
     let mut log = Reporter::start()?;
     log.ui = ui.clone();
+    if let Some(msg) = &c.language_warning {
+        log.send(true, msg.clone());
+    }
     let start = Instant::now();
     let saved = Settings::load(&c.settings);
     let settings = c.effective(&saved);
@@ -430,14 +438,18 @@ pub(crate) fn drive(
     let choice = Choice::resolve(&names, c.mic, settings.mic.clone());
     if default < 0 || !devices.iter().any(|d| d.index == default && d.inputs > 0) {
         log.emit(Ui::Warning(
-            "마이크가 없습니다. 연결 후 다시 시작하세요.".into(),
+            crate::text::connect_a_microphone_and_restart().into(),
         ));
-        status!(log, "마이크가 없습니다. 연결 후 다시 시작하세요.")
+        status!(log, "{}", crate::text::connect_a_microphone_and_restart())
     } else if choice.name.is_some() && choice.index.is_none() {
         log.emit(Ui::Warning(
-            "저장된 마이크가 없어 기본 장치를 사용합니다.".into(),
+            crate::text::saved_microphone_unavailable_using_the_default().into(),
         ));
-        status!(log, "저장된 마이크가 없어 기본 장치를 사용합니다.")
+        status!(
+            log,
+            "{}",
+            crate::text::saved_microphone_unavailable_using_the_default()
+        )
     }
     let c = Arc::new(c);
     let (tx, rx) = unbounded();
@@ -734,7 +746,7 @@ mod tests {
             }
             assert_eq!(
                 select_runtime(&mut c, base, |_| false, supported)?,
-                Some(CPU_NOTICE)
+                Some(cpu_notice())
             );
             assert_eq!(c.device.as_deref(), Some("cpu"));
             assert!(c.runtime.is_none());

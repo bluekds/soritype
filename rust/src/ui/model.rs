@@ -7,11 +7,12 @@ use crate::{
 };
 fn model_name(size: ModelSize) -> &'static str {
     match size {
-        ModelSize::Standard => "표준 · 원본",
-        ModelSize::Light => "경량",
-        ModelSize::Tiny => "초경량",
+        ModelSize::Standard => crate::text::standard_original(),
+        ModelSize::Light => crate::text::light(),
+        ModelSize::Tiny => crate::text::tiny(),
     }
 }
+pub const LANGUAGE: u16 = 99;
 pub const SIZE: u16 = 100;
 pub const HOLD: u16 = 101;
 pub const TOGGLE: u16 = 102;
@@ -29,13 +30,15 @@ pub const AUTO: u16 = 113;
 pub const UPDATES: u16 = 114;
 pub const CLOSE: u16 = 115;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-const PRESETS: [(&[u8], &str); 5] = [
-    (&[25, 163], "오른쪽 Ctrl (한자 키로 잡히는 경우 포함)"),
-    (&[21, 165], "오른쪽 Alt (한/영 키로 잡히는 경우 포함)"),
-    (&[161], "오른쪽 Shift"),
-    (&[145], "Scroll Lock"),
-    (&[19], "Pause"),
-];
+fn presets() -> [(&'static [u8], &'static str); 5] {
+    [
+        (&[25, 163], crate::text::right_ctrl_including_hanja()),
+        (&[21, 165], crate::text::right_alt_including_hangul()),
+        (&[161], crate::text::right_shift()),
+        (&[145], "Scroll Lock"),
+        (&[19], "Pause"),
+    ]
+}
 const MODES: [Keyboard; 3] = [Keyboard::Auto, Keyboard::Normal, Keyboard::NoUp];
 pub fn hold_name(s: &Settings) -> String {
     chord_name(&vec![s.keys.clone()])
@@ -104,30 +107,59 @@ impl SettingsModel {
             .then_some(target);
         self.gpu_task = if self.selection.is_some() {
             if self.selected_id.is_some() {
-                "내 모델 적용".into()
+                crate::text::apply_custom_model().into()
             } else {
-                format!("{} 적용", model_name(target))
+                crate::text::apply(model_name(target))
             }
         } else {
             original.to_owned()
         };
     }
+    pub fn sizes(&self) -> &'static [ModelSize] {
+        use ModelSize::*;
+        if self.values.language.korean() {
+            &[Standard, Light, Tiny]
+        } else {
+            &[Standard, Light]
+        }
+    }
     pub fn combo(&self, id: u16, now: u64) -> Option<(Vec<String>, usize)> {
+        if id == LANGUAGE {
+            let choices = crate::language::Language::choices(self.values.language.korean());
+            return Some((
+                choices
+                    .iter()
+                    .map(|l| l.name(self.values.language.korean()))
+                    .collect(),
+                choices
+                    .into_iter()
+                    .position(|l| l == self.values.language)?,
+            ));
+        }
         if id != SIZE && now < *self.picked.get(id.checked_sub(HOLD)? as usize)? {
             return None;
         }
         let s = &self.values;
         let (mut names, i, extra): (Vec<String>, _, _) = match id {
             SIZE => {
-                let mut labels = [ModelSize::Standard, ModelSize::Light, ModelSize::Tiny]
-                    .map(|size| model_name(size).to_owned())
-                    .to_vec();
-                labels.extend(self.entries.iter().map(|e| format!("내 모델 · {}", e.name)));
+                let mut labels = self
+                    .sizes()
+                    .iter()
+                    .map(|&size| model_name(size).to_owned())
+                    .collect::<Vec<_>>();
+                let offset = labels.len();
+                labels.extend(
+                    self.entries
+                        .iter()
+                        .map(|e| crate::text::custom_name(&e.name)),
+                );
                 let i = self
                     .entries
                     .iter()
                     .position(|e| Some(&e.id) == self.chosen())
-                    .map_or(self.selection.unwrap_or(s.model_size) as usize, |i| i + 3);
+                    .map_or(self.selection.unwrap_or(s.model_size) as usize, |i| {
+                        i + offset
+                    });
                 (labels, Some(i), String::new())
             }
             DEVICE if self.selection.is_some() && self.offered_gpu.is_some() => (
@@ -149,14 +181,14 @@ impl SettingsModel {
                 String::new(),
             ),
             HOLD => (
-                PRESETS.iter().map(|p| p.1.into()).collect(),
-                PRESETS.iter().position(|p| p.0 == s.keys),
-                format!("{} (직접 지정)", hold_name(s)),
+                presets().iter().map(|p| p.1.into()).collect(),
+                presets().iter().position(|p| p.0 == s.keys),
+                crate::text::custom(hold_name(s)),
             ),
             TOGGLE => {
                 let d = Settings::default().toggle;
                 (
-                    vec![chord_name(&d), "쓰지 않음".into()],
+                    vec![chord_name(&d), crate::text::disabled().into()],
                     if s.toggle == d {
                         Some(0)
                     } else if s.toggle.is_empty() {
@@ -164,20 +196,20 @@ impl SettingsModel {
                     } else {
                         None
                     },
-                    format!("{} (직접 지정)", chord_name(&s.toggle)),
+                    crate::text::custom(chord_name(&s.toggle)),
                 )
             }
             KEYBOARD => (
                 vec![
-                    "자동 (추천)".into(),
-                    "일반 키보드".into(),
-                    "한/영·한자 키에서 뗌 신호가 없는 키보드".into(),
+                    crate::text::automatic_recommended().into(),
+                    crate::text::standard_keyboard().into(),
+                    crate::text::no_release_signal_for_hangul_or().into(),
                 ],
                 MODES.iter().position(|x| *x == s.keyboard),
                 String::new(),
             ),
             MIC => {
-                let mut names = vec!["Windows 기본 마이크".into()];
+                let mut names = vec![crate::text::windows_default_microphone().into()];
                 names.extend(self.mics.iter().map(|p| p.1.clone()));
                 let name = s.mic.as_deref().unwrap_or_default();
                 (
@@ -187,7 +219,7 @@ impl SettingsModel {
                     } else {
                         self.mics.iter().position(|p| p.1 == name).map(|i| i + 1)
                     },
-                    format!("{name} (연결 안 됨 · 기본 마이크로 듣는 중)"),
+                    crate::text::offline_using_default(name),
                 )
             }
             DEVICE => (
@@ -221,7 +253,7 @@ impl SettingsModel {
             AUTO => self.auto,
             UPDATES => self.values.update_check,
             CLEAN => self.values.clean,
-            SPACE => self.values.space,
+            SPACE => self.values.space && !self.values.language.separator().is_empty(),
             TYPE => self.values.typing,
             PASTE => !self.values.typing,
             _ => false,
@@ -229,16 +261,27 @@ impl SettingsModel {
     }
     pub fn caption(&self, id: u16) -> &'static str {
         if self.capture == Some(id == CAP_TOGGLE) {
-            "지금 키를 누르세요…"
+            crate::text::press_keys_now()
         } else {
-            "누르는 키로 지정…"
+            crate::text::set_shortcut()
         }
     }
     pub fn change(&mut self, id: u16, i: usize, now: u64) -> Option<Action> {
         let on = i != 0;
         let cmd = |x| Action::Send(Input::Change(x));
         let a = match id {
-            HOLD => cmd(Command::Keys(PRESETS.get(i)?.0.to_vec())),
+            LANGUAGE
+                if !self.preparing
+                    && self.restarting.is_none()
+                    && !self.loading
+                    && self.values.model_size != ModelSize::Tiny
+                    && self.selection != Some(ModelSize::Tiny) =>
+            {
+                cmd(Command::Language(
+                    *crate::language::Language::choices(self.values.language.korean()).get(i)?,
+                ))
+            }
+            HOLD => cmd(Command::Keys(presets().get(i)?.0.to_vec())),
             TOGGLE if i <= 1 => cmd(Command::Chord(if on {
                 vec![]
             } else {
@@ -293,26 +336,21 @@ impl SettingsModel {
     pub fn update_text(&self) -> String {
         let ver = self.version.as_deref().unwrap_or_default();
         match &self.update {
-            UpdateState::Idle(when) => when
-                .as_ref()
-                .map_or("아직 확인하지 않았습니다.".into(), |t| {
-                    format!("마지막 확인: {t}")
+            UpdateState::Idle(when) => crate::update::state::when(*when)
+                .map_or(crate::text::no_checks_yet().into(), |t| {
+                    crate::text::last_checked(t)
                 }),
-            UpdateState::Checking => "확인하는 중…".into(),
-            UpdateState::Latest(when) => format!(
-                "없습니다. 지금 버전이 최신입니다{}.",
-                when.as_ref()
-                    .map_or(String::new(), |t| format!("({t} 확인)"))
+            UpdateState::Checking => crate::text::checking().into(),
+            UpdateState::Latest(when) => crate::text::up_to_date(
+                crate::update::state::when(*when).map_or(String::new(), crate::text::checked),
             ),
-            UpdateState::Available(error) => format!(
-                "{ver} 이 나왔습니다.{}",
-                error.as_ref().map_or(String::new(), |s| format!("\n{s}"))
+            UpdateState::Available(error) => crate::text::is_available(
+                ver,
+                error.as_ref().map_or(String::new(), |s| format!("\n{s}")),
             ),
-            UpdateState::Downloading(p) => format!("{ver} 을 받는 중… {}%", p.min(&100)),
-            UpdateState::Installing => {
-                format!("{ver} 설치를 시작했습니다. soritype 이 잠깐 꺼졌다가 다시 켜집니다.")
-            }
-            UpdateState::Failed(error) => format!("확인하지 못했습니다: {error}"),
+            UpdateState::Downloading(p) => crate::text::downloading(ver, p.min(&100)),
+            UpdateState::Installing => crate::text::installing_soritype_will_restart_shortly(ver),
+            UpdateState::Failed(error) => crate::text::check_failed(error),
         }
     }
     pub fn update_buttons(&self, connected: bool) -> [bool; 3] {
@@ -330,15 +368,12 @@ impl SettingsModel {
         if self.installed
             && let Some(n) = self.update_bytes
         {
-            return format!(
-                "약 {} MB를 받습니다. 업데이트 후 자동으로 다시 시작합니다. 설정·바꾸기 사전·모델은 유지합니다.",
-                n.div_ceil(1_000_000)
-            );
+            return crate::text::about_mb_the_app_restarts_automatically(n.div_ceil(1_000_000));
         }
         if self.installed {
-            "업데이트 후 자동으로 다시 시작합니다. 설정·바꾸기 사전·모델은 유지합니다.".into()
+            crate::text::the_app_restarts_automatically_and_keeps().into()
         } else {
-            "저장소에서 쓰고 있다면 git pull 후 setup.cmd를 실행하세요.".into()
+            crate::text::for_a_source_checkout_run_git().into()
         }
     }
     pub fn engine_ready(&mut self, gpu: bool) {
@@ -359,27 +394,30 @@ impl SettingsModel {
     }
     pub fn diagnostic_text(&self) -> String {
         let model = if self.explicit_model {
-            "명령줄 지정"
+            crate::text::command_line()
         } else if let Some(e) = self.current() {
             if e.source == "Local model" {
-                "내 모델(폴더)"
+                crate::text::custom_folder()
             } else {
-                "내 모델(Hugging Face)"
+                crate::text::custom_hugging_face()
             }
         } else {
             self.values.model_size.label()
         };
-        format!(
-            "soritype {VERSION} · {} · {model} · 음성 인식: {}",
+        crate::text::diagnostics(
+            VERSION,
+            model,
             std::env::consts::ARCH,
-            self.device()
+            self.device(),
+            self.values.language.code(),
+            self.values.language.ui(),
         )
     }
     pub fn description(&self) -> String {
         if self.explicit_model {
-            "명령줄에서 지정한 모델".into()
+            crate::text::command_line_model().into()
         } else if let Some(e) = self.current() {
-            format!("내 모델 · {}", e.name)
+            crate::text::custom_name(&e.name)
         } else {
             model_name(self.values.model_size).into()
         }
@@ -393,19 +431,16 @@ impl SettingsModel {
         };
         match e.source.split_once(" @ ") {
             Some((repo, rev)) => format!("Hugging Face {repo} · {rev}"),
-            None => "폴더 또는 ZIP에서 추가".into(),
+            None => crate::text::added_from_folder_or_zip().into(),
         }
     }
     pub fn footer(&self) -> String {
         let device = if self.loading {
-            "준비 중"
+            crate::text::preparing()
         } else {
             self.device()
         };
-        format!(
-            "soritype {VERSION} · {} · 음성 인식: {device}",
-            self.description()
-        )
+        crate::text::footer(VERSION, device, self.description())
     }
     pub fn device(&self) -> &'static str {
         if self.gpu { "GPU" } else { "CPU" }
@@ -414,17 +449,17 @@ impl SettingsModel {
 
 #[derive(Clone, Debug)]
 pub enum UpdateState {
-    Idle(Option<String>),
+    Idle(f64),
     Checking,
-    Latest(Option<String>),
-    Available(Option<String>),
+    Latest(f64),
+    Available(Option<crate::update::state::UpdateError>),
     Downloading(u8),
     Installing,
-    Failed(String),
+    Failed(crate::update::state::UpdateError),
 }
 impl Default for UpdateState {
     fn default() -> Self {
-        Self::Idle(None)
+        Self::Idle(0.)
     }
 }
 #[derive(Default, Debug)]
@@ -433,6 +468,9 @@ pub struct Display {
     pub busy: usize,
     pub text: String,
     pub bar: Option<f32>,
+    pub(super) bar_width_text: String,
+    listening_seconds: f64,
+    toggle_active: bool,
     pub color: u32,
     pub until: Option<u64>,
 }
@@ -450,11 +488,29 @@ impl Display {
         self.listening = true;
         self.until = None;
         self.color = 0x4d48e5;
-        self.text = format!(
-            "듣는 중  {seconds:4.1}s{}",
-            chord.map_or(String::new(), |c| format!("  · {c} 다시 누르면 끝"))
-        );
+        self.listening_seconds = seconds;
+        self.toggle_active = chord.is_some();
+        let suffix = chord.map_or(String::new(), crate::text::press_to_stop);
+        self.text = crate::text::listening_s(seconds, &suffix);
+        self.bar_width_text = crate::text::listening_width(suffix);
         self.bar = Some((level * 12.).powf(0.6).min(1.));
+    }
+    pub(super) fn language_changed(&mut self, m: &SettingsModel, now: u64) {
+        if let Some(toggle) = m.capture {
+            self.status("capture", if toggle { "toggle" } else { "hold" }, now);
+        } else if self.listening {
+            let bar = self.bar;
+            self.listen(
+                self.listening_seconds,
+                0.,
+                self.toggle_active.then(|| chord_name(&m.values.toggle)),
+            );
+            self.bar = bar;
+        } else if self.busy > 0 {
+            self.status("cancel", "", now)
+        } else {
+            self.status("ready", &super::tray::Menu::from(m).ready(), now)
+        }
     }
     pub fn expire(&mut self, now: u64) {
         if self.until.is_some_and(|t| t <= now) {
@@ -490,69 +546,66 @@ impl Display {
             return;
         }
         self.bar = None;
-        let (text, color, ms): (String, u32, u64) =
-            if kind == "busy" || (kind == "cancel" && self.busy > 0) {
-                ("받아쓰는 중…".into(), GOLD, 0)
-            } else {
-                match kind {
-                    "cancel" => (String::new(), 0, 0),
-                    "ready" => (format!("받아쓰기 준비됨 · {info}"), BLUE, 4000),
-                    "done" | "typed" | "pasted" => ("입력했습니다".into(), GREEN, 600),
-                    "nospeech" => ("말소리가 없어요".into(), GRAY, 900),
-                    "moved" => (
-                        "창이 바뀌어 클립보드에 넣었어요 (Ctrl+V)".into(),
-                        GOLD,
-                        3000,
-                    ),
-                    "held" => (
-                        "키가 눌려 있어 클립보드에 넣었어요 (Ctrl+V)".into(),
-                        GOLD,
-                        3000,
-                    ),
-                    "blocked" => (
-                        "이 창에는 입력할 수 없어요 · 클립보드에 넣음".into(),
-                        GOLD,
-                        3000,
-                    ),
-                    "lost" => ("입력도 클립보드 저장도 못 했어요".into(), 0x4d48e5, 4000),
-                    "capture" => (
-                        if info == "toggle" {
-                            "켜고 끄기에 쓸 키를 누르세요 (1~2개 함께)  (Esc 취소)"
-                        } else {
-                            "단축키로 쓸 키를 누르세요  (Esc 취소)"
-                        }
-                        .into(),
-                        BLUE,
-                        0,
-                    ),
-                    "capturebad" => (
-                        format!("{info} 은(는) 글자가 입력돼 못 써요 · 다른 키"),
-                        GOLD,
-                        0,
-                    ),
-                    "capturesame" => (
-                        format!("{info} 은(는) 다른 모드에서 쓰는 키예요 · 다른 키"),
-                        GOLD,
-                        0,
-                    ),
-                    "capturecancel" => ("단축키 변경 취소".into(), GRAY, 1200),
-                    "keyset" => (format!("단축키: {info} 길게 누르고 말하기"), GREEN, 2500),
-                    "chordset" => (
-                        if info == "끔" {
-                            "켜고 끄기 모드 끔".into()
-                        } else {
-                            format!("켜고 끄기: {info} 한 번 누르면 시작, 다시 누르면 끝")
-                        },
-                        GREEN,
-                        3000,
-                    ),
-                    _ => (
-                        format!("오류: {}", info.chars().take(26).collect::<String>()),
-                        GRAY,
-                        3000,
-                    ),
-                }
-            };
+        let (text, color, ms): (String, u32, u64) = if kind == "busy"
+            || (kind == "cancel" && self.busy > 0)
+        {
+            (crate::text::transcribing().into(), GOLD, 0)
+        } else {
+            match kind {
+                "cancel" => (String::new(), 0, 0),
+                "ready" => (crate::text::ready(info), BLUE, 4000),
+                "done" | "typed" | "pasted" => (crate::text::text_inserted().into(), GREEN, 600),
+                "nospeech" => (crate::text::no_speech_detected().into(), GRAY, 900),
+                "moved" => (
+                    crate::text::window_changed_paste_with_ctrl_v().into(),
+                    GOLD,
+                    3000,
+                ),
+                "held" => (
+                    crate::text::key_held_down_paste_with_ctrl().into(),
+                    GOLD,
+                    3000,
+                ),
+                "blocked" => (
+                    crate::text::cannot_type_here_copied_to_clipboard().into(),
+                    GOLD,
+                    3000,
+                ),
+                "lost" => (
+                    crate::text::cannot_type_or_copy_text().into(),
+                    0x4d48e5,
+                    4000,
+                ),
+                "capture" => (
+                    if info == "toggle" {
+                        crate::text::press_one_or_two_keys_to()
+                    } else {
+                        crate::text::press_a_shortcut_key_esc_cancels()
+                    }
+                    .into(),
+                    BLUE,
+                    0,
+                ),
+                "capturebad" => (crate::text::types_text_choose_another_key(info), GOLD, 0),
+                "capturesame" => (crate::text::is_in_use_choose_another_key(info), GOLD, 0),
+                "capturecancel" => (crate::text::shortcut_change_canceled().into(), GRAY, 1200),
+                "keyset" => (crate::text::hold_to_talk(info), GREEN, 2500),
+                "chordset" => (
+                    if info == crate::text::off() {
+                        crate::text::toggle_disabled().into()
+                    } else {
+                        crate::text::press_to_start_or_stop(info)
+                    },
+                    GREEN,
+                    3000,
+                ),
+                _ => (
+                    crate::text::error(info.chars().take(26).collect::<String>()),
+                    GRAY,
+                    3000,
+                ),
+            }
+        };
         self.text = text;
         self.color = color;
         self.until = (ms > 0).then_some(now + ms)

@@ -139,7 +139,7 @@ impl PortAudio {
         let info = self
             .info(device)
             .filter(|i| i.input > 0)
-            .context("입력 장치를 찾을 수 없습니다")?;
+            .context(crate::text::no_input_device_found())?;
         ensure!(
             info.high_in.is_finite() && info.high_in >= 0.,
             "bad latency"

@@ -65,12 +65,12 @@ fn listed_hash(bytes: &[u8], key: &str) -> Result<String> {
         {
             ensure!(
                 h.len() == 64 && h.bytes().all(|c| c.is_ascii_hexdigit()),
-                "개인 모델 해시 오류"
+                crate::text::invalid_custom_model_hash()
             );
             return Ok(h.to_ascii_lowercase());
         }
     }
-    anyhow::bail!("SHA256SUMS.txt에 모델 해시가 없습니다")
+    anyhow::bail!(crate::text::missing_model_hash_in_sha_sums())
 }
 #[test]
 fn checksum_bom_and_missing_target() -> Result<()> {
@@ -90,7 +90,7 @@ pub(crate) fn origin(repo: &str, rev: &str) -> Result<String> {
                 && !v.ends_with('/')
                 && v.bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"./_-".contains(&b))),
-        "저장소 또는 revision 오류"
+        crate::text::invalid_repository_or_revision()
     );
     Ok(format!(
         "https://huggingface.co/{repo}/resolve/{}",
@@ -114,7 +114,7 @@ impl Fetch<'_> {
     pub async fn download(&self, net: &Http, progress: &mut Progress<'_>) -> Result<()> {
         ensure!(
             crate::runtime::CUDA_SUPPORTED || self.device == Device::Cpu,
-            crate::runtime::CPU_ONLY
+            crate::runtime::cpu_only()
         );
         ensure!(
             self.size == ModelSize::Standard
@@ -125,7 +125,7 @@ impl Fetch<'_> {
         let dest = self.models.join(&id);
         ensure!(
             self.size != ModelSize::Standard || self.private.is_some() || !custom(&dest),
-            "사용자 모델은 원래 저장소에서 다시 받아 주세요"
+            crate::text::download_your_model_again_from_its()
         );
         regular(&self.models.join("silero_vad.onnx")).context(Failure::Invalid)?;
         recover(self.models, &[&id])?;
@@ -216,7 +216,10 @@ impl Fetch<'_> {
                 .join("onnxruntime_providers_cuda.dll")
                 .is_file()
         {
-            let base = self.runtime.parent().context("runtime 폴더 필요")?;
+            let base = self
+                .runtime
+                .parent()
+                .context(crate::text::runtime_folder_required())?;
             let target = gpu::target(base);
             if gpu::ready(&target, manifest()) {
                 gpu::self_test(&target, &stage.0, self.device, &net.cancel)?;
@@ -245,7 +248,7 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
     let mut opts = std::collections::HashMap::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        let key = a.to_str().context("옵션 오류")?;
+        let key = a.to_str().context(crate::text::invalid_option())?;
         ensure!(
             matches!(
                 key,
@@ -261,7 +264,7 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
                     | "--runtime-only"
                     | "--installer-proof"
             ),
-            "알 수 없는 옵션"
+            crate::text::unknown_option()
         );
         let value = if matches!(key, "--fetch" | "--installer-proof" | "--stage-private") {
             ""
@@ -269,9 +272,12 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
             it.next()
                 .and_then(|s| s.to_str())
                 .filter(|s| !s.is_empty() && !s.starts_with("--"))
-                .context("옵션 값 누락")?
+                .context(crate::text::missing_option_value())?
         };
-        ensure!(opts.insert(key, value).is_none(), "중복 옵션");
+        ensure!(
+            opts.insert(key, value).is_none(),
+            crate::text::duplicate_option()
+        );
     }
     let models = PathBuf::from(opts.get("--models").context("--models")?);
     let size = ModelSize::parse(opts.get("--model-size").copied().unwrap_or("standard"))?;
@@ -292,7 +298,7 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
         .unwrap_or_else(|| base.join("runtime"));
     ensure!(
         models.is_absolute() && runtime.is_absolute(),
-        "절대 경로 필요"
+        crate::text::absolute_path_required()
     );
     ensure!(opts.contains_key("--model-repo") || !opts.contains_key("--model-revision"));
     let mode = opts.get("--runtime-only").copied();
@@ -320,7 +326,7 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
         ensure!(p.is_absolute());
         if p.exists() {
             *stage = 7;
-            anyhow::bail!("취소했습니다");
+            anyhow::bail!(crate::text::canceled());
         }
         cancel = Cancel::with_file(p.clone());
         let token = cancel.clone();
@@ -337,7 +343,7 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
     if let Some(pr) = &private {
         origin(&pr.repo, &pr.revision)?;
     }
-    regular(&models.join("silero_vad.onnx")).context("Silero 파일이 필요합니다")?;
+    regular(&models.join("silero_vad.onnx")).context(crate::text::silero_file_required())?;
     *stage = 6;
     let driver = if device == Device::Cuda {
         let d = gpu::available();
@@ -381,7 +387,7 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
                     .is_some_and(|n| n.starts_with(".import-")
                         && n.len() == 40
                         && n[8..].bytes().all(|b| b.is_ascii_hexdigit()))),
-        "잘못된 임시 폴더"
+        crate::text::invalid_temporary_folder()
     );
     let pending = if personal && !opts.contains_key("--stage-private") {
         let temp = Stage::new(&models)?;
@@ -415,7 +421,10 @@ pub fn cli(args: &[std::ffi::OsString], stage: &mut u8) -> Result<()> {
                     if opts.contains_key("--installer-proof")
                         && models.parent().is_some_and(|p| p.ends_with("custom"))
                     {
-                        models.ancestors().nth(3).context("설치 경로 오류")?
+                        models
+                            .ancestors()
+                            .nth(3)
+                            .context(crate::text::invalid_installation_path())?
                     } else {
                         models.parent().unwrap()
                     },
@@ -458,7 +467,9 @@ fn publish_pending(stage: &Path, models: &Path, mut key: u128) -> Result<()> {
                 Err(_) => {}
             }
         }
-        key = key.checked_add(1).context("모델 ID 부족")?;
+        key = key
+            .checked_add(1)
+            .context(crate::text::no_model_ids_available())?;
     }
 }
 #[test]
@@ -482,9 +493,9 @@ pub enum Failure {
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Test(c) => write!(f, "장치 자체 시험 실패 ({c})"),
-            Self::Hash => write!(f, "SHA-256 불일치"),
-            Self::Invalid => write!(f, "모델 또는 패키지 검증 실패"),
+            Self::Test(c) => write!(f, "{}", crate::text::device_test_failed(c)),
+            Self::Hash => write!(f, "{}", crate::text::sha_mismatch()),
+            Self::Invalid => write!(f, "{}", crate::text::model_or_package_verification_failed()),
         }
     }
 }
@@ -524,8 +535,8 @@ pub fn classify(e: &anyhow::Error, stage: u8) -> (u8, &'static str) {
 pub fn error_report(e: &anyhow::Error, stage: u8) -> (u8, serde_json::Value) {
     let (code, kind) = classify(e, stage);
     let mut report = serde_json::json!({"event":"error","kind":kind,"code":code});
-    if !crate::runtime::CUDA_SUPPORTED && e.to_string() == crate::runtime::CPU_ONLY {
-        report["message"] = crate::runtime::CPU_ONLY.into();
+    if !crate::runtime::CUDA_SUPPORTED && e.to_string() == crate::runtime::cpu_only() {
+        report["message"] = crate::runtime::cpu_only().into();
     }
     (code, report)
 }

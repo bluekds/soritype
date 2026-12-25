@@ -49,16 +49,27 @@ RestartApplications=no
 SetupMutex=Local\soritype_install
 ; Do not inherit the Python uninstaller's unconditional Run and recursive deletes.
 UninstallLogMode=overwrite
+ShowLanguageDialog=no
+LanguageDetectionMethod=uilanguage
+UsePreviousLanguage=no
 [Messages]
-ConfirmUninstall=%1 및 개인 모델을 포함한 음성 인식 모델, 설정과 바꾸기 사전을 삭제합니다.%n남길 파일은 먼저 다른 곳에 복사하세요. 계속할까요?
+en.ConfirmUninstall=Remove %1, all models including custom models, settings and replacements?%nCopy any files you want to keep before continuing.
+ko.ConfirmUninstall=%1 및 개인 모델을 포함한 음성 인식 모델, 설정과 바꾸기 사전을 삭제합니다.%n남길 파일은 먼저 다른 곳에 복사하세요. 계속할까요?
+[CustomMessages]
+en.StartAtLogin=Start soritype with Windows
+ko.StartAtLogin=Windows 시작 시 자동 실행
+en.DesktopLink=Create a desktop shortcut
+ko.DesktopLink=바탕 화면 바로 가기 만들기
 [Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ko"; MessagesFile: "compiler:Languages\Korean.isl"
 #ifndef Update
 [Tasks]
-Name: "autostart"; Description: "Windows 시작 시 자동 실행"; Check: NewInstall
-Name: "desktopicon"; Description: "바탕 화면 바로 가기 만들기"; Flags: unchecked; Check: NewInstall
+Name: "autostart"; Description: "{cm:StartAtLogin}"; Check: NewInstall
+Name: "desktopicon"; Description: "{cm:DesktopLink}"; Flags: unchecked; Check: NewInstall
 #endif
 [Files]
+Source: "{#Stage}\soritype.install"; DestDir: "{app}"; DestName: "legacy-ko"; Flags: onlyifdoesntexist; Check: UpgradeInstall
 #include Stage + "\files.iss"
 Source: "{#Stage}\soritype.install"; DestDir: "{app}"; Flags: ignoreversion
 #ifndef Update
@@ -68,6 +79,7 @@ Source: "{#Stage}\bootstrap.cmd"; DestDir: "{app}"; DestName: "setup.cmd"; Flags
 #include Stage + "\external.iss"
 
 [UninstallDelete]
+Type: files; Name: "{app}\legacy-ko"
 Type: files; Name: "{app}\settings.json"
 Type: files; Name: "{app}\settings.json.tmp"
 Type: files; Name: "{app}\replacements.txt"
@@ -108,6 +120,7 @@ var
   ReusingGPU, Installing, Broken, GpuPlaced, Probed, Supported: Boolean;
   Arguments: array[0..2] of String;
   RunArgs, IOFailure: String;
+  LegacyKorean: Boolean;
   PostFailed, Existing, Relaunch, Extracted, Fetching, Cancelled, Stopped, Finished, Switched: Boolean;
   Chosen, Root, Work, OriginalRun, TestModels: String;
   RunMine, HadRun, ChangedRun, HasRust: Boolean;
@@ -125,6 +138,37 @@ begin
   StringChangeEx(S, '/', '\', True);
   if (Length(S) >= 3) and ((Copy(S,2,2) = ':\') or (Copy(S,1,2) = '\\')) then
     Result := Lowercase(RemoveBackslashUnlessRoot(ExpandFileName(S)));
+end;
+
+function LocalText(Korean, English: String): String;
+begin
+  if ActiveLanguage = 'ko' then Result := Korean else Result := English;
+end;
+
+function UpgradeInstall: Boolean;
+begin Result := Existing and LegacyKorean; end;
+
+function BeforeLanguageSelection(V: String): Boolean;
+var Sep, Major, Minor, I, Dots: Integer;
+begin
+  Result := True;
+  Dots := 0;
+  for I := 1 to Length(V) do begin
+    if V[I] = '.' then begin
+      if (I = 1) or (I = Length(V)) then exit;
+      if V[I-1] = '.' then exit;
+      Dots := Dots + 1;
+    end else if (V[I] < '0') or (V[I] > '9') then exit;
+  end;
+  if (Dots < 1) or (Dots > 3) then exit;
+  Sep := Pos('.', V);
+  if Sep < 2 then exit;
+  Major := StrToIntDef(Copy(V, 1, Sep-1), -1);
+  Delete(V, 1, Sep);
+  Sep := Pos('.', V + '.');
+  Minor := StrToIntDef(Copy(V, 1, Sep-1), -1);
+  Result := (Major < 0) or (Minor < 0) or
+            ((Major < 1) or ((Major = 1) and (Minor < 10)));
 end;
 
 function NewInstall: Boolean;
@@ -167,7 +211,7 @@ begin
   for I := 0 to 2 do begin
     Changed[I] := False;
     Owned[I] := FileExists(Links[I]) and Owner(I, Arguments[I]);
-    if Owned[I] and not LoadStringFromFile(Links[I],Old[I]) then RaiseException('바로 가기 백업 실패');
+    if Owned[I] and not LoadStringFromFile(Links[I],Old[I]) then RaiseException(LocalText('바로 가기 백업 실패', 'Cannot back up shortcut'));
   end;
   HadRun := RegValueExists(HKCU,RunKey,'soritype');
   RunMine := HadRun and RegQueryStringValue(HKCU,RunKey,'soritype',OriginalRun) and Owner(3,RunArgs);
@@ -190,7 +234,7 @@ begin
       Link.IconLocation := Root+'\soritype.exe,0';
       if not Owned[I] then begin
         Link.WorkingDirectory := Root;
-        Link.Description := 'soritype 받아쓰기: 단축키를 누른 채 말하고 떼기';
+        Link.Description := LocalText('soritype 받아쓰기: 단축키를 누른 채 말하고 떼기', 'soritype dictation: Hold the shortcut to speak, then release');
       end;
       Changed[I] := True;
       Link.Save;
@@ -203,7 +247,7 @@ begin
   if Wanted then begin
     ChangedRun := True;
     if RunArgs<>'' then RunArgs := ' '+RunArgs;
-    if not RegWriteStringValue(HKCU,RunKey,'soritype','"'+Root+'\soritype.exe"'+RunArgs) then RaiseException('자동 실행 등록 실패');
+    if not RegWriteStringValue(HKCU,RunKey,'soritype','"'+Root+'\soritype.exe"'+RunArgs) then RaiseException(LocalText('자동 실행 등록 실패', 'Cannot register startup entry'));
   end;
 end;
 
@@ -256,7 +300,7 @@ end;
 procedure RestoreError(const Name: String);
 begin
   Broken := True;
-  Log('복구 실패: '+Name);
+  Log(LocalText('복구 실패: ', 'Restore failed: ')+Name);
 end;
 procedure SaveOrRestore(const Name: String; Save: Boolean);
 var FromPath, ToPath: String;
@@ -264,9 +308,9 @@ begin
   FromPath := Root+'\'+Name;
   ToPath := Work+'\old\'+Name;
   if Save then begin
-    if FileExists(ToPath) and not RetryDelete(ToPath) then RaiseException('백업 초기화 실패: '+IOFailure);
+    if FileExists(ToPath) and not RetryDelete(ToPath) then RaiseException(LocalText('백업 초기화 실패: ', 'Cannot clear backup: ')+IOFailure);
     if FileExists(FromPath) and (not RetryIO('mkdir',ExtractFileDir(ToPath),'') or
-       not RetryCopy(FromPath,ToPath)) then RaiseException('이전 파일 보관 실패: '+Name+': '+IOFailure);
+       not RetryCopy(FromPath,ToPath)) then RaiseException(LocalText('이전 파일 보관 실패: ', 'Cannot back up previous file: ')+Name+': '+IOFailure);
   end else if FileExists(ToPath) then begin
     if (not RetryIO('mkdir',ExtractFileDir(FromPath),'') or not RetryCopy(ToPath,FromPath)) then
       if not FileExists(FromPath) or (GetSHA256OfFile(FromPath)<>GetSHA256OfFile(ToPath)) then RestoreError(Name);
@@ -283,7 +327,7 @@ begin
   Finished := True;
   if GpuPlaced and not GPUAction('Commit') then begin
     Sleep(500);
-    if not GPUAction('Commit') then Log('GPU 백업 정리를 다음 게시 때 재시도합니다.');
+    if not GPUAction('Commit') then Log(LocalText('GPU 백업 정리를 다음 게시 때 재시도합니다.', 'GPU backup cleanup will be retried.'));
   end;
 end;
 
@@ -308,7 +352,7 @@ begin
   if GpuPlaced and not GPUAction('Undo') then RestoreError('GPU');
   if Installing and Existing then BackupRust(False);
   if Broken then begin
-    SuppressibleMsgBox('일부 파일을 복구하지 못했습니다. 앱을 실행하지 말고 복구 설치하세요.',mbError,MB_OK,IDOK);
+    SuppressibleMsgBox(LocalText('일부 파일을 복구하지 못했습니다. 앱을 실행하지 말고 복구 설치하세요.', 'Some files could not be restored. Repair the installation before starting the app.'),mbError,MB_OK,IDOK);
     exit;
   end;
   if StartOld and Existing and Stopped and not CheckForMutexes('Local\voice_asr_dictate') then begin
@@ -335,10 +379,13 @@ end;
 
 function DirIsEmpty(const Path: String): Boolean; forward;
 function InitializeSetup(): Boolean;
-var Requested: String;
+var Requested, PreviousVersion: String;
 begin
   Relaunch := ExpandConstant('{param:relaunch|0}')='1';
   Existing := RegQueryStringValue(HKCU,UninstallKey,'InstallLocation',Root);
+  LegacyKorean := Existing;
+  if Existing and RegQueryStringValue(HKCU,UninstallKey,'DisplayVersion',PreviousVersion) then
+    LegacyKorean := BeforeLanguageSelection(PreviousVersion);
   Root := RemoveBackslashUnlessRoot(Root);
   Requested := ExpandConstant('{param:dir|}');
   Result := not Existing or ((Norm(Root)<>'') and ((Requested='') or (Norm(Requested)=Norm(Root))));
@@ -349,7 +396,7 @@ begin
 #ifdef Update
   Result := Result and Existing;
 #endif
-  if not Result then SuppressibleMsgBox('기존 soritype 설치 위치를 확인하세요. 신규 설치는 전체 설치 파일을 사용하세요.',mbError,MB_OK,IDOK);
+  if not Result then SuppressibleMsgBox(LocalText('기존 soritype 설치 위치를 확인하세요. 신규 설치는 전체 설치 파일을 사용하세요.', 'Check the installation path. For a new installation, use the full installer.'),mbError,MB_OK,IDOK);
 end;
 
 procedure StopTransfer;
@@ -364,19 +411,19 @@ end;
 procedure InitializeWizard;
 begin
   if Existing then WizardForm.DirEdit.Text := Root;
-  DevicePage := CreateInputOptionPage(wpSelectDir,'음성 인식 장치','이 PC에서 사용할 모델 하나만 받습니다.',
-    '인터넷 연결이 필요합니다.',True,False);
-  if not IsArm64 then DevicePage.SubCaptionLabel.Caption := '인터넷 연결이 필요합니다. 설치한 뒤 설정에서 장치를 바꿀 수 있습니다.';
-  DevicePage.Add('CPU (약 560 MB)');
-  if not IsArm64 then DevicePage.Add('NVIDIA GPU (CUDA 13, 모델과 라이브러리 최대 1,448 MB)');
+  DevicePage := CreateInputOptionPage(wpSelectDir,LocalText('음성 인식 장치', 'Speech recognition device'),LocalText('이 PC에서 사용할 모델 하나만 받습니다.', 'Download one model for this PC.'),
+    LocalText('인터넷 연결이 필요합니다.', 'Internet access required.'),True,False);
+  if not IsArm64 then DevicePage.SubCaptionLabel.Caption := LocalText('인터넷 연결이 필요합니다. 설치한 뒤 설정에서 장치를 바꿀 수 있습니다.', 'Internet access required. You can change devices later in Settings.');
+  DevicePage.Add(LocalText('CPU (약 560 MB)', 'CPU (about 560 MB)'));
+  if not IsArm64 then DevicePage.Add(LocalText('NVIDIA GPU (CUDA 13, 모델과 라이브러리 최대 1,448 MB)', 'NVIDIA GPU (CUDA 13, up to 1,448 MB with libraries)'));
   DevicePage.SelectedValueIndex := 0;
-  Progress := CreateOutputProgressPage('soritype 준비','모델과 실행 파일을 확인합니다.');
+  Progress := CreateOutputProgressPage(LocalText('soritype 준비', 'Preparing soritype'),LocalText('모델과 실행 파일을 확인합니다.', 'Checking model and app files.'));
   LaunchBox := TNewCheckBox.Create(WizardForm);
   LaunchBox.Parent := WizardForm.FinishedPage;
   LaunchBox.Left := WizardForm.FinishedLabel.Left;
   LaunchBox.Top := WizardForm.FinishedLabel.Top+ScaleY(100);
   LaunchBox.Width := ScaleX(270);
-  LaunchBox.Caption := '지금 실행하고 설정 열기';
+  LaunchBox.Caption := LocalText('지금 실행하고 설정 열기', 'Run now and open settings');
   LaunchBox.Checked := True;
   LaunchBox.Visible := not Relaunch;
 end;
@@ -415,20 +462,20 @@ function VolumeOf(Path: String): String;
 var Buf: String;
 begin
   while not DirExists(Path) do begin
-    if ExtractFileDir(Path)=Path then RaiseException('설치 드라이브를 확인하세요.');
+    if ExtractFileDir(Path)=Path then RaiseException(LocalText('설치 드라이브를 확인하세요.', 'Check the installation drive.'));
     Path := ExtractFileDir(Path);
   end;
   SetLength(Buf,1024);
-  if not GetVolumePathName(Path,Buf,1024) then RaiseException('볼륨 조회 실패');
+  if not GetVolumePathName(Path,Buf,1024) then RaiseException(LocalText('볼륨 조회 실패', 'Cannot query volume'));
   if Pos(#0,Buf)>0 then SetLength(Buf,Pos(#0,Buf)-1);
-  if Buf='' then RaiseException('볼륨 경로 조회 실패');
+  if Buf='' then RaiseException(LocalText('볼륨 경로 조회 실패', 'Cannot find volume path'));
   Result := Lowercase(Buf);
 end;
 procedure RequireMiB(Path: String; Need: Integer);
 var Free, Total: Int64;
 begin
-  if not GetSpaceOnDisk64(Path,Free,Total) then RaiseException('남은 디스크 공간을 확인할 수 없습니다.');
-  if Free div 1048576 < Need then RaiseException(Path+' 드라이브에 '+IntToStr(Need)+' MiB 이상이 필요합니다. 현재 '+IntToStr(Free div 1048576)+' MiB 남았습니다.');
+  if not GetSpaceOnDisk64(Path,Free,Total) then RaiseException(LocalText('남은 디스크 공간을 확인할 수 없습니다.', 'Cannot check free disk space.'));
+  if Free div 1048576 < Need then RaiseException(Path+LocalText(' 드라이브에 ', ' requires ')+IntToStr(Need)+LocalText(' MiB 이상이 필요합니다. 현재 ', ' MiB. Available: ')+IntToStr(Free div 1048576)+LocalText(' MiB 남았습니다.', ' MiB.'));
 end;
 procedure CheckSpace(BeforeFetch: Boolean);
 var Tmp, App: String; T, A: Integer;
@@ -467,14 +514,14 @@ begin
   Dest := Dir+'\'+Name;
   if not RetryIO('mkdir',Dir,'') or not RetryDelete(Dest) or
      not RetryIO('move',ExpandConstant('{tmp}\')+Src,Dest) then
-    RaiseException('파일 준비 실패 '+Name+': '+IOFailure);
+    RaiseException(LocalText('파일 준비 실패 ', 'Cannot prepare file: ')+Name+': '+IOFailure);
 end;
 
 function PostFailureText: String;
 begin
-  if Broken then Result := '일부 파일을 복구하지 못했습니다. 앱을 실행하지 말고 복구 설치하세요.'
-  else if Existing then Result := '업데이트를 마치지 못해 이전 실행 경로로 복귀했습니다. 앱을 닫고 다시 시도하세요.'
-  else Result := '설치를 마치지 못했습니다. 실행 중인 앱을 닫고 설치 프로그램을 다시 실행하세요.';
+  if Broken then Result := LocalText('일부 파일을 복구하지 못했습니다. 앱을 실행하지 말고 복구 설치하세요.', 'Some files could not be restored. Repair the installation before starting the app.')
+  else if Existing then Result := LocalText('업데이트를 마치지 못해 이전 실행 경로로 복귀했습니다. 앱을 닫고 다시 시도하세요.', 'Update failed. The previous version was restored. Close the app and retry.')
+  else Result := LocalText('설치를 마치지 못했습니다. 실행 중인 앱을 닫고 설치 프로그램을 다시 실행하세요.', 'Setup failed. Close running apps and run setup again.');
 end;
 
 procedure CurPageChanged(PageID: Integer);
@@ -482,7 +529,7 @@ var Rc: Integer;
 begin
   if (PageID=wpFinished) and PostFailed then begin
     LaunchBox.Visible := False;
-    WizardForm.FinishedHeadingLabel.Caption := '설치를 마치지 못했습니다';
+    WizardForm.FinishedHeadingLabel.Caption := LocalText('설치를 마치지 못했습니다', 'Installation incomplete');
     WizardForm.FinishedLabel.Caption := PostFailureText;
   end;
   if (PageID=DevicePage.ID) and NewInstall and not IsArm64 and not Probed then begin
@@ -497,7 +544,7 @@ begin
       Log(GetExceptionMessage);
     end;
     DevicePage.CheckListBox.ItemEnabled[1] := Supported;
-    if not Supported then DevicePage.SubCaptionLabel.Caption := '지원하는 NVIDIA 장치 또는 드라이버가 없어 CPU를 사용합니다.';
+    if not Supported then DevicePage.SubCaptionLabel.Caption := LocalText('지원하는 NVIDIA 장치 또는 드라이버가 없어 CPU를 사용합니다.', 'No supported NVIDIA GPU or driver found. Using CPU.');
   end;
 end;
 
@@ -518,7 +565,7 @@ begin
   N := StrToIntDef(Field(S,'received'),0);
   Total := StrToIntDef(Field(S,'total'),0);
   Progress.SetText(Field(S,'id')+'   '+IntToStr(N div 1000000)+' / '+IntToStr(Total div 1000000)+' MB',
-    '누적 '+IntToStr(StrToInt64Def(Field(S,'aggregate_received'),0) div 1000000)+' MB · 시도 '+Field(S,'attempt'));
+    LocalText('누적 ', 'Total: ')+IntToStr(StrToInt64Def(Field(S,'aggregate_received'),0) div 1000000)+LocalText(' MB · 시도 ', ' MB · Attempt ')+Field(S,'attempt'));
   Progress.SetProgress(N div 1024,Total div 1024);
 end;
 
@@ -545,7 +592,7 @@ begin
       Progress.Show;
       { psNoButtons hides Cancel and disables SC_CLOSE. Inno routes Close
         through CancelButtonClick only when Cancel can take focus. }
-      WizardForm.CancelButton.Caption := '다운로드 취소';
+      WizardForm.CancelButton.Caption := LocalText('다운로드 취소', 'Cancel download');
       WizardForm.CancelButton.Left := OldLeft+OldWidth-ScaleX(130);
       WizardForm.CancelButton.Width := ScaleX(130);
       WizardForm.CancelButton.Enabled := True;
@@ -570,20 +617,20 @@ function Failure(Code: Integer): String;
 begin
   case Code of
     0: Result := '';
-    2: Result := '설치 인자 또는 Silero 파일을 확인하세요.';
-    3: Result := 'DLL 또는 실행 장치를 초기화하지 못했습니다.';
-    4: Result := '기존 모델을 읽을 수 없습니다.';
-    5: Result := '모델 추론 시험에 실패했습니다.';
-    14: Result := '음성 인식 자체 시험 결과가 틀렸습니다. 모델과 장치 호환성을 확인하세요.';
-    6: Result := '다운로드에 실패했습니다. 연결을 확인하세요.';
-    7: Result := '다운로드를 취소했습니다.';
-    8: Result := '장치 또는 모델 자체 시험에 실패했습니다. GPU 드라이버와 지원 범위를 확인하세요.';
-    9: Result := '디스크 공간이 부족합니다.';
-    10: Result := '설치 경로에 쓸 수 없습니다.';
-    11: Result := 'SHA-256이 일치하지 않습니다.';
-    12: Result := '패키지 구조가 올바르지 않습니다.';
-    13: Result := '새 GPU 라이브러리가 필요합니다. 수동으로 업데이트하세요.';
-    else Result := '설치 준비 오류 '+IntToStr(Code);
+    2: Result := LocalText('설치 인자 또는 Silero 파일을 확인하세요.', 'Check setup arguments or the Silero file.');
+    3: Result := LocalText('DLL 또는 실행 장치를 초기화하지 못했습니다.', 'Cannot initialize DLL or device.');
+    4: Result := LocalText('기존 모델을 읽을 수 없습니다.', 'Cannot read existing model.');
+    5: Result := LocalText('모델 추론 시험에 실패했습니다.', 'Model inference test failed.');
+    14: Result := LocalText('음성 인식 자체 시험 결과가 틀렸습니다. 모델과 장치 호환성을 확인하세요.', 'Recognition test failed. Check model and device compatibility.');
+    6: Result := LocalText('다운로드에 실패했습니다. 연결을 확인하세요.', 'Download failed. Check your connection.');
+    7: Result := LocalText('다운로드를 취소했습니다.', 'Download canceled.');
+    8: Result := LocalText('장치 또는 모델 자체 시험에 실패했습니다. GPU 드라이버와 지원 범위를 확인하세요.', 'Device or model test failed. Check GPU support and drivers.');
+    9: Result := LocalText('디스크 공간이 부족합니다.', 'Not enough disk space.');
+    10: Result := LocalText('설치 경로에 쓸 수 없습니다.', 'Cannot write to installation path.');
+    11: Result := LocalText('SHA-256이 일치하지 않습니다.', 'SHA-256 mismatch.');
+    12: Result := LocalText('패키지 구조가 올바르지 않습니다.', 'Invalid package structure.');
+    13: Result := LocalText('새 GPU 라이브러리가 필요합니다. 수동으로 업데이트하세요.', 'New GPU libraries required. Update manually.');
+    else Result := LocalText('설치 준비 오류 ', 'Setup error ')+IntToStr(Code);
   end;
 end;
 
@@ -618,15 +665,15 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var Rc: Integer; Temp: String;
 begin
-  Result := '설치를 준비하지 못했습니다.';
+  Result := LocalText('설치를 준비하지 못했습니다.', 'Cannot prepare installation.');
   Finished := False;
   try
     if Existing and (Norm(ExpandConstant('{app}'))<>Norm(Root)) then begin
-      Result := '등록된 설치 폴더가 다릅니다.'; exit;
+      Result := LocalText('등록된 설치 폴더가 다릅니다.', 'Registered installation folder differs.'); exit;
     end;
     Root := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
     if NewInstall and DirExists(Root) and not DirIsEmpty(Root) then begin
-      Result := '처음 설치할 때는 비어 있는 새 폴더를 선택하세요.'; exit;
+      Result := LocalText('처음 설치할 때는 비어 있는 새 폴더를 선택하세요.', 'Choose an empty folder for a new installation.'); exit;
     end;
     if not Extracted then begin
       Work := ExpandConstant('{tmp}\payload');
@@ -644,8 +691,8 @@ begin
       ExtractNative('onnxruntime_providers_shared.dll','\runtime');
       ExtractTemporaryFiles('{app}\models\silero_vad.onnx');
       Temp := ExpandConstant('{tmp}\')+'{app}';
-      if DirExists(Work) and not RetryIO('tree',Work,'') then RaiseException('이전 임시 폴더 정리 실패: '+IOFailure);
-      if not RetryIO('move',Temp,Work) then RaiseException('임시 폴더 준비 실패: '+IOFailure);
+      if DirExists(Work) and not RetryIO('tree',Work,'') then RaiseException(LocalText('이전 임시 폴더 정리 실패: ', 'Cannot clear old temporary folder: ')+IOFailure);
+      if not RetryIO('move',Temp,Work) then RaiseException(LocalText('임시 폴더 준비 실패: ', 'Cannot prepare temporary folder: ')+IOFailure);
       Extracted := True;
     end;
     Stopped := False;
@@ -656,9 +703,9 @@ begin
     CheckSpace(False);
     HasRust := Existing and FileExists(Root+'\soritype.install');
     if Existing then Stopped := True;
-    if not Helper(Work+'\runtime\setup.ps1','Stop') then RaiseException('기존 앱 종료 실패');
+    if not Helper(Work+'\runtime\setup.ps1','Stop') then RaiseException(LocalText('기존 앱 종료 실패', 'Cannot close the app'));
     Snapshot;
-    if CheckForMutexes('Local\voice_asr_dictate') then RaiseException('다른 soritype 앱을 먼저 종료하세요.');
+    if CheckForMutexes('Local\voice_asr_dictate') then RaiseException(LocalText('다른 soritype 앱을 먼저 종료하세요.', 'Close other copies of soritype first.'));
     Chosen := 'cpu';
     if Existing then begin
       BackupRust(True);
@@ -669,7 +716,7 @@ begin
         Chosen := 'cuda';
         Rc := Fetch('reuse');
         if (Rc=13) and not WizardSilent then
-          if MsgBox('GPU 라이브러리를 최대 952 MB 받습니다. 계속할까요?',mbConfirmation,MB_YESNO or MB_DEFBUTTON2)=IDYES then Rc := Fetch('download');
+          if MsgBox(LocalText('GPU 라이브러리를 최대 952 MB 받습니다. 계속할까요?', 'Download up to 952 MB of GPU libraries?'),mbConfirmation,MB_YESNO or MB_DEFBUTTON2)=IDYES then Rc := Fetch('download');
       end else begin
         RetryDelete(Work+'\self-test.sha256');
         if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
@@ -681,14 +728,14 @@ begin
       if not IsArm64 and (DevicePage.SelectedValueIndex=1) then Chosen := 'cuda';
       Rc := Fetch('');
       if (Chosen='cuda') and (Rc<>0) and (Rc<>7) and not WizardSilent then
-        if MsgBox(Failure(Rc)+#13#10+'대신 CPU 모델을 약 560 MB 받을까요?',mbConfirmation,MB_YESNO or MB_DEFBUTTON2)=IDYES then begin
+        if MsgBox(Failure(Rc)+#13#10+LocalText('대신 CPU 모델을 약 560 MB 받을까요?', 'Download the CPU model instead (about 560 MB)?'),mbConfirmation,MB_YESNO or MB_DEFBUTTON2)=IDYES then begin
           Chosen := 'cpu';
           Rc := Fetch('');
         end;
     end;
     Result := Failure(Rc);
     if Result='' then CheckSpace(False);
-    if (Result='') and CheckForMutexes('Local\voice_asr_dictate') then Result := '다른 앱이 실행되었습니다. 종료한 뒤 다시 시도하세요.';
+    if (Result='') and CheckForMutexes('Local\voice_asr_dictate') then Result := LocalText('다른 앱이 실행되었습니다. 종료한 뒤 다시 시도하세요.', 'Another instance started. Close it and try again.');
   except
     Result := GetExceptionMessage;
   end;
@@ -704,10 +751,10 @@ begin
     if Existing then begin
       PostFailed := True;
       Restore(True);
-      if not Broken then SuppressibleMsgBox('120초 안에 준비되지 않아 이전 실행 경로로 복귀했습니다.',mbError,MB_OK,IDOK);
+      if not Broken then SuppressibleMsgBox(LocalText('120초 안에 준비되지 않아 이전 실행 경로로 복귀했습니다.', 'Startup timed out after 120 seconds. The previous version was restored.'),mbError,MB_OK,IDOK);
     end else begin
       Commit;
-      SuppressibleMsgBox('설치는 끝났지만 앱을 시작하지 못했습니다. 시작 메뉴에서 다시 실행하세요.',mbError,MB_OK,IDOK);
+      SuppressibleMsgBox(LocalText('설치는 끝났지만 앱을 시작하지 못했습니다. 시작 메뉴에서 다시 실행하세요.', 'Installation complete, but the app did not start. Start it from the Start menu.'),mbError,MB_OK,IDOK);
     end;
   end else Commit;
 end;
@@ -724,7 +771,7 @@ begin
       if Chosen='cuda' then begin
         if not GPUAction('Publish') then begin
           if FileExists(Work+'\gpu-new') then GpuPlaced := True;
-          RaiseException('GPU 런타임 교체 실패');
+          RaiseException(LocalText('GPU 런타임 교체 실패', 'Cannot replace GPU runtime'));
         end;
         GpuPlaced := True;
       end;
@@ -759,22 +806,22 @@ begin
   Root := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
   Result := RegQueryStringValue(HKCU,UninstallKey,'InstallLocation',RegisteredRoot) and
     (Norm(Root)=Norm(RegisteredRoot)) and (FileExists(Root+'\soritype.install') or FileExists(Root+'\dictate.py'));
-  if not Result then SuppressibleMsgBox('설치 위치나 실행 중인 앱을 확인할 수 없습니다.',mbError,MB_OK,IDOK);
+  if not Result then SuppressibleMsgBox(LocalText('설치 위치나 실행 중인 앱을 확인할 수 없습니다.', 'Cannot verify installation path or running app.'),mbError,MB_OK,IDOK);
 end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var I, Rc: Integer; FailureMessage: String;
 begin
   if CurUninstallStep=usUninstall then begin
     Work := ExpandConstant('{tmp}');
-    FailureMessage := '제거 도구 준비 실패';
+    FailureMessage := LocalText('제거 도구 준비 실패', 'Cannot prepare uninstaller');
     try
       WriteSupport;
       if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
         '-NoProfile -NonInteractive -Command "$ErrorActionPreference=''Stop''; foreach($n in ''paths.ps1'',''setup.ps1''){[IO.File]::WriteAllBytes((Join-Path $pwd $n),[Convert]::FromBase64String([IO.File]::ReadAllText((Join-Path $pwd ($n+''.b64'')))))}"',
         Work,SW_HIDE,ewWaitUntilTerminated,Rc) or (Rc<>0) then RaiseException(FailureMessage);
-      FailureMessage := '기존 앱 또는 데이터 폴더 정리 실패. 잠금을 해제한 뒤 다시 시도하세요.';
+      FailureMessage := LocalText('기존 앱 또는 데이터 폴더 정리 실패. 잠금을 해제한 뒤 다시 시도하세요.', 'Cannot remove previous app or data folder. Unlock files and retry.');
       if not SaveStringToFile(Work+'\uninstall-only','1',False) or not Helper(Work+'\setup.ps1','Remove') then RaiseException(FailureMessage);
-      FailureMessage := '바로 가기를 확인할 수 없습니다. 잠금을 해제한 뒤 다시 시도하세요.';
+      FailureMessage := LocalText('바로 가기를 확인할 수 없습니다. 잠금을 해제한 뒤 다시 시도하세요.', 'Cannot verify shortcuts. Unlock files and retry.');
       Snapshot;
     except
       Log(GetExceptionMessage);

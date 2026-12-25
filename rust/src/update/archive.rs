@@ -41,7 +41,7 @@ pub fn regular(p: &Path) -> Result<()> {
     let m = p.symlink_metadata()?;
     ensure!(
         m.is_file() && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
-        "파일 경로 오류"
+        crate::text::invalid_file_path()
     );
     Ok(())
 }
@@ -51,12 +51,12 @@ pub fn single_link(f: &File) -> Result<()> {
         unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut info) } != 0
             && info.nNumberOfLinks == 1
             && info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0,
-        "부분 파일 링크 거부"
+        crate::text::linked_partial_file_rejected()
     );
     Ok(())
 }
 pub fn directory(p: &Path) -> Result<()> {
-    ensure!(p.is_absolute(), "절대 경로 필요");
+    ensure!(p.is_absolute(), crate::text::absolute_path_required());
     // The directory containing the running executable is the trust boundary.
     // Installer paths outside that tree keep the conservative ancestor checks.
     static BASE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
@@ -77,7 +77,7 @@ pub fn directory(p: &Path) -> Result<()> {
         let m = q.symlink_metadata()?;
         ensure!(
             m.is_dir() && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
-            "설치 폴더 안의 정션이나 링크를 사용할 수 없습니다"
+            crate::text::links_and_junctions_in_the_install()
         );
     }
     Ok(())
@@ -116,20 +116,23 @@ fn central(f: &mut File, start: u64, count: usize) -> Result<()> {
         let word = |i| u16::from_le_bytes([h[i], h[i + 1]]);
         ensure!(
             word(28) <= 1024 && word(38) & 0x400 == 0,
-            "재분석 지점 또는 긴 경로"
+            crate::text::reparse_point_or_long_path()
         );
         let mode = word(40) & 0xf000;
-        ensure!(matches!(mode, 0 | 0x4000 | 0x8000), "링크 거부");
+        ensure!(
+            matches!(mode, 0 | 0x4000 | 0x8000),
+            crate::text::link_rejected()
+        );
         let mut name = vec![0; word(28) as usize];
         f.read_exact(&mut name)?;
         let n = std::str::from_utf8(&name)?;
         ensure!(
             safe(n) && seen.insert(n.trim_end_matches('/').to_ascii_lowercase()),
-            "잘못되거나 중복된 경로"
+            crate::text::invalid_or_duplicate_path()
         );
         f.seek(SeekFrom::Current(word(30) as i64 + word(32) as i64))?;
     }
-    ensure!(seen.len() == count, "중복 경로");
+    ensure!(seen.len() == count, crate::text::duplicate_path());
     Ok(())
 }
 pub fn unpack(
@@ -160,15 +163,23 @@ pub(crate) fn unpack_file(
         cancel.check()?;
         let mut entry = z.by_index(i)?;
         let name = entry.name().to_owned();
-        ensure!(safe(&name) && !entry.is_symlink(), "경로 오류");
-        sum = sum.checked_add(entry.size()).context("압축 크기 오류")?;
-        ensure!(sum <= 3 << 30, "해제 한도 초과");
+        ensure!(
+            safe(&name) && !entry.is_symlink(),
+            crate::text::invalid_path()
+        );
+        sum = sum
+            .checked_add(entry.size())
+            .context(crate::text::invalid_archive_size())?;
+        ensure!(
+            sum <= 3 << 30,
+            crate::text::archive_exceeds_extraction_limit()
+        );
         if entry.is_dir() {
             ensure!(wheel || name == format!("{}/", pack.file.id));
             continue;
         }
         let Some(m) = pack.members.iter().find(|m| m.name == name) else {
-            ensure!(wheel, "허용되지 않은 모델 파일");
+            ensure!(wheel, crate::text::unsupported_model_file());
             continue;
         };
         ensure!(
@@ -178,7 +189,7 @@ pub(crate) fn unpack_file(
                 } else {
                     entry.size() == m.size
                 },
-            "멤버 크기 오류"
+            crate::text::invalid_entry_size()
         );
         let out = dir.join(&m.to);
         directory(out.parent().unwrap())?;
@@ -194,7 +205,9 @@ pub(crate) fn unpack_file(
             if n == 0 {
                 break;
             }
-            left = left.checked_sub(n as u64).context("압축 크기 초과")?;
+            left = left
+                .checked_sub(n as u64)
+                .context(crate::text::archive_too_large())?;
             file.write_all(&buf[..n])?;
         }
         ensure!(left == 0);
@@ -245,7 +258,7 @@ impl Stage {
         }
         if let Err(e) = fs::rename(source, dest) {
             if had {
-                fs::rename(&old, dest).context("이전 폴더 복구 실패")?;
+                fs::rename(&old, dest).context(crate::text::cannot_restore_previous_folder())?;
             }
             return Err(e.into());
         }
@@ -333,11 +346,7 @@ pub(crate) fn reserve_space(dir: &Path, bytes: u64) -> Result<()> {
     }
     if free < bytes {
         return Err(std::io::Error::from_raw_os_error(112)).with_context(|| {
-            format!(
-                "{} MiB 필요, {} MiB 남음",
-                bytes.div_ceil(1 << 20),
-                free >> 20
-            )
+            crate::text::mib_required_mib_available(bytes.div_ceil(1 << 20), free >> 20)
         });
     }
     Ok(())

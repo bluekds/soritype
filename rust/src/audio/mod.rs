@@ -128,7 +128,7 @@ impl Selection {
         mut notice: impl FnMut(String),
     ) -> Result<T> {
         if let Err(e) = self.apply(probe) {
-            notice(format!("마이크를 못 열어요: {e}"))
+            notice(crate::text::cannot_open_microphone(&e))
         }
         match open(self.current.index) {
             Ok(s) => {
@@ -141,7 +141,7 @@ impl Selection {
                 };
                 self.shown = prev.clone();
                 self.current = prev;
-                notice(format!("마이크를 못 열어 전에 쓰던 마이크로 듣습니다: {e}"));
+                notice(crate::text::using_the_previous_microphone(&e));
                 open(self.current.index)
             }
         }
@@ -340,6 +340,7 @@ fn partial_probabilities_are_discarded() -> Result<()> {
     let (audio, probs) = rec.finish(&ring, None);
     assert!(probs.is_none());
     let j = crate::job::Job {
+        language: Default::default(),
         audio,
         probs,
         released: 0.,

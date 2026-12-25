@@ -59,6 +59,13 @@ impl Drop for Window {
         }
     }
 }
+fn font_face() -> &'static str {
+    if crate::text::ko() {
+        "Malgun Gothic"
+    } else {
+        "Segoe UI"
+    }
+}
 struct Font(HFONT);
 impl Font {
     fn new(pt: i32, dpi: i32) -> Result<Self> {
@@ -80,7 +87,7 @@ impl Font {
                 0,
                 0,
                 0,
-                wide("Malgun Gothic").as_ptr(),
+                wide(font_face()).as_ptr(),
             )
         };
         ensure!(!f.is_null());
@@ -133,8 +140,7 @@ fn window(title: &str, style: u32, ex: u32, w: i32, h: i32) -> Result<Window> {
     };
     ensure!(
         !handle.is_null(),
-        "창 생성 오류 {}",
-        std::io::Error::last_os_error()
+        crate::text::cannot_create_window(std::io::Error::last_os_error())
     );
     Ok(Window(handle))
 }
@@ -218,18 +224,34 @@ struct App {
     epoch: Instant,
     marked: bool,
     retrying: bool,
+    language_changed: bool,
     queued: bool,
     dict: std::path::PathBuf,
     warnings: Vec<String>,
     end: Option<Result<()>>,
 }
 thread_local! {static APP:RefCell<Option<App>>=const{RefCell::new(None)};}
+// Ask Windows for matching button captions. Some machines lack the requested resources.
+unsafe fn message_box(
+    owner: HWND,
+    body: *const u16,
+    title: *const u16,
+    style: MESSAGEBOX_STYLE,
+) -> MESSAGEBOX_RESULT {
+    let lang = if crate::text::ko() { 0x0412 } else { 0x0409 };
+    let result = unsafe { MessageBoxExW(owner, body, title, style, lang) };
+    if result == 0 {
+        unsafe { MessageBoxW(owner, body, title, style) }
+    } else {
+        result
+    }
+}
 pub fn error(s: &str) {
     unsafe {
-        MessageBoxW(
+        message_box(
             null_mut(),
             wide(s).as_ptr(),
-            wide("soritype 받아쓰기").as_ptr(),
+            wide(crate::text::soritype_dictation()).as_ptr(),
             MB_ICONERROR | MB_TOPMOST,
         );
     }
@@ -237,7 +259,8 @@ pub fn error(s: &str) {
 fn dictionary(path: &Path) -> Result<()> {
     use std::{io::Write, os::windows::ffi::OsStrExt};
     if !path.exists() {
-        std::fs::File::create_new(path)?.write_all("# 잘못 나온 말 => 바꿀 말\n".as_bytes())?;
+        std::fs::File::create_new(path)?
+            .write_all(crate::text::original_replacement_n().as_bytes())?;
     }
     let name: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
     let r = unsafe {
@@ -250,7 +273,7 @@ fn dictionary(path: &Path) -> Result<()> {
             SW_SHOWNORMAL,
         )
     };
-    ensure!(r as usize > 32, "사전을 열 수 없습니다");
+    ensure!(r as usize > 32, crate::text::cannot_open_replacements());
     Ok(())
 }
 impl App {
@@ -293,11 +316,12 @@ impl App {
             self.model.update,
             UpdateState::Downloading(_) | UpdateState::Installing
         ) {
-            self.tray.balloon("업데이트가 끝난 뒤 변경하세요.");
+            self.tray
+                .balloon(crate::text::wait_for_the_update_to_finish());
             return;
         }
         self.model.preparing = true;
-        self.model.gpu_task = "준비 중 · 취소".into();
+        self.model.gpu_task = crate::text::preparing_cancel().into();
         if let Some(v) = self.view.as_mut() {
             v.sync(&self.model, self.epoch.elapsed().as_millis() as u64);
         }
@@ -323,14 +347,15 @@ impl App {
             {
                 return Ok(());
             }
-            let target = match i {
-                0 => ModelSize::Standard,
-                1 => ModelSize::Light,
-                2 => ModelSize::Tiny,
-                _ if i - 3 < self.model.entries.len() => ModelSize::Standard,
-                _ => return Ok(()),
+            let choices = self.model.sizes();
+            let (target, id) = if let Some(&target) = choices.get(i) {
+                (target, None)
+            } else if let Some(entry) = self.model.entries.get(i - choices.len()) {
+                (ModelSize::Standard, Some(entry.id.clone()))
+            } else {
+                return Ok(());
             };
-            self.model.selected_id = i.checked_sub(3).map(|j| self.model.entries[j].id.clone());
+            self.model.selected_id = id;
             self.plan.pending = None;
             self.plan.confirmed_device = None;
             self.model.select_size(target, &self.plan.label);
@@ -392,10 +417,10 @@ impl App {
                 let items = vec![(13, utf16(&self.model.diagnostic_text()))];
                 ensure!(
                     d.open() && d.replace(&items),
-                    "진단 정보를 복사하지 못했습니다"
+                    crate::text::cannot_copy_diagnostics()
                 );
                 d.close();
-                self.tray.balloon("진단 정보를 복사했습니다.");
+                self.tray.balloon(crate::text::diagnostics_copied());
                 return Ok(());
             }
             120 => {
@@ -407,7 +432,7 @@ impl App {
             121 => {
                 ensure!(
                     self.plan.cancel.is_none() && self.model.restarting.is_none(),
-                    "장치 전환이 끝난 뒤 업데이트하세요."
+                    crate::text::wait_for_the_device_change_to()
                 );
                 if let Some(u) = &self.updater {
                     u.install();
@@ -427,7 +452,7 @@ impl App {
                                 SW_SHOWNORMAL
                             ) as usize
                                 > 32,
-                            "릴리스 페이지 열기 실패"
+                            crate::text::cannot_open_release_page()
                         );
                     }
                 }
@@ -457,7 +482,7 @@ impl App {
                     if let Some(v) = self.view.as_mut() {
                         v.sync(&self.model, u64::MAX);
                     }
-                    anyhow::bail!("--model 지정 중에는 장치를 바꿀 수 없어요")
+                    anyhow::bail!(crate::text::cannot_change_devices_with_model())
                 }
                 Action::Restart(on) => {
                     if self.plan.managed {
@@ -470,7 +495,7 @@ impl App {
                     }
                     self.send(Input::Restart)?;
                     self.tray
-                        .balloon("녹음과 글 입력이 끝나면 다시 시작합니다.");
+                        .balloon(crate::text::restarting_after_dictation_and_typing_finish());
                 }
             }
         }
@@ -489,9 +514,9 @@ impl App {
         }
         self.tx
             .as_ref()
-            .context("준비 중")?
+            .context(crate::text::preparing())?
             .send(e)
-            .map_err(|_| anyhow::anyhow!("제어 스레드 종료"))
+            .map_err(|_| anyhow::anyhow!(crate::text::control_thread_stopped()))
     }
     fn render(&mut self, reset: bool) -> Result<()> {
         let now = self.now();
@@ -565,20 +590,20 @@ impl App {
                     if self.plan.recovery && !self.plan.quitting {
                         self.model.gpu = !self.plan.cpu;
                         self.model.gpu_task = self.plan.label.clone();
-                        self.tray.balloon(&format!(
-                            "모델 복구 필요 · 설정 → 모델에서 {}",
-                            if self.plan.label.is_empty() {
-                                "다른 모델을 선택하세요"
-                            } else {
-                                &self.plan.label
-                            }
-                        ));
+                        self.tray
+                            .balloon(&crate::text::model_recovery_needed_settings_models(
+                                if self.plan.label.is_empty() {
+                                    crate::text::choose_another_model()
+                                } else {
+                                    &self.plan.label
+                                },
+                            ));
                         if let Some(v) = &mut self.view {
                             self.model.tab = 4;
                             v.select(4);
                         }
                     } else {
-                        self.model.gpu_task = "엔진 준비 중".into();
+                        self.model.gpu_task = crate::text::preparing_engine().into();
                     }
                 }
                 UiEvent::Ready(keys, s, mics, gpu) => {
@@ -590,7 +615,7 @@ impl App {
                         if let Some(driver) = &self.plan.driver {
                             let _ = crate::update::gpu::record(&self.base, driver, Some(5));
                         }
-                        self.plan.label = provision::RETRY.into();
+                        self.plan.label = crate::text::gpu_unavailable_retry().into();
                         self.plan.upgrade = false;
                     }
                     self.tx = Some(keys);
@@ -608,10 +633,10 @@ impl App {
                     self.model.engine_ready(gpu);
                     self.model.gpu_task = self.plan.label.clone();
                     if self.plan.managed && !gpu && self.plan.auto {
-                        self.model.gpu_task = "GPU 준비 대기 중".into();
+                        self.model.gpu_task = crate::text::waiting_for_gpu().into();
                     } else if !self.model.gpu_task.is_empty() {
                         self.warnings
-                            .push(format!("설정 → 모델에서 {}", self.model.gpu_task));
+                            .push(crate::text::settings_models(&self.model.gpu_task));
                     }
                     self.display
                         .status("ready", &tray::Menu::from(&self.model).ready(), now);
@@ -627,19 +652,40 @@ impl App {
                     {
                         u.enabled(s.update_check);
                     }
-                    self.model.values.edit(f, &s)
+                    self.model.values.edit(f, &s);
+                    if f == crate::config::Field::Language {
+                        self.language_changed = true;
+                    }
+                    if f == crate::config::Field::Language
+                        && s.language.korean() != crate::text::ko()
+                    {
+                        self.plan.switch_language(&mut self.model);
+                        self.display.language_changed(&self.model, now);
+                        if let Some(v) = &mut self.view {
+                            let next = v.rebuild(&self.model)?;
+                            *v = next;
+                            v.show();
+                            if self.model.tab == 1 {
+                                unsafe {
+                                    windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus(
+                                        v.controls[&LANGUAGE],
+                                    );
+                                }
+                            }
+                        }
+                        self.render(true)?;
+                    }
                 }
                 UiEvent::Confirm(bytes, reply) => {
                     let ok = !self.plan.quitting
                         && self.view.as_ref().is_some_and(|v| unsafe {
-                            MessageBoxW(
+                            message_box(
                                 v.win.0,
-                                wide(&format!(
-                                    "모델과 필요한 라이브러리를 약 {} MB 받습니다. 계속할까요?",
-                                    bytes.div_ceil(1_000_000)
+                                wide(&crate::text::download_about_mb_of_model_files(
+                                    bytes.div_ceil(1_000_000),
                                 ))
                                 .as_ptr(),
-                                wide("내 모델 추가").as_ptr(),
+                                wide(crate::text::add_a_model()).as_ptr(),
                                 MB_YESNO | MB_DEFBUTTON2,
                             ) == IDYES
                         });
@@ -668,13 +714,14 @@ impl App {
                                 e.downcast_ref::<crate::update::models::Failure>(),
                                 Some(crate::update::models::Failure::Test(code)) if *code == i32::from(crate::answer::WRONG)
                             );
-                            self.tray
-                                .balloon(&format!("모델을 추가하지 못했습니다. {e}"));
+                            self.tray.balloon(&crate::text::cannot_add_model(&e));
                         }
                     }
                 }
                 UiEvent::Provisioning(s) => self.model.gpu_task = s,
                 UiEvent::Prepared(device, r) => {
+                    self.plan.current_offer =
+                        r.as_ref().err().and_then(provision::Offer::from_error);
                     self.plan.cancel = None;
                     self.model.preparing = false;
                     if !self.plan.quitting {
@@ -709,7 +756,7 @@ impl App {
                                 self.model.restarting = Some(device == Device::Cuda);
                                 self.send(Input::Restart)?;
                                 self.tray.balloon(
-                                    "준비 완료 · 녹음과 글 입력이 끝나면 다시 시작합니다.",
+                                    crate::text::ready_restarting_after_dictation_and_typing(),
                                 );
                             }
                             Err(e) => {
@@ -724,9 +771,9 @@ impl App {
                                         self.model.selection = None;
                                         self.model.gpu_task = self.plan.label.clone();
                                         let message = if self.plan.recovery {
-                                            "모델을 다시 준비하세요."
+                                            crate::text::prepare_the_model_again()
                                         } else {
-                                            "기존 모델을 계속 사용합니다."
+                                            crate::text::keeping_the_current_model()
                                         };
                                         self.tray.balloon(&format!("{message} {e}"));
                                     }
@@ -737,9 +784,9 @@ impl App {
                                 self.model.gpu_task = if self.plan.consent {
                                     e.to_string()
                                 } else if device == Device::Cuda {
-                                    provision::RETRY.into()
+                                    crate::text::gpu_unavailable_retry().into()
                                 } else {
-                                    "CPU 준비 안 됨 · 다시 시도".into()
+                                    crate::text::cpu_unavailable_retry().into()
                                 };
                                 self.tray.balloon(&e.to_string());
                             }
@@ -806,7 +853,7 @@ impl App {
                     if id == IDCANCEL as u16 || id == IDOK as u16 {
                         // Escape belongs to shortcut capture, even if capturecancel arrived first.
                         return Ok(Some(0));
-                    } else if (SIZE..=DEVICE).contains(&id) {
+                    } else if (LANGUAGE..=DEVICE).contains(&id) {
                         if w >> 16 == CBN_SELCHANGE as usize {
                             self.action(id, SendMessageW(l as HWND, CB_GETCURSEL, 0, 0) as usize)?;
                         }
@@ -945,7 +992,7 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
                 }
                 instance::signal(REQUEST)
             }),
-            "이미 실행 중입니다. 트레이 아이콘을 확인하세요."
+            crate::text::already_running_check_the_tray_icon()
         );
         return Ok(());
     };
@@ -959,6 +1006,9 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
         tx,
         hwnd: owner.0 as usize,
     };
+    if let Some(msg) = &c.language_warning {
+        bus.post(UiEvent::Warning(msg.clone()));
+    }
     if c.model.is_none()
         && let Err(e) = crate::catalog::startup(&mut c, base)
     {
@@ -981,7 +1031,7 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
         model: SettingsModel {
             loading: true,
             entries: crate::catalog::list(&library),
-            gpu_task: "모델 확인 중".into(),
+            gpu_task: crate::text::checking_model().into(),
             installed: crate::update::install::installed(base),
             values: c.effective(&Settings::load(&c.settings)),
             explicit_model: c.model.is_some() || c.runtime.is_some(),
@@ -997,6 +1047,7 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
         epoch: Instant::now(),
         marked: false,
         retrying: false,
+        language_changed: false,
         queued: c.show_settings,
         dict: c.replacements.clone(),
         warnings: vec![],
@@ -1066,7 +1117,7 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
                 }
                 result
             }))
-            .unwrap_or_else(|_| Err(anyhow::anyhow!("제어 스레드 오류")));
+            .unwrap_or_else(|_| Err(anyhow::anyhow!(crate::text::control_thread_error())));
             bus.post(UiEvent::End(result))
         })?;
     APP.with(|a| a.replace(Some(state)));
@@ -1127,8 +1178,9 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
     }
     worker
         .join()
-        .map_err(|_| anyhow::anyhow!("제어 스레드 종료"))?;
-    let result = app.end.take().context("메시지 루프 종료")?;
+        .map_err(|_| anyhow::anyhow!(crate::text::control_thread_stopped()))?;
+    let result = app.end.take().context(crate::text::message_loop_ended())?;
+    let changed_language = app.language_changed;
     let previous = app.model.gpu;
     let changed = app.plan.previous_saved.take();
     let settings_path = app.settings.clone();
@@ -1157,11 +1209,11 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
             };
             restored.save_edit(&settings_path, crate::config::Field::ModelSize)?;
         }
-        restart_on(back == "cuda", None, None)?;
+        restart_on(back == "cuda", None, None, changed_language)?;
     }
     result?;
     if let Some(gpu) = restart {
-        restart_on(gpu, Some(previous), changed)?;
+        restart_on(gpu, Some(previous), changed, changed_language)?;
     }
     Ok(())
 }
@@ -1169,12 +1221,14 @@ fn restart_on(
     gpu: bool,
     previous: Option<bool>,
     previous_size: Option<(ModelSize, Option<String>)>,
+    changed_language: bool,
 ) -> Result<()> {
     let mut child = std::process::Command::new(std::env::current_exe()?);
     child.args(restart_args(
         std::env::args_os().skip(1),
         gpu,
         previous_size.is_some(),
+        changed_language,
     ));
     child
         .env_remove("SORITYPE_RETURN_DEVICE")
@@ -1201,6 +1255,7 @@ fn restart_args(
     mut args: impl Iterator<Item = std::ffi::OsString>,
     gpu: bool,
     changing_size: bool,
+    changed_language: bool,
 ) -> Vec<std::ffi::OsString> {
     let replace = if changing_size {
         "--model-size"
@@ -1210,9 +1265,12 @@ fn restart_args(
     let inline = format!("{replace}=");
     let mut kept = vec![];
     while let Some(arg) = args.next() {
-        if arg == replace {
+        if arg == replace || changed_language && arg == "--lang" {
             args.next();
-        } else if arg != "--show-settings" && !arg.to_string_lossy().starts_with(&inline) {
+        } else if !(changed_language && arg.to_string_lossy().starts_with("--lang="))
+            && arg != "--show-settings"
+            && !arg.to_string_lossy().starts_with(&inline)
+        {
             kept.push(arg);
         }
     }
@@ -1223,7 +1281,18 @@ fn restart_args(
 }
 #[test]
 fn restart_preserves_other_overrides() {
-    let args = |a: &str, change| restart_args(a.split_whitespace().map(Into::into), false, change);
+    let args =
+        |a: &str, change| restart_args(a.split_whitespace().map(Into::into), false, change, false);
+    assert!(
+        restart_args(
+            ["--lang", "en", "--lang=fr"].into_iter().map(Into::into),
+            false,
+            true,
+            true
+        )
+        .is_empty()
+    );
+    assert_eq!(args("--lang en", true), ["--lang", "en"]);
     assert_eq!(
         args("--device cuda --model-size=light --show-settings", true),
         ["--device", "cuda"]

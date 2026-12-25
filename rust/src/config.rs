@@ -7,7 +7,10 @@ use std::{
     sync::Mutex,
 };
 
-static SAVE_LOCK: Mutex<()> = Mutex::new(());
+// One entry per settings file whose first language write failed. The updater
+// and settings thread share this lock, so either can complete the first write.
+type Pending = std::collections::BTreeMap<PathBuf, crate::language::Language>;
+static SAVE_LOCK: Mutex<Pending> = Mutex::new(Pending::new());
 pub type Chord = Vec<Vec<u8>>;
 pub fn hotkey(k: u8) -> bool {
     !matches!(k,0..=2|4..=6|8|9|13|27|32|46|0x25..=0x28|0x30..=0x5a|0x60..=0x6f|0xba..=0xe2)
@@ -22,21 +25,21 @@ pub fn group(k: u8) -> Vec<u8> {
 }
 pub fn chord_name(c: &Chord) -> String {
     if c.is_empty() {
-        return "끔".into();
+        return crate::text::off().into();
     }
     c.iter()
         .map(|g| match g.as_slice() {
-            [25, 163] => "오른쪽 Ctrl".into(),
-            [21, 165] => "오른쪽 Alt".into(),
+            [25, 163] => crate::text::right_ctrl().into(),
+            [21, 165] => crate::text::right_alt().into(),
             [91, 92] => "Win".into(),
             _ => g
                 .iter()
                 .map(|k| match *k {
-                    160 => "왼쪽 Shift".into(),
-                    162 => "왼쪽 Ctrl".into(),
-                    164 => "왼쪽 Alt".into(),
-                    91 => "왼쪽 Win".into(),
-                    92 => "오른쪽 Win".into(),
+                    160 => crate::text::left_shift().into(),
+                    162 => crate::text::left_ctrl().into(),
+                    164 => crate::text::left_alt().into(),
+                    91 => crate::text::left_win().into(),
+                    92 => crate::text::right_win().into(),
                     20 => "Caps Lock".into(),
                     145 => "Scroll Lock".into(),
                     45 => "Insert".into(),
@@ -44,16 +47,16 @@ pub fn chord_name(c: &Chord) -> String {
                     35 => "End".into(),
                     33 => "Page Up".into(),
                     34 => "Page Down".into(),
-                    93 => "메뉴 키".into(),
+                    93 => crate::text::menu().into(),
                     44 => "Print Screen".into(),
-                    161 => "오른쪽 Shift".into(),
-                    163 => "오른쪽 Ctrl".into(),
-                    165 => "오른쪽 Alt".into(),
+                    161 => crate::text::right_shift().into(),
+                    163 => crate::text::right_ctrl().into(),
+                    165 => crate::text::right_alt().into(),
                     19 => "Pause".into(),
-                    21 => "한/영".into(),
-                    25 => "한자".into(),
+                    21 => crate::text::hangul().into(),
+                    25 => crate::text::hanja().into(),
                     112..=135 => format!("F{}", k - 111),
-                    _ => format!("키 0x{k:02X}"),
+                    _ => crate::text::hex_key(*k),
                 })
                 .collect::<Vec<String>>()
                 .join(" / "),
@@ -94,9 +97,9 @@ impl ModelSize {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::Standard => "Cohere 표준",
-            Self::Light => "Cohere 경량 · CPU 전용",
-            Self::Tiny => "초경량(Moonshine tiny-ko) · CPU 전용",
+            Self::Standard => crate::text::cohere_standard(),
+            Self::Light => crate::text::cohere_light_cpu_only(),
+            Self::Tiny => crate::text::tiny_moonshine_tiny_ko_cpu_only(),
         }
     }
     pub fn folder(self, d: crate::runtime::Device) -> &'static str {
@@ -109,6 +112,7 @@ impl ModelSize {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
+    pub language: crate::language::Language,
     pub model_size: ModelSize,
     pub custom_model: Option<String>,
     pub keys: Vec<u8>,
@@ -125,6 +129,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: Default::default(),
             model_size: ModelSize::Standard,
             custom_model: None,
             keys: group(163),
@@ -228,6 +233,7 @@ fn parse_json(s: &str) -> Option<Value> {
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Field {
+    Language,
     ModelSize,
     Keys,
     Toggle,
@@ -242,6 +248,12 @@ impl Settings {
     /// Commit only an explicitly edited field. CLI overrides stay session-local.
     pub fn edit(&mut self, field: Field, current: &Self) {
         match field {
+            Field::Language => {
+                self.language = current.language;
+                if !self.language.korean() && self.model_size == ModelSize::Tiny {
+                    self.model_size = ModelSize::Standard;
+                }
+            }
             Field::Keys => self.keys = sorted(current.keys.clone()),
             Field::Toggle => self.toggle = current.toggle.iter().cloned().map(sorted).collect(),
             Field::Keyboard => self.keyboard = current.keyboard,
@@ -289,6 +301,10 @@ impl Settings {
             .and_then(|s| ModelSize::parse(s).ok())
             .unwrap_or_default();
         st.typing = v["typing"].as_bool().unwrap_or(false);
+        st.language = v["language"]
+            .as_str()
+            .and_then(crate::language::Language::parse)
+            .unwrap_or_default();
         st.space = v["space"].as_bool().unwrap_or(true);
         st.clean = v["clean"].as_bool().unwrap_or(true);
         st.mic = v["mic"]
@@ -308,47 +324,75 @@ impl Settings {
         st
     }
     pub fn save(&self, path: &Path) -> Result<()> {
-        let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        self.write(path)
+        let mut pending = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut current = self.clone();
+        if let Some(lang) = pending.get(path) {
+            current.language = *lang;
+        }
+        current.write(path)?;
+        pending.remove(path);
+        Ok(())
     }
     /// Merge the named edit with the latest saved fields, never with CLI overrides.
     pub fn save_edit(&self, path: &Path, field: Field) -> Result<()> {
-        let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut current = Self::latest(path)?;
+        let mut pending = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut current = Self::latest(path, pending.get(path).copied())?;
         current.edit(field, self);
-        current.write(path)
+        current.write(path)?;
+        pending.remove(path);
+        Ok(())
     }
     pub fn save_check(path: &Path, checked: f64, notified: &str) -> Result<()> {
-        let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if !path.try_exists()? {
+        let mut pending = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if !pending.contains_key(path) && !path.try_exists()? {
             return Self::write_json(
                 path,
                 json!({"update_checked":checked,"update_notified":notified}),
             );
         }
-        let mut current = Self::latest(path)?;
+        let mut current = Self::latest(path, pending.get(path).copied())?;
         current.update_checked = checked;
         current.update_notified = notified.into();
-        current.write(path)
+        current.write(path)?;
+        pending.remove(path);
+        Ok(())
     }
     pub fn save_updates(&self, path: &Path) -> Result<()> {
-        let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut current = Self::latest(path)?;
+        let mut pending = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut current = Self::latest(path, pending.get(path).copied())?;
         current.update_check = self.update_check;
         current.update_checked = self.update_checked;
         current.update_notified.clone_from(&self.update_notified);
-        current.write(path)
+        current.write(path)?;
+        pending.remove(path);
+        Ok(())
     }
-    fn latest(path: &Path) -> Result<Self> {
+    fn latest(path: &Path, fallback: Option<crate::language::Language>) -> Result<Self> {
         match fs::read_to_string(path) {
-            Ok(s) => Ok(Self::parse(&s)),
+            Ok(s) => {
+                let mut settings = Self::parse(&s);
+                if let Some(lang) = fallback
+                    && parse_json(s.trim_start_matches('\u{feff}')).is_some_and(|v| {
+                        v["language"]
+                            .as_str()
+                            .and_then(crate::language::Language::parse)
+                            .is_none()
+                    })
+                {
+                    settings.language = lang;
+                }
+                Ok(settings)
+            }
             Err(e)
                 if matches!(
                     e.kind(),
                     std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidData
                 ) =>
             {
-                Ok(Self::default())
+                Ok(Self {
+                    language: fallback.unwrap_or_default(),
+                    ..Default::default()
+                })
             }
             Err(e) => Err(e.into()),
         }
@@ -359,7 +403,7 @@ impl Settings {
             Keyboard::Normal => "normal",
             Keyboard::NoUp => "noup",
         };
-        let v = json!({"custom_model":self.custom_model,"model_size":self.model_size,"keys":self.keys,"toggle":self.toggle,"keyboard":mode,"typing":self.typing,"space":self.space,"clean":self.clean,"mic":self.mic,"update_check":self.update_check,"update_checked":self.update_checked,"update_notified":self.update_notified});
+        let v = json!({"language":self.language.code(),"custom_model":self.custom_model,"model_size":self.model_size,"keys":self.keys,"toggle":self.toggle,"keyboard":mode,"typing":self.typing,"space":self.space,"clean":self.clean,"mic":self.mic,"update_check":self.update_check,"update_checked":self.update_checked,"update_notified":self.update_notified});
         Self::write_json(path, v)
     }
     fn write_json(path: &Path, v: serde_json::Value) -> Result<()> {
@@ -368,21 +412,29 @@ impl Settings {
         let mut bytes = vec![];
         let fmt = serde_json::ser::PrettyFormatter::with_indent(b" ");
         v.serialize(&mut serde_json::Serializer::with_formatter(&mut bytes, fmt))?;
-        fs::write(&tmp, bytes)?;
-        fs::rename(tmp, path)?;
+        use std::io::Write;
+        let mut file = fs::File::create(&tmp)?;
+        let written = file.write_all(&bytes);
+        drop(file);
+        if let Err(e) = written.and_then(|_| fs::rename(&tmp, path)) {
+            let _ = fs::remove_file(&tmp);
+            return Err(e.into());
+        }
         Ok(())
     }
 }
 pub const HELP: &str =
-    "soritype [--console | --show-settings] [--device cpu|cuda|dml] [--model DIR] [--model-size standard|light|tiny] [--threads N] [--mic N]
+    "soritype [--console | --show-settings] [--device cpu|cuda|dml] [--lang ar|de|el|en|es|fr|it|ja|ko|nl|pl|pt|vi|zh] [--model DIR] [--model-size standard|light|tiny] [--threads N] [--mic N]
   [--hold 0.3] [--key A3,19] [--toggle A3,19+5B,5C|off] [--type] [--no-clean]
   [--no-space] [--restore-delay 0.45] [--replacements FILE] [--log FILE]
   [--verbose] [--settings FILE] [--runtime DIR] [--models DIR]
   --autostart on|off | --list-devices | --help | --version
   --fetch --models DIR [--model-size standard|light|tiny] --device cpu|cuda [--runtime DIR] [--cancel-file FILE] [--model-repo OWNER/REPO --model-revision REV]
   --self-test --device cpu|cuda [--model-size standard|light|tiny] --runtime DIR --models DIR";
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Cli {
+    pub language_warning: Option<String>,
+    pub language: Option<crate::language::Language>,
     pub console: bool,
     pub show_settings: bool,
     pub verbose: bool,
@@ -421,15 +473,15 @@ impl Cli {
     pub fn validate_mode(&self) -> Result<()> {
         ensure!(
             self.autostart.is_none() || !(self.console || self.list),
-            "--autostart는 단독으로 사용하세요"
+            crate::text::use_autostart_alone()
         );
         ensure!(
             !(self.console && self.list),
-            "--console과 --list-devices는 함께 사용할 수 없습니다"
+            crate::text::use_console_or_list_devices_separately()
         );
         ensure!(
             !self.show_settings || (!self.console && !self.list && self.autostart.is_none()),
-            "--show-settings는 GUI 실행 전용입니다"
+            crate::text::show_settings_requires_the_gui()
         );
         Ok(())
     }
@@ -461,10 +513,120 @@ impl Cli {
             self.model_size.unwrap_or_default()
         }
     }
+    // Read only, before parsing can fail. Never initialize settings in utility modes.
+    pub fn startup_language(args: &[String], base: &Path) -> crate::language::Language {
+        let option = |key: &str| {
+            args.iter().enumerate().rev().find_map(|(i, arg)| {
+                if arg == key {
+                    args.get(i + 1).map(String::as_str)
+                } else {
+                    arg.split_once('=')
+                        .filter(|(k, _)| *k == key)
+                        .map(|(_, v)| v)
+                }
+            })
+        };
+        if let Some(l) = option("--lang").and_then(crate::language::Language::parse) {
+            return l;
+        }
+        let path = option("--settings")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| base.join("settings.json"));
+        if path.try_exists().unwrap_or(true) {
+            Settings::load(&path).language
+        } else {
+            crate::language::windows(base.join("legacy-ko").exists())
+        }
+    }
+    pub fn initialize_language(
+        &mut self,
+        base: &Path,
+        startup: crate::language::Language,
+    ) -> Result<crate::language::Language> {
+        self.initialize_with(base, startup, crate::language::windows)
+    }
+    fn initialize_with(
+        &mut self,
+        base: &Path,
+        startup: crate::language::Language,
+        windows: impl FnOnce(bool) -> crate::language::Language,
+    ) -> Result<crate::language::Language> {
+        let marker = base.join("legacy-ko");
+        let mut selected = startup;
+        let result = (|| -> Result<()> {
+            let mut read = fs::read_to_string(&self.settings);
+            for ms in [30, 60, 120] {
+                if !matches!(&read,Err(e) if e.kind()!=std::io::ErrorKind::NotFound) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                read = fs::read_to_string(&self.settings);
+            }
+            match read {
+                Ok(raw) => {
+                    selected = Default::default();
+                    let Some(v) =
+                        parse_json(raw.trim_start_matches('\u{feff}')).filter(|v| v.is_object())
+                    else {
+                        return Ok(());
+                    };
+                    if let Some(l) = v["language"]
+                        .as_str()
+                        .and_then(crate::language::Language::parse)
+                    {
+                        selected = l;
+                        if self.settings == base.join("settings.json") && marker.exists() {
+                            let _ = fs::remove_file(&marker);
+                        }
+                        return Ok(());
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    selected = windows(marker.exists())
+                }
+                Err(e) => return Err(e.into()),
+            }
+            Settings {
+                language: selected,
+                ..Default::default()
+            }
+            .save_edit(&self.settings, Field::Language)
+            .inspect_err(|_| {
+                SAVE_LOCK
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(self.settings.clone(), selected);
+            })?;
+            if self.settings == base.join("settings.json") {
+                let _ = fs::remove_file(marker);
+            }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            let msg = crate::text::language_settings_error(e);
+            self.language_warning = Some(msg);
+        }
+        if self.size() == ModelSize::Tiny {
+            ensure!(
+                self.language.is_none_or(|l| l.korean()),
+                crate::text::tiny_folder_error()
+            );
+            selected = Default::default();
+        }
+        Ok(*self.language.get_or_insert(selected))
+    }
     pub fn resolve_size(&mut self) {
         if self.model.is_none() && self.model_size.is_none() {
             let saved = Settings::load(&self.settings);
-            self.model_size = Some(saved.model_size);
+            self.model_size = Some(
+                if saved.model_size == ModelSize::Tiny
+                    && !self.language.unwrap_or(saved.language).korean()
+                {
+                    ModelSize::Standard
+                } else {
+                    saved.model_size
+                },
+            );
             self.custom_model = saved
                 .custom_model
                 .filter(|id| crate::catalog::entry(&self.models, id).is_ok());
@@ -475,9 +637,13 @@ impl Cli {
     }
     pub fn effective(&self, saved: &Settings) -> Settings {
         let mut s = saved.clone();
+        s.language = self.language.unwrap_or(s.language);
         if self.model_size.is_some() || self.model.is_some() {
             s.model_size = self.size();
             s.custom_model.clone_from(&self.custom_model);
+        }
+        if s.model_size == ModelSize::Tiny && !s.language.korean() {
+            s.model_size = ModelSize::Standard;
         }
         if let Some(keys) = &self.keys {
             s.keys = keys.clone()
@@ -523,6 +689,15 @@ impl Cli {
                 "--no-clean" if inline.is_none() => c.no_clean = true,
                 "--settings" => c.settings = val()?.into(),
                 "--model-size" => c.model_size = Some(ModelSize::parse(&val()?)?),
+                "--lang" => {
+                    c.language =
+                        Some(
+                            crate::language::Language::parse(&val().map_err(|_| {
+                                anyhow::anyhow!(crate::text::unsupported_language())
+                            })?)
+                            .context(crate::text::unsupported_language())?,
+                        )
+                }
                 "--model" => c.model = Some(val()?.into()),
                 "--models" => c.models = val()?.into(),
                 "--runtime" => c.runtime = Some(val()?.into()),
@@ -565,8 +740,109 @@ impl Cli {
         );
         if !crate::runtime::CUDA_SUPPORTED && c.device.as_deref() == Some("cuda") {
             c.resolve_size();
-            ensure!(c.size() != ModelSize::Standard, crate::runtime::CPU_ONLY);
+            ensure!(c.size() != ModelSize::Standard, crate::runtime::cpu_only());
         }
+        ensure!(
+            c.model.is_some()
+                || c.model_size != Some(ModelSize::Tiny)
+                || c.language.is_none_or(|l| l.korean()),
+            crate::text::tiny_language_error()
+        );
         Ok(c)
+    }
+}
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+    use crate::language::Language;
+    fn dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("soritype-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+    #[test]
+    fn deferred_language_save() {
+        let dir = dir("deferred");
+        let file = dir.join("settings.json");
+        let tmp = dir.join("settings.json.tmp");
+        let en = Language::parse("en").unwrap();
+        for check in [true, false] {
+            fs::create_dir(&tmp).unwrap();
+            let mut cli = Cli::parse(["--lang=ko".into()], &dir).unwrap();
+            assert!(
+                cli.initialize_with(&dir, Default::default(), |_| en)
+                    .unwrap()
+                    .korean()
+            );
+            assert!(cli.language_warning.is_some());
+            fs::remove_dir(&tmp).unwrap();
+            if check {
+                Settings::save_check(&file, 12., "").unwrap()
+            } else {
+                Settings {
+                    space: false,
+                    ..Default::default()
+                }
+                .save_edit(&file, Field::Space)
+                .unwrap()
+            }
+            assert_eq!(
+                Cli::parse([], &dir)
+                    .unwrap()
+                    .initialize_language(&dir, Default::default())
+                    .unwrap(),
+                en
+            );
+            fs::remove_file(&file).unwrap();
+        }
+        fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn legacy_tiny() {
+        let dir = dir("legacy-tiny");
+        for marker in [false, true] {
+            for lang in ["", r#","language":"bad""#, r#","language":null"#] {
+                if marker {
+                    fs::write(dir.join("legacy-ko"), []).unwrap()
+                }
+                let file = dir.join("settings.json");
+                fs::write(&file, format!(r#"{{"model_size":"tiny"{lang}}}"#)).unwrap();
+                let mut c = Cli::parse([], &dir).unwrap();
+                assert!(
+                    c.initialize_language(&dir, Default::default())
+                        .unwrap()
+                        .korean()
+                );
+                c.resolve_size();
+                assert_eq!(c.size(), ModelSize::Tiny);
+                assert_eq!(Settings::load(&file).model_size, ModelSize::Tiny);
+            }
+        }
+        fs::remove_dir_all(dir).unwrap()
+    }
+    #[test]
+    fn locked_after_preflight() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = dir("locked-language");
+        let file = dir.join("settings.json");
+        let raw = r#"{"language":"en"}"#;
+        fs::write(&file, raw).unwrap();
+        let startup = Cli::startup_language(&[], &dir);
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&file)
+            .unwrap();
+        assert_eq!(
+            Cli::parse([], &dir)
+                .unwrap()
+                .initialize_language(&dir, startup)
+                .unwrap()
+                .code(),
+            "en"
+        );
+        drop(lock);
+        assert_eq!(fs::read_to_string(file).unwrap(), raw);
+        fs::remove_dir_all(dir).unwrap()
     }
 }

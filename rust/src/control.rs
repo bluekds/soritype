@@ -163,6 +163,7 @@ pub enum Command {
     Chord(Chord),
     Keyboard(Keyboard),
     Typing(bool),
+    Language(crate::language::Language),
     Clean(bool),
     Space(bool),
     Updates(bool),
@@ -285,6 +286,10 @@ impl Control {
             Command::Typing(v) => {
                 self.settings.typing = v;
                 Some(Field::Typing)
+            }
+            Command::Language(l) => {
+                self.settings.language = l;
+                Some(Field::Language)
             }
             Command::Clean(v) => {
                 self.settings.clean = v;

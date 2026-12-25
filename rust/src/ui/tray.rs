@@ -40,36 +40,34 @@ impl Menu {
         }
     }
     pub fn tip(&self) -> String {
-        self.ready().replacen(" 길게 누르고 말하기", " 길게", 1)
+        self.ready().replacen(
+            crate::text::hold_suffix(),
+            crate::text::short_hold_suffix(),
+            1,
+        )
     }
     pub fn ready(&self) -> String {
-        let mut t = format!("{} 길게 누르고 말하기", self.hold);
+        let mut t = crate::text::tray_hold(&self.hold);
         if !self.toggle.is_empty() {
-            t += &format!(" · {} 켜고 끄기", self.toggle)
+            t += &crate::text::to_toggle(&self.toggle)
         }
         t
     }
     pub fn entries(&self) -> Vec<(u16, String)> {
         let mut v = vec![];
         if let Some(ver) = &self.version {
-            v.push((UPDATE, format!("새 버전 {ver} 업데이트…")))
+            v.push((UPDATE, crate::text::update_to(ver)))
         }
-        v.push((
-            0,
-            format!("{} 길게 누르고 말하기 ({})", self.hold, self.device),
-        ));
+        v.push((0, crate::text::tray_hold_device(&self.hold, &self.device)));
         if !self.toggle.is_empty() {
-            v.push((
-                0,
-                format!("{} 한 번 누르면 시작, 다시 누르면 끝", self.toggle),
-            ))
+            v.push((0, crate::text::tray_toggle(&self.toggle)))
         }
         v.extend([
             (0, "".into()),
-            (SETTINGS, "설정…".into()),
-            (DICT, "바꾸기 사전 열기".into()),
+            (SETTINGS, crate::text::settings().into()),
+            (DICT, crate::text::open_replacements().into()),
             (0, "".into()),
-            (QUIT, "종료".into()),
+            (QUIT, crate::text::quit().into()),
         ]);
         v
     }
@@ -108,7 +106,7 @@ impl Tray {
                     LR_DEFAULTSIZE,
                 )
             };
-            ensure!(!slot.is_null(), "트레이 아이콘 오류")
+            ensure!(!slot.is_null(), crate::text::tray_icon_error())
         }
         Ok(t)
     }
@@ -136,7 +134,11 @@ impl Tray {
         self.data.hIcon = self.icons[icon];
         copy(
             &mut self.data.szTip,
-            &format!("soritype {VERSION} — {}", menu.tip()),
+            &format!(
+                "soritype {VERSION} {} {}",
+                if crate::text::ko() { "—" } else { "·" },
+                menu.tip()
+            ),
         );
         let op = if self.registered { NIM_MODIFY } else { NIM_ADD };
         if unsafe { Shell_NotifyIconW(op, &self.data) } == 0 {

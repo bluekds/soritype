@@ -207,6 +207,7 @@ try {
     if ($Action -eq 'Remove') {
         if (!(Test-Path -LiteralPath "$PSScriptRoot\uninstall-only") -or (!(Test-Path -LiteralPath "$base\soritype.install") -and !(Test-Path -LiteralPath "$base\dictate.py"))) {throw '설치 표식 오류'}
         Stop-SoriApp $base
+        [IO.File]::Delete("$base\legacy-ko")
         $modelsDir="$base\models"
         if ([IO.Directory]::Exists($modelsDir)) {
             if ([IO.File]::GetAttributes($modelsDir) -band [IO.FileAttributes]::ReparsePoint) {

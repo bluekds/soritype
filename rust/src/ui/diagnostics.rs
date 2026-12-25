@@ -66,7 +66,7 @@ fn windows() -> usize {
         unsafe {
             let mut text = [0; 80];
             let n = GetWindowTextW(h, text.as_mut_ptr(), 80);
-            if String::from_utf16_lossy(&text[..n as usize]) == "soritype 설정" {
+            if String::from_utf16_lossy(&text[..n as usize]) == crate::text::soritype_settings() {
                 *(l as *mut usize) += 1;
             }
             1
@@ -119,7 +119,7 @@ fn check_page(v: &view::View, i: usize) -> Result<()> {
                 );
             }
             let id = GetDlgCtrlID(h) as u16;
-            if (SIZE..=DEVICE).contains(&id) || id == DICT || id == PASTE {
+            if (LANGUAGE..=DEVICE).contains(&id) || id == DICT || id == PASTE {
                 ensure!(
                     GetDlgCtrlID(GetWindow(h, GW_HWNDPREV)) == 0,
                     "missing label before {id}"
@@ -155,6 +155,9 @@ fn check_page(v: &view::View, i: usize) -> Result<()> {
 }
 fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
     let mut m = SettingsModel::default();
+    if !crate::text::ko() {
+        m.values.language = crate::language::Language::parse("en").unwrap();
+    }
     m.show(None);
     let mut v = view::View::create(&m, dpi, true)?;
     let hwnd = v.win.0;
@@ -171,6 +174,11 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         );
         ensure!(v.clipped.is_empty(), "dpi {dpi} clipped {:?}", v.clipped);
         ensure!(SendMessageW(v.tabs, TCM_GETITEMCOUNT, 0, 0) == 5);
+        ensure!(SendMessageW(v.controls[&LANGUAGE], CB_GETCOUNT, 0, 0) == 14);
+        ensure!(
+            SendMessageW(v.controls[&SIZE], CB_GETCOUNT, 0, 0)
+                == if crate::text::ko() { 3 } else { 2 }
+        );
         for id in SIZE..=DEVICE {
             ensure!(
                 SendMessageW(v.controls[&id], CB_GETCURSEL, 0, 0) == 0,
@@ -229,14 +237,16 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         ensure!(!v.shortcut(&mut m, &key, false, false, Default::default()));
         m.capture = None;
         v.select(4);
-        m.gpu_task = "경량 모델 적용".into();
+        m.select_size(ModelSize::Light, "");
         v.sync(&m, 700);
+        ensure!(SendMessageW(v.controls[&SIZE], CB_GETCURSEL, 0, 0) == ModelSize::Light as isize);
+        ensure!(v.task_matches(&crate::text::apply(crate::text::light())));
         check_page(&v, 4)?;
         if let Some(dir) = out {
             shot(hwnd, &dir.join(format!("task-{dpi}.bmp")))?;
         }
         v.select(2);
-        let long = "회의실 원격 회의용 디지털 마이크 배열 USB Audio Device ".repeat(4);
+        let long = crate::text::conference_room_digital_microphone_array_usb().repeat(4);
         m.mics = vec![(0, long.clone())];
         m.values.mic = Some(long);
         v.sync(&m, 750);
@@ -290,19 +300,23 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         v.scroll(2);
         m.mics.clear();
         m.values.mic = None;
-        m.gpu_task.clear();
-        m.update =
-            UpdateState::Failed("네트워크 연결을 확인한 다음 잠시 후 다시 시도하세요. ".repeat(7));
+        ensure!(m.discard_selection(""));
+        m.update = UpdateState::Failed(
+            crate::text::check_your_network_connection_and_try()
+                .repeat(7)
+                .as_str()
+                .into(),
+        );
         v.sync(&m, 800);
         v.select(3);
         check_page(&v, 3)?;
         if let Some(dir) = out {
             shot(hwnd, &dir.join(format!("error-{dpi}.bmp")))?;
         }
-        m.update = UpdateState::Failed("abc0123".repeat(48));
+        m.update = UpdateState::Failed("abc0123".repeat(48).as_str().into());
         v.sync(&m, 820);
         check_page(&v, 3)?;
-        m.update = UpdateState::Idle(None);
+        m.update = UpdateState::Idle(0.);
         v.sync(&m, 850);
         v.force_contrast(true);
         for i in 0..5 {
@@ -347,7 +361,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         ensure!(SendMessageW(v.tabs, TCM_GETCURSEL, 0, 0) == 1, "arrow");
         m.values.clean = false;
         m.values.typing = true;
-        m.values.mic = Some("미연결".into());
+        m.values.mic = Some(crate::text::offline().into());
         m.capture = Some(true);
         v.sync(&m, 900);
         ensure!(SendMessageW(v.controls[&CLEAN], BM_GETCHECK, 0, 0) == 0);
@@ -355,7 +369,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         ensure!(SendMessageW(v.controls[&MIC], CB_GETCURSEL, 0, 0) == 1);
         for (tab, ids) in [
             vec![HOLD, CAP_HOLD, TOGGLE, CAP_TOGGLE, KEYBOARD, CLOSE],
-            vec![CLEAN, SPACE, TYPE, DICT, CLOSE],
+            vec![LANGUAGE, CLEAN, SPACE, TYPE, DICT, CLOSE],
             vec![MIC, AUTO, 128, CLOSE],
             vec![UPDATES, 120, CLOSE],
             vec![SIZE, DEVICE, 124, 125, 126, CLOSE],
@@ -383,12 +397,27 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         for size in [
             crate::config::ModelSize::Light,
             crate::config::ModelSize::Tiny,
-        ] {
+        ]
+        .into_iter()
+        .take(if crate::text::ko() { 2 } else { 1 })
+        {
             m.select_size(size, "");
             v.sync(&m, 920);
+            if size == ModelSize::Tiny {
+                v.select(1);
+                check_page(&v, 1)?;
+                v.force_contrast(true);
+                check_page(&v, 1)?;
+                if dpi == 96
+                    && let Some(dir) = out
+                {
+                    shot(hwnd, &dir.join("tiny-language-contrast.bmp"))?;
+                }
+                v.force_contrast(false);
+                v.select(4);
+            }
             ensure!(
-                m.values.model_size == crate::config::ModelSize::Standard
-                    && m.gpu_task.ends_with("적용")
+                m.values.model_size == crate::config::ModelSize::Standard && !m.gpu_task.is_empty()
             );
             ensure!(SendMessageW(v.controls[&SIZE], CB_GETCURSEL, 0, 0) == size as isize);
         }
@@ -398,7 +427,10 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
             windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(v.controls[&SIZE])
                 == 0
         );
-        ensure!(SendMessageW(v.controls[&SIZE], CB_GETCURSEL, 0, 0) == 2);
+        ensure!(
+            SendMessageW(v.controls[&SIZE], CB_GETCURSEL, 0, 0)
+                == if crate::text::ko() { 2 } else { 1 }
+        );
         ensure!(!m.discard_selection("ready"));
         m.preparing = false;
         m.restarting = Some(false);
@@ -411,14 +443,36 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         for size in [
             crate::config::ModelSize::Light,
             crate::config::ModelSize::Tiny,
-        ] {
+        ]
+        .into_iter()
+        .take(if crate::text::ko() { 2 } else { 1 })
+        {
             m.values.model_size = size;
             v.sync(&m, 950);
+            if size == ModelSize::Tiny {
+                ensure!(
+                    windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(
+                        v.controls[&LANGUAGE]
+                    ) == 0
+                );
+                ensure!(m.change(LANGUAGE, 1, 951).is_none());
+                ensure!(SendMessageW(v.controls[&LANGUAGE], CB_GETCURSEL, 0, 0) == 0);
+                v.select(1);
+                check_page(&v, 1)?;
+                if dpi == 144
+                    && let Some(dir) = out
+                {
+                    shot(hwnd, &dir.join("tiny-language.bmp"))?;
+                } else if let Some(dir) = out {
+                    shot(hwnd, &dir.join(format!("tiny-language-{dpi}.bmp")))?;
+                }
+                v.select(4);
+            }
             ensure!(SendMessageW(v.controls[&SIZE], CB_GETCURSEL, 0, 0) == size as isize);
             ensure!(SendMessageW(v.controls[&DEVICE], CB_GETCOUNT, 0, 0) == 1);
         }
         m.version = Some("2.0".into());
-        m.update = UpdateState::Available(Some("재시도".into()));
+        m.update = UpdateState::Available(Some(crate::text::retry().into()));
         v.sync(&m, 1000);
         v.rescale(if dpi == 96 { 144 } else { 96 }, bounds)?;
         ensure!(hwnd == v.win.0 && IsWindowVisible(hwnd) == 0 && GetDpiForWindow(hwnd) > 0);
@@ -439,7 +493,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
             m.values.model_size = crate::config::ModelSize::Standard;
             m.entries.push(crate::catalog::Entry {
                 id: "m1".into(),
-                name: "강의 v2".into(),
+                name: crate::text::lecture_v().into(),
                 source: "example/lecture @ v2".into(),
             });
             m.values.custom_model = Some("m1".into());
@@ -447,7 +501,10 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
             m.gpu = true;
             v.sync(&m, 1200);
             check_page(&v, 4)?;
-            ensure!(SendMessageW(v.controls[&SIZE], CB_GETCURSEL, 0, 0) == 3);
+            ensure!(
+                SendMessageW(v.controls[&SIZE], CB_GETCURSEL, 0, 0)
+                    == if crate::text::ko() { 3 } else { 2 }
+            );
             ensure!(SendMessageW(v.controls[&DEVICE], CB_GETCURSEL, 0, 0) == 1); // running GPU
             shot(hwnd, &dir.join("model-1080p-150.bmp"))?;
             m.restarting = Some(true);
@@ -473,7 +530,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
                     }
                     "progress" => {
                         m.preparing = true;
-                        m.gpu_task = "gpu_int8 받는 중 42% · 취소".into();
+                        m.gpu_task = crate::text::downloading_gpu_int_cancel().into();
                     }
                     "failed" => {
                         m.preparing = false;
@@ -511,6 +568,24 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE,
             );
             v.resized_fixture();
+            v.select(1);
+            shot(hwnd, &dir.join("dictation-768p-150.bmp"))?;
+            v.scroll(3);
+            shot(hwnd, &dir.join("dictation-768p-150-bottom.bmp"))?;
+            if crate::text::ko() {
+                m.select_size(ModelSize::Tiny, "");
+                v.sync(&m, 1500);
+                v.scroll(2);
+                ensure!(GetScrollPos(hwnd, SB_VERT) == 0);
+                check_page(&v, 1)?;
+                shot(hwnd, &dir.join("tiny-language-768p.bmp"))?;
+                v.scroll(3);
+                ensure!(GetScrollPos(hwnd, SB_VERT) > 0);
+                shot(hwnd, &dir.join("tiny-language-768p-bottom.bmp"))?;
+                m.discard_selection("");
+                v.sync(&m, 1600);
+                check_page(&v, 1)?;
+            }
             v.select(4);
             v.scroll(2);
             shot(hwnd, &dir.join("model-768p-150.bmp"))?;
@@ -528,11 +603,15 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         }
         let mut overlay = overlay::Overlay::new()?;
         let mut d = Display::default();
-        d.listen(1., 0.04, Some("오른쪽 Ctrl + Win".into()));
+        d.listen(1., 0.04, Some(crate::text::right_ctrl_win().into()));
         overlay.draw(&d, true)?;
         let steady = handles();
         for i in 0..10 {
-            d.listen(1. + i as f64 / 10., 0.04, Some("오른쪽 Ctrl + Win".into()));
+            d.listen(
+                1. + i as f64 / 10.,
+                0.04,
+                Some(crate::text::right_ctrl_win().into()),
+            );
             overlay.draw(&d, true)?;
         }
         ensure!(handles() == steady);
@@ -556,6 +635,34 @@ pub fn capture_dir() -> std::path::PathBuf {
         .filter(|v| !v.is_empty())
         .map(Into::into)
         .unwrap_or_else(|| std::env::temp_dir().join("soritype-settings-win32"))
+}
+fn language_sample(dir: &Path) -> Result<()> {
+    let font = Font::new(10, 144)?;
+    let win = window("", WS_POPUP, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, 420, 580)?;
+    unsafe {
+        for (i, lang) in crate::language::Language::choices(crate::text::ko())
+            .into_iter()
+            .enumerate()
+        {
+            let label = CreateWindowExW(
+                0,
+                wide("STATIC").as_ptr(),
+                wide(&lang.name(crate::text::ko())).as_ptr(),
+                WS_VISIBLE | WS_CHILD | SS_NOPREFIX,
+                0,
+                i as i32 * 40,
+                420,
+                40,
+                win.0,
+                null_mut(),
+                module(),
+                null(),
+            );
+            ensure!(!label.is_null());
+            SendMessageW(label, WM_SETFONT, font.0 as _, 0);
+        }
+    }
+    shot(win.0, &dir.join("languages.bmp"))
 }
 pub fn verify() -> Result<()> {
     init()?;
@@ -597,10 +704,86 @@ pub fn verify() -> Result<()> {
         tray.update(tray::Menu::default(), 0, true)?;
         ensure!(tray.registered);
     }
-    for dpi in [96, 120, 144, 192] {
-        cycle(dpi, Some(&out))?;
+    for code in ["ko", "en"] {
+        let mut test = SettingsModel::default();
+        let mut switch_view = view::View::create(&test, 144, true)?;
+        test.values.language = crate::language::Language::parse(code).unwrap();
+        let mut plan = super::provision::Plan::default();
+        plan.label = crate::text::gpu_unavailable_retry().into();
+        test.gpu_task = plan.label.clone();
+        test.update = UpdateState::Failed(crate::update::state::UpdateError::new(
+            anyhow::Error::new(crate::text::UpdateDetail::Package("9.0.0".into()))
+                .context(crate::text::download_failed()),
+            true,
+        ));
+        if code == "en" {
+            test.selection = Some(ModelSize::Tiny);
+            test.gpu_task = crate::text::apply("Tiny");
+            plan.pending = Some(ModelSize::Tiny);
+        }
+        plan.switch_language(&mut test);
+        ensure!(test.selection.is_none() && plan.pending.is_none());
+        test.capture = Some(true);
+        let mut display = Display::default();
+        display.language_changed(&test, 0);
+        ensure!(display.text == crate::text::press_one_or_two_keys_to());
+        test.capture = None;
+        ensure!(test.update_text().contains(&format!(
+            "{}: {}",
+            crate::text::download_failed(),
+            crate::text::no_update_package_yet_for("9.0.0")
+        )));
+        test.update = UpdateState::Idle(1700000000.);
+        ensure!(
+            test.update_text()
+                .contains(if code == "ko" { "월 " } else { "/" })
+        );
+        test.preparing = true;
+        ensure!(test.change(LANGUAGE, 1, 0).is_none());
+        test.preparing = false;
+        test.restarting = Some(false);
+        ensure!(test.change(LANGUAGE, 1, 0).is_none());
+        ensure!(test.gpu_task == crate::text::gpu_unavailable_retry());
+        ensure!(crate::text::ko() == (code == "ko"));
+        ensure!(test.diagnostic_text().contains(code));
+        test.restarting = None;
+        test.tab = 1;
+        switch_view = switch_view.rebuild(&test)?;
+        ensure!(
+            switch_view.dpi == 144
+                && unsafe { SendMessageW(switch_view.controls[&LANGUAGE], CB_GETCURSEL, 0, 0) }
+                    == 0
+        );
+        drop(switch_view);
+        let out = if code == "ko" {
+            out.clone()
+        } else {
+            out.join("en")
+        };
+        fs::create_dir_all(&out)?;
+        language_sample(&out)?;
+        if code == "en" {
+            super::picker::verify(&out)?;
+        }
+        for dpi in [96, 120, 144, 192] {
+            cycle(dpi, Some(&out))?;
+        }
     }
+    crate::text::set(Default::default());
     let before = handles();
+    {
+        let mut m = SettingsModel::default();
+        let mut v = view::View::create(&m, 144, true)?;
+        let mut plan = super::provision::Plan::default();
+        for i in 0..20 {
+            m.values.language =
+                crate::language::Language::parse(if i % 2 == 0 { "en" } else { "ko" }).unwrap();
+            plan.switch_language(&mut m);
+            v = v.rebuild(&m)?;
+        }
+    }
+    println!("20 switches GDI/USER {before:?} -> {:?}", handles());
+    ensure!(before == handles());
     for _ in 0..20 {
         cycle(144, None)?;
     }

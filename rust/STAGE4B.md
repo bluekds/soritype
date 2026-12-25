@@ -512,3 +512,20 @@ clippy --locked --all-targets는 기본 기능과 --all-features 모두 -D warni
 | soritype-portable-1.9.0-x64.zip | 13026457 | 295EB60F28998E8A3BE4728D7609653AC0617E934B94499A1FB8D9F5618BF9BB |
 | soritype-setup-1.9.0.exe | 21073023 | B39F315AD13BB0511EE03F182DC2D83C8144CB6DE16A338474C215E0716D6412 |
 | soritype-update-1.9.0.exe | 21071922 | 455B18A4CE9872035CF73AA7DA26F771C6F311B96F85436690328C550FF4BA42 |
+
+## 1.10.0 언어
+
+설계 결정과 측정 요약은 [LANG.md](LANG.md)에 있다.
+
+cargo test --locked에서 132개 통과, 21개 기본 제외. catalog는 기본 제외된 시험까지 10개가 통과했다. measure 기능의 settings_win32 숨김 창 시험은 한국어와 영어 화면에서 96·120·144·192 DPI 모두 잘림 0건이고, 언어 전환 20회 전후 GDI/USER가 같았다. language:: 의 기본 제외 시험은 공개 int8과 gpu_int8에서 통과했다. 한국어 글 다듬기는 1.9.0 코드와 무작위 60만 건을 비교해 모두 같았다.
+
+clippy 두 구성, fmt --check, ARM64 cargo check, installer/test-logic.ps1을 통과했다. installer/test-portable.ps1은 a15에서 8회 중 7회 통과했다. 첫 회는 첫 x64 압축 해제 직후 출력 없이 끝났다. Windows PowerShell 이벤트에 이 프로세스의 시작만 있고 종료가 없으며, 풀린 exe는 payload와 해시가 같았다. 1.6.0 때 한 번 있던 현상과 같은 지점이고 portable.ps1은 1.9.0과 같다. 원인은 확인하지 못했다. 이후 7회는 연속 통과했다.
+
+작업 폴더의 .cache/tmp/armbuild/a15와 b15에 1.10.0을 -Arch both로 두 번 빌드했다. 두 빌드 사이에 앱 크레이트의 배포 산출물을 지웠다. 네 파일 모두 바이트 단위로 일치했다(a15=b15). 두 ZIP의 크기와 SHA-256은 installer/portable.json과 일치했다. check-packages.py는 양쪽에서 각각 portable x64 25개, ARM64 24개, setup 36개, update 34개를 확인했다. 언어 기능은 기존 실행 파일과 설치 스크립트에 포함되어 1.9.0(a14)과 파일 수가 같다.
+
+| 파일 | 바이트 | SHA-256 |
+|---|---:|---|
+| soritype-portable-1.10.0-arm64.zip | 12503081 | F493456908845A83A69C9E79CCD5690A202ADCDEAF6EAE906BB7BCEE394E988E |
+| soritype-portable-1.10.0-x64.zip | 13077429 | DB4E7541972037C6C66439E19F9EA4108AF225AC136EEF1D19E9DC506C8C31BA |
+| soritype-setup-1.10.0.exe | 21166128 | E7D6C963BB64C43E928095BF29E6A8A9EE7AD3478F9F1C630293E8E04EC51412 |
+| soritype-update-1.10.0.exe | 21164874 | F457B72224644E4B30B71A69E6C2E5B80B73591C991409207DFCA29F5FE37732 |

@@ -159,6 +159,7 @@ fn job_log_and_history() {
         released: 0.,
         target: TARGET,
         typing: false,
+        language: Default::default(),
         clean: true,
         space: true,
     };
@@ -179,6 +180,13 @@ fn job_log_and_history() {
     assert_eq!(f.replaced[0][0].1, data("테스트 "));
     assert!(!r.line(false).contains("테스트"));
     assert!(r.line(true).contains("(원문: 어어 테스트)"));
+    for (code, want) in [("ja", "語"), ("zh", "語"), ("en", "語 ")] {
+        job.language = soritype::language::Language::parse(code).unwrap();
+        let mut desk = Fake::default();
+        job.finish(&mut desk, &mut c, 0., |_| panic!(), |_| Ok("語".into()))
+            .unwrap();
+        assert_eq!(desk.replaced[0][0].1, data(want));
+    }
     job.audio.truncate(3100);
     assert_eq!(
         job.finish(&mut f, &mut c, 0., |_| panic!(), |_| panic!())

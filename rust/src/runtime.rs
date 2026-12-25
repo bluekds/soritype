@@ -13,13 +13,15 @@ pub enum Device {
     Cuda,
 }
 pub const CUDA_SUPPORTED: bool = cfg!(target_arch = "x86_64");
-pub const CPU_ONLY: &str = "ARM64 버전은 CPU만 지원합니다. --device cpu를 사용하세요.";
+pub fn cpu_only() -> &'static str {
+    crate::text::arm_supports_cpu_only_use_device()
+}
 impl Device {
     pub fn parse(s: &str) -> Result<Self> {
         match s {
             "cpu" => Ok(Self::Cpu),
             "cuda" if CUDA_SUPPORTED => Ok(Self::Cuda),
-            "cuda" => anyhow::bail!(CPU_ONLY),
+            "cuda" => anyhow::bail!(cpu_only()),
             _ => anyhow::bail!("expected cpu or cuda"),
         }
     }
@@ -70,7 +72,7 @@ pub fn load(dir: &Path, device: Device) -> Result<Environment> {
 }
 pub(crate) fn load_threads(dir: &Path, device: Device, threads: usize) -> Result<Environment> {
     let dir = dir.canonicalize()?;
-    ensure!(CUDA_SUPPORTED || device == Device::Cpu, CPU_ONLY);
+    ensure!(CUDA_SUPPORTED || device == Device::Cpu, cpu_only());
     for name in [
         "onnxruntime.dll",
         "onnxruntime_providers_shared.dll",

@@ -51,7 +51,7 @@ fn read_value(path: &str, name: &str) -> Result<Option<String>> {
         if code == ERROR_FILE_NOT_FOUND {
             return Ok(None);
         }
-        ensure!(code == 0, "Run 읽기 오류 {code}");
+        ensure!(code == 0, crate::text::cannot_read_run_key(code));
         let text = String::from_utf16(&data[..len as usize / 2])?;
         Ok(Some(text.trim_end_matches('\0').to_owned()))
     }
@@ -74,7 +74,7 @@ impl Registry for Run {
                 &mut key,
                 null_mut(),
             );
-            ensure!(rc == 0, "Run 열기 오류 {rc}");
+            ensure!(rc == 0, crate::text::cannot_open_run_key(rc));
             let name = wide("soritype");
             let rc = if let Some(s) = value {
                 let v = wide(s);
@@ -90,7 +90,7 @@ impl Registry for Run {
                 RegDeleteValueW(key, name.as_ptr())
             };
             RegCloseKey(key);
-            ensure!(rc == 0, "Run 쓰기 오류 {rc}");
+            ensure!(rc == 0, crate::text::cannot_write_run_key(rc));
             Ok(())
         }
     }
@@ -114,7 +114,7 @@ pub fn startup(reg: &impl Registry, exe: &str, set: Option<bool>) -> Result<bool
     {
         ensure!(
             ours || current.is_none(),
-            "기존 자동 실행 항목이 다른 앱을 가리킵니다."
+            crate::text::startup_entry_belongs_to_another_app()
         );
         reg.write(on.then_some(cmd.as_str()))?;
         return startup(reg, exe, None);
@@ -123,5 +123,9 @@ pub fn startup(reg: &impl Registry, exe: &str, set: Option<bool>) -> Result<bool
 }
 pub fn autostart(set: Option<bool>) -> Result<bool> {
     let exe = std::env::current_exe()?;
-    startup(&Run, exe.to_str().context("실행 경로 오류")?, set)
+    startup(
+        &Run,
+        exe.to_str().context(crate::text::invalid_app_path())?,
+        set,
+    )
 }

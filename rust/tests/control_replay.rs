@@ -60,6 +60,7 @@ impl Rig {
                     target,
                     released,
                     typing: false,
+                    language: Default::default(),
                     clean: true,
                     space: true,
                 };

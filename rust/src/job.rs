@@ -28,6 +28,7 @@ pub struct Job {
     pub target: Focus,
     pub released: f64,
     pub typing: bool,
+    pub language: crate::language::Language,
     pub clean: bool,
     pub space: bool,
 }
@@ -79,12 +80,12 @@ impl Job {
         #[cfg(feature = "measure")]
         crate::measure::mark("decoded", 0);
         let elapsed = desk.now() - t;
-        let text = cleaner.clean(&raw, self.clean);
+        let text = cleaner.localized(&raw, self.clean, self.language);
         if text.is_empty() {
             return Ok(result);
         }
         let mut out = text.clone();
-        if self.space {
+        if self.space && !self.language.separator().is_empty() {
             out.push(' ')
         }
         let (how, sent) = output::deliver(desk, &out, self.target, self.typing, delay);
@@ -171,7 +172,7 @@ impl Feedback {
             Ok(Err(e)) => format!("{e:#}"),
             Err(_) => {
                 let _ = self.events.send(win::hook::Input::Recover);
-                "panic, 녹음 초기화".to_string()
+                crate::text::audio_reset_after_an_error().to_string()
             }
         };
         self.log.send(true, format!("jobfail: {reason}"));
@@ -253,7 +254,7 @@ pub(crate) fn worker(
                     &mut cleaner,
                     settings.restore,
                     |x| vad.probabilities(x),
-                    |x| engine.transcribe(x),
+                    |x| engine.dictate(x, job.language, job.clean),
                 )
                 .map(|item| {
                     feedback

@@ -38,7 +38,7 @@ pub fn launch(exe: &Path) -> Result<()> {
     cmd.creation_flags(0x01000208)
         .spawn()
         .or_else(|_| cmd.creation_flags(0x208).spawn())
-        .context("설치기를 시작하지 못했습니다")?;
+        .context(crate::text::cannot_start_installer())?;
     Ok(())
 }
 pub fn apply(
@@ -73,11 +73,11 @@ pub async fn apply_with(
     let exe = net
         .fetch(&info.file, folder, None, true, progress)
         .await
-        .context("받지 못했습니다")?;
+        .context(crate::text::download_failed())?;
     net.cancel.check()?;
     ensure!(
         check(),
-        "설치된 soritype을 찾지 못했습니다. 설치 파일로 직접 업데이트하세요"
+        crate::text::installation_not_found_run_the_installer()
     );
     start(&exe)
 }

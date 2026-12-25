@@ -17,3 +17,12 @@ The script uses `C:\bin\ffmpeg.exe` or ffmpeg on PATH and the fonts in
 `C:\Windows\Fonts`. Set `FFMPEG` or pass `--ffmpeg`, `--font` and
 `--bold` to override paths. It creates and removes `_frames/` during
 rendering and replaces both outputs. No screen recording or audio is used.
+
+`demo-en.gif` and `poster-en.png` show English dictation for `README.en.md`.
+The speaker updates the meeting time and offers to email the slides. The
+speech bubble, pasted notes, status messages and controls are in English.
+This version uses Segoe UI regular and bold from `C:\Windows\Fonts`.
+
+```powershell
+python render.py --lang en
+```

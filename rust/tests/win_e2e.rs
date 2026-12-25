@@ -107,6 +107,7 @@ fn interactive() -> Result<()> {
         target: (0, 0),
         released: 0.,
         typing: false,
+        language: Default::default(),
         clean: true,
         space: true,
     };

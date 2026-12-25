@@ -49,7 +49,7 @@ fn source_handle(p: &Path, folder: bool) -> Result<fs::File> {
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(p)
-        .context("원본 경로를 열 수 없습니다")?;
+        .context(crate::text::cannot_open_source_path())?;
     let mut info = FILE_ATTRIBUTE_TAG_INFO::default();
     ensure!(
         unsafe {
@@ -60,23 +60,22 @@ fn source_handle(p: &Path, folder: bool) -> Result<fs::File> {
                 std::mem::size_of_val(&info) as u32,
             )
         } != 0,
-        "원본 파일 속성을 확인할 수 없습니다"
+        crate::text::cannot_check_file_attributes()
     );
     ensure!(
         allowed_tag(info.ReparseTag),
-        "심볼릭 링크와 정션은 사용할 수 없습니다"
+        crate::text::symbolic_links_and_junctions_are_not()
     );
     ensure!(
         (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0) == folder,
-        "원본 파일 또는 폴더 형식이 잘못되었습니다"
+        crate::text::invalid_file_or_folder_type()
     );
     // Only placeholders need a normal open to let the provider hydrate the file.
     // Keep the checked handle open without delete sharing during that open.
     if folder || info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
         return Ok(handle);
     }
-    let file = fs::File::open(p)
-        .context("원본을 열 수 없습니다. 클라우드 파일의 다운로드 상태를 확인하세요")?;
+    let file = fs::File::open(p).context(crate::text::cannot_open_source_check_cloud_download())?;
     Ok(file)
 }
 fn copy_pack(p: &Path, dest: &Path, dev: Device, cancel: &Cancel) -> Result<()> {
@@ -101,13 +100,13 @@ fn copy_pack(p: &Path, dest: &Path, dev: Device, cancel: &Cancel) -> Result<()> 
                             | "SOURCE.txt"
                     )
                 ),
-                "허용되지 않은 모델 파일"
+                crate::text::unsupported_model_file()
             );
             let mut input = source_handle(&file.path(), false)?;
             let len = input.metadata()?.len();
-            ensure!(len <= 1 << 30, "파일이 1 GB를 넘습니다");
+            ensure!(len <= 1 << 30, crate::text::file_exceeds_gb());
             sum += len;
-            ensure!(sum <= 3 << 30, "모델 크기 한도 초과");
+            ensure!(sum <= 3 << 30, crate::text::model_too_large());
             if name == "SOURCE.txt" {
                 continue;
             }
@@ -122,14 +121,17 @@ fn copy_pack(p: &Path, dest: &Path, dev: Device, cancel: &Cancel) -> Result<()> 
                 }
                 left = left
                     .checked_sub(n as u64)
-                    .context("파일 크기가 바뀌었습니다")?;
+                    .context(crate::text::file_size_changed())?;
                 out.write_all(&buf[..n])?;
             }
-            ensure!(left == 0, "파일이 잘렸습니다");
+            ensure!(left == 0, crate::text::incomplete_file());
         }
     } else {
         let file = source_handle(p, false)?;
-        ensure!(file.metadata()?.len() <= 1 << 30, "ZIP 크기 한도 초과");
+        ensure!(
+            file.metadata()?.len() <= 1 << 30,
+            crate::text::zip_too_large()
+        );
         let mut pack = models::pack(dev).clone();
         pack.members.push(archive::Member {
             name: format!("{}/SOURCE.txt", dev.folder()),
@@ -138,12 +140,12 @@ fn copy_pack(p: &Path, dest: &Path, dev: Device, cancel: &Cancel) -> Result<()> 
             sha: String::new(),
         });
         archive::unpack_file(file, &dir, &pack, false, true, cancel)
-            .context("ZIP 파일 구조 또는 필수 파일 오류")?;
+            .context(crate::text::invalid_zip_or_missing_files())?;
     }
     fs::write(dir.join("SOURCE.txt"), "Local model")?;
     ensure!(
         models::valid(dest, dev),
-        "encoder, decoder, mel_filters 또는 vocab 파일이 없거나 비어 있습니다"
+        crate::text::missing_or_empty_encoder_decoder_mel()
     );
     Ok(())
 }
@@ -202,7 +204,7 @@ fn run(
     }
     ensure!(
         !packs.is_empty(),
-        "이 PC에서 사용할 int8 또는 gpu_int8 모델이 없습니다"
+        crate::text::no_compatible_int_or_gpu_int()
     );
     if packs.contains(&Device::Cuda) && !gpu::ready(&gpu::target(base), archive::manifest()) {
         bytes += archive::manifest()
@@ -218,9 +220,9 @@ fn run(
             cancel.check()?;
             match rx.recv_timeout(std::time::Duration::from_millis(100)) {
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
-                Err(_) => anyhow::bail!("취소했습니다"),
+                Err(_) => anyhow::bail!(crate::text::canceled()),
                 Ok(yes) => {
-                    ensure!(yes, "취소했습니다");
+                    ensure!(yes, crate::text::canceled());
                     break;
                 }
             }
@@ -236,22 +238,26 @@ fn run(
             let pct = n * 100 / total.max(1);
             if pct != last {
                 last = pct;
-                bus.post(UiEvent::Provisioning(format!(
-                    "{} 받는 중 {pct}% · 취소",
-                    dev.folder()
+                bus.post(UiEvent::Provisioning(crate::text::downloading_cancel(
+                    pct,
+                    dev.folder(),
                 )))
             }
         };
         match &req.input {
             InputModel::Local(p) => {
-                bus.post(UiEvent::Provisioning("모델 복사 중 · 취소".into()));
+                bus.post(UiEvent::Provisioning(
+                    crate::text::copying_model_cancel().into(),
+                ));
                 copy_pack(
-                    &candidate(p, dev.folder()).context("파일이 없습니다")?,
+                    &candidate(p, dev.folder()).context(crate::text::file_not_found())?,
                     &stage.0,
                     dev,
                     &cancel,
                 )?;
-                bus.post(UiEvent::Provisioning("음성 인식 검사 중 · 취소".into()));
+                bus.post(UiEvent::Provisioning(
+                    crate::text::testing_recognition_cancel().into(),
+                ));
                 if let Ok(check) = crate::update::verify::ImportCheck::snapshot(base, &stage.0, dev)
                 {
                     checks.push(check);
@@ -303,14 +309,14 @@ impl App {
             };
             ensure!(
                 self.model.values.custom_model.as_ref() != Some(&key),
-                "사용 중인 모델입니다. 다른 모델을 먼저 적용하세요."
+                crate::text::apply_another_model_first()
             );
             let e = catalog::entry(&self.plan.library, &key)?;
             if unsafe {
-                MessageBoxW(
+                message_box(
                     h,
-                    wide(&format!("‘{}’ 모델을 이 PC에서 삭제할까요?", e.name)).as_ptr(),
-                    wide("내 모델 삭제").as_ptr(),
+                    wide(&crate::text::remove_from_this_pc(e.name)).as_ptr(),
+                    wide(crate::text::remove_custom_model()).as_ptr(),
                     MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
                 )
             } == IDYES
@@ -338,7 +344,7 @@ impl App {
         self.plan.cancel = Some(cancel.clone());
         self.model.import_test_failed = false;
         self.model.preparing = true;
-        self.model.gpu_task = "모델 확인 중 · 취소".into();
+        self.model.gpu_task = crate::text::checking_model_cancel().into();
         self.plan.worker = Some(std::thread::spawn(move || {
             let automatic = req.automatic;
             let r = run(req, &models, &base, &bus, cancel).map_err(|e| login_error(e, automatic));
@@ -351,9 +357,7 @@ impl App {
 fn login_error(e: anyhow::Error, automatic: bool) -> anyhow::Error {
     let message = format!("{e:#}");
     if automatic && (message.contains("HTTP 401") || message.contains("HTTP 403")) {
-        anyhow::anyhow!(
-            "{e} 이 PC의 Hugging Face 로그인 정보(토큰)가 이 저장소에 접근할 수 있는지 확인하세요."
-        )
+        anyhow::anyhow!(crate::text::check_that_your_hugging_face_token(&e))
     } else {
         e
     }

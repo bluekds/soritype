@@ -11,16 +11,11 @@ use crate::{
     },
 };
 use std::path::PathBuf;
-pub(super) const RETRY: &str = "GPU 준비 안 됨 · 다시 시도";
-fn offer(d: Device) -> String {
-    offer_for(d, ModelSize::Standard, true)
-}
 pub(super) fn offer_for(d: Device, size: ModelSize, runtime: bool) -> String {
     if size != ModelSize::Standard {
-        return format!(
-            "{} · {} MB 받기",
+        return crate::text::download_mb(
             size.label(),
-            models::pack_for(d, size).file.size.div_ceil(1_000_000)
+            models::pack_for(d, size).file.size.div_ceil(1_000_000),
         );
     }
 
@@ -30,15 +25,14 @@ pub(super) fn offer_for(d: Device, size: ModelSize, runtime: bool) -> String {
         } else {
             0u64
         };
-    format!(
-        "{} 모델{} · 최대 {} MB 받기",
+    crate::text::model_up_to_mb(
         if d == Device::Cuda { "GPU" } else { "CPU" },
         if d == Device::Cuda && runtime {
-            "·런타임"
+            crate::text::runtime()
         } else {
             ""
         },
-        bytes.div_ceil(1_000_000)
+        bytes.div_ceil(1_000_000),
     )
 }
 fn download(
@@ -78,6 +72,8 @@ pub(crate) struct Plan {
     pub managed: bool,
     pub auto: bool,
     pub label: String,
+    initial_offer: Option<Offer>,
+    pub current_offer: Option<Offer>,
     pub cancel: Option<Cancel>,
     pub(super) worker: Option<std::thread::JoinHandle<()>>,
     pub quitting: bool,
@@ -93,6 +89,47 @@ impl Drop for Plan {
     }
 }
 impl Plan {
+    fn set_offer(&mut self, offer: Offer) {
+        self.initial_offer = Some(offer);
+        self.label = offer.to_string()
+    }
+    // Preserve the exact download and consent state when the UI language changes.
+    pub fn switch_language(&mut self, m: &mut SettingsModel) {
+        if !m.values.language.korean()
+            && m.selection == Some(ModelSize::Tiny)
+            && m.discard_selection(&self.label)
+        {
+            self.pending = None;
+            self.confirmed_device = None;
+        }
+        let original = m.gpu_task == self.label;
+        let offer = self.initial_offer.filter(|o| o.to_string() == self.label);
+        let current = self.current_offer.filter(|o| o.to_string() == m.gpu_task);
+        let driver_error = || {
+            self.driver
+                .as_ref()
+                .and_then(|d| d.check().err())
+                .map(|e| e.to_string())
+        };
+        let driver = driver_error().as_ref() == Some(&self.label);
+        crate::text::set(m.values.language);
+        self.label = if let Some(o) = offer {
+            o.to_string()
+        } else if driver {
+            driver_error().unwrap()
+        } else {
+            crate::text::cached(&self.label).into()
+        };
+        if original {
+            m.gpu_task.clone_from(&self.label)
+        } else if let Some(o) = current {
+            m.gpu_task = o.to_string()
+        } else if let Some(size) = m.selection {
+            m.select_size(size, &self.label)
+        } else {
+            m.gpu_task = crate::text::cached(&m.gpu_task).into()
+        }
+    }
     pub fn startup(c: &mut Cli, base: &Path, bus: &Bus, stop: &Cancel) -> Result<Self> {
         let preferred = c.device.clone();
         let library = c.models.clone();
@@ -126,6 +163,8 @@ impl Plan {
             consent: false,
             auto: false,
             label: String::new(),
+            initial_offer: None,
+            current_offer: None,
             cancel: None,
             worker: None,
             quitting: false,
@@ -146,7 +185,7 @@ impl Plan {
             if !cache.verify(&c.models.join(&pack.file.id), &pack.members) {
                 plan.recovery = true;
                 plan.consent = true;
-                plan.label = offer_for(Device::Cpu, plan.size, false);
+                plan.set_offer(Offer::Model(Device::Cpu, plan.size, false));
             }
             let _ = cache.save(&root);
             return Ok(plan);
@@ -192,11 +231,11 @@ impl Plan {
                     .is_ok());
         stop.check()?;
         if want_gpu {
-            bus.post(UiEvent::Provisioning("GPU 확인 중".into()));
+            bus.post(UiEvent::Provisioning(crate::text::checking_gpu().into()));
             let driver = cache.driver();
             plan.driver = Some(driver.clone());
             if gpu::blocked(base, &driver) {
-                plan.label = RETRY.into();
+                plan.label = crate::text::gpu_unavailable_retry().into();
             } else if let Err(e) = driver.check() {
                 plan.label = e.to_string();
             } else if gpu_current || legacy {
@@ -218,14 +257,15 @@ impl Plan {
                             c.runtime = Some(rt.clone());
                             plan.using_gpu = true;
                             if legacy {
-                                plan.label = "이전 모델 사용 중 · 새 모델 받기 (496 MB)".into();
+                                plan.label =
+                                    crate::text::older_model_download_new_model_mb().into();
                                 plan.upgrade = true;
                             }
                         }
                         Err(e) => {
                             stop.check()?;
                             gpu::record(base, &driver, Some(models::status(&e, 6)))?;
-                            plan.label = RETRY.into();
+                            plan.label = crate::text::gpu_unavailable_retry().into();
                         }
                     }
                 } else if cpu {
@@ -237,20 +277,20 @@ impl Plan {
                             plan.using_gpu = true;
                         }
                         Err(e) if e.is::<gpu::Download>() => {
-                            plan.label = e.to_string();
+                            plan.set_offer(Offer::from_error(&e).unwrap());
                             plan.consent = true;
                         }
                         Err(e) => {
                             stop.check()?;
                             gpu::record(base, &driver, Some(models::status(&e, 6)))?;
-                            plan.label = RETRY.into();
+                            plan.label = crate::text::gpu_unavailable_retry().into();
                         }
                     }
                 }
             } else if models::custom(&c.models.join("gpu_int8")) {
-                plan.label = "사용자 GPU 모델 복구 필요".into();
+                plan.label = crate::text::restore_your_gpu_model().into();
             } else {
-                plan.label = offer(Device::Cuda);
+                plan.set_offer(Offer::Model(Device::Cuda, ModelSize::Standard, true));
                 plan.consent = true;
             }
         }
@@ -263,7 +303,7 @@ impl Plan {
         }
         if cache.save(root).is_err() {
             bus.post(UiEvent::Warning(
-                "모델 검증 기록을 저장하지 못했습니다.".into(),
+                crate::text::cannot_save_model_verification().into(),
             ));
         }
         if !plan.using_gpu {
@@ -277,9 +317,11 @@ impl Plan {
                     plan.cpu = true;
                     plan.consent = true;
                     plan.label = if models::custom(&c.models.join("int8")) {
-                        "사용자 모델을 원래 저장소에서 복구하세요".into()
+                        crate::text::restore_the_model_from_its_original().into()
                     } else {
-                        offer(Device::Cpu)
+                        let offer = Offer::Model(Device::Cpu, ModelSize::Standard, true);
+                        plan.initial_offer = Some(offer);
+                        offer.to_string()
                     };
                 }
             }
@@ -328,14 +370,13 @@ impl Plan {
         self.worker = Some(std::thread::spawn(move || {
             let mut last = String::new();
             let mut progress = |id: &str, n: u64, total: u64, _| {
-                let pct = format!(
-                    "{} {}% · 취소",
+                let pct = crate::text::download_progress(
                     if id.ends_with(".whl") {
-                        "GPU 라이브러리"
+                        crate::text::gpu_libraries()
                     } else {
-                        "모델"
+                        crate::text::models()
                     },
-                    n * 100 / total
+                    n * 100 / total,
                 );
                 if last != pct {
                     bus.post(UiEvent::Provisioning(pct.clone()));
@@ -361,18 +402,18 @@ impl Plan {
                     d.check()?;
                 }
                 if upgrade || !models::valid_for(&models, device, size) {
-                    ensure!(!personal, "해당 장치용 내 모델이 없습니다");
+                    ensure!(!personal, crate::text::no_custom_model_for_this_device());
                     ensure!(
                         size != ModelSize::Standard
                             || !models::custom(&models.join(device.folder())),
-                        "사용자 모델은 원래 저장소에서 복구하세요"
+                        crate::text::restore_your_model_from_its_original()
                     );
                     if !consent {
-                        anyhow::bail!(Offer(offer_for(
+                        anyhow::bail!(Offer::Model(
                             device,
                             size,
                             device == Device::Cuda && !gpu::ready(&gpu::target(&base), manifest())
-                        )))
+                        ))
                     }
                     download(&base, &models, device, size, token.clone(), &mut progress)?;
                 } else if personal
@@ -404,11 +445,25 @@ impl Plan {
     }
 }
 
-#[derive(Debug)]
-pub struct Offer(String);
+#[derive(Debug, Clone, Copy)]
+pub enum Offer {
+    Model(Device, ModelSize, bool),
+    Libraries(u64),
+}
+impl Offer {
+    pub fn from_error(e: &anyhow::Error) -> Option<Self> {
+        e.downcast_ref::<Self>().copied().or_else(|| {
+            e.downcast_ref::<gpu::Download>()
+                .map(|d| Self::Libraries(d.0))
+        })
+    }
+}
 impl std::fmt::Display for Offer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        match *self {
+            Self::Model(device, size, runtime) => f.write_str(&offer_for(device, size, runtime)),
+            Self::Libraries(bytes) => gpu::Download(bytes).fmt(f),
+        }
     }
 }
 impl std::error::Error for Offer {}
@@ -536,7 +591,9 @@ fn explicit_personal_device_conflict() -> Result<()> {
         let error = crate::catalog::select_device(&mut c.device, &root).unwrap_err();
         assert!(error.to_string().contains(requested));
         let plan = Plan::startup(&mut c, &tmp.0, &bus, &Cancel::default())?;
-        assert!(plan.recovery && !plan.consent && plan.label.contains("자동 실행"));
+        assert!(
+            plan.recovery && !plan.consent && plan.label.contains(crate::text::start_at_login())
+        );
         assert_eq!(plan.label, error.to_string());
         assert_eq!(c.device.as_deref(), Some(requested));
         std::fs::remove_dir_all(p)?;

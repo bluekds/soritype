@@ -33,6 +33,26 @@ foreach($original in $old,$new,$other,$null) {
 Assert-Sori ((Get-SoriOwnerExe $base 'temp' 'Remove') -eq "$base\soritype.exe") 'uninstaller uses installed app'
 Assert-Sori ((Get-SoriOwnerExe $base 'temp' 'Stop') -eq 'temp\..\soritype.exe') 'installer uses staged app'
 $iss=[IO.File]::ReadAllText("$PSScriptRoot\soritype.iss")
+Assert-Sori ($iss.Contains('LanguageDetectionMethod=uilanguage') -and $iss.Contains('ShowLanguageDialog=no') -and $iss.Contains('UsePreviousLanguage=no') -and $iss.IndexOf('Name: "en"') -lt $iss.IndexOf('Name: "ko"')) 'Windows UI language with English fallback'
+Assert-Sori ($iss.Contains('DestName: "legacy-ko"; Flags: onlyifdoesntexist; Check: UpgradeInstall') -and $iss.Contains('begin Result := Existing and LegacyKorean; end;')) 'preserve Korean on upgrades without settings'
+Assert-Sori ($iss.Contains("RegQueryStringValue(HKCU,UninstallKey,'DisplayVersion',PreviousVersion)") -and $iss.Contains('LegacyKorean := BeforeLanguageSelection(PreviousVersion)') -and $iss.Contains('((Major < 1) or ((Major = 1) and (Minor < 10)))')) 'known versions before 1.10'
+Assert-Sori ($iss.Contains('LegacyKorean := Existing;') -and $iss.Contains('Result := (Major < 0) or (Minor < 0) or') -and $iss.Contains('if Sep < 2 then exit;')) 'unknown installed version keeps Korean'
+Assert-Sori ($iss.Contains('if (Dots < 1) or (Dots > 3) then exit;') -and $iss.Contains("if (V[I] < '0') or (V[I] > '9') then exit;")) 'validate all version components'
+function Test-SoriLegacyVersion([string]$VersionText) {
+    if ($VersionText -notmatch '^[0-9]+(\.[0-9]+){1,3}$') {return $true}
+    $parts=$VersionText.Split('.')
+    return ([int]$parts[0] -lt 1 -or ([int]$parts[0] -eq 1 -and [int]$parts[1] -lt 10))
+}
+foreach($invalid in $null,'','v1.9.0','nonsense','1.bad.0','1.10.bad'){
+    Assert-Sori (Test-SoriLegacyVersion $invalid) 'invalid previous version uses Korean'
+}
+Assert-Sori ($iss.Contains('Type: files; Name: "{app}\legacy-ko"') -and [IO.File]::ReadAllText("$PSScriptRoot\runtime\setup.ps1").Contains('[IO.File]::Delete("$base\legacy-ko")')) 'uninstall cleans the language marker'
+foreach($v in '0.9.0','1.8.0','1.9.9','1.10.0','1.11.1','2.0.0'){
+    $legacy=Test-SoriLegacyVersion $v
+    Assert-Sori ($legacy -eq ([version]$v -lt [version]'1.10.0')) "language marker $v"
+}
+Assert-Sori ($iss.Contains("LinkName = 'soritype 받아쓰기.lnk';") -and $iss.Contains('UninstallDisplayName=soritype 받아쓰기') -and [regex]::Matches($iss,'LinkName = ').Count -eq 1) 'shared link and uninstall names'
+foreach($key in 'StartAtLogin','DesktopLink','ConfirmUninstall'){foreach($lang in 'ko','en'){Assert-Sori ($iss.Contains("$lang.$key=")) "missing $lang.$key"}}
 Assert-Sori ($iss -match '(?s)ssPostInstall.+?PostFailed := True;.+?Restore\(Relaunch\);\s+if not Broken then SuppressibleMsgBox\(PostFailureText,[^;]+;\s+exit;' -and $iss.Contains('if PostFailed then Result := 5;')) 'post-install failure restores, reports and fails'
 Assert-Sori ($iss -match '(?s)PageID=wpFinished.+?PostFailed then begin\s+LaunchBox.Visible := False;.+?FinishedLabel.Caption := PostFailureText;') 'failure page'
 Assert-Sori ($iss -match 'PostFailed := True;\s+Restore\(True\);') 'ready rollback fails'
@@ -237,7 +257,7 @@ try {
     Assert-Sori ($iss.Contains('if Installing and Existing then BackupRust(False)') -and $iss.Contains('if CurStep=ssInstall then Installing := True')) 'rollback before switch'
     Assert-Sori ($iss.Contains('CheckSpace(True)') -and $iss.Contains("if Result='' then CheckSpace(False)")) 'space gates'
     Assert-Sori ($iss.Contains('WriteSupport;') -and !$iss.Contains("Helper(Root+'\runtime\setup.ps1'")) 'independent uninstaller'
-    Assert-Sori ($iss.Contains('x64os or arm64') -and $iss.Contains("if IsArm64 then Src := 'arm64-'") -and $iss.Contains("if not IsArm64 then DevicePage.Add('NVIDIA") -and $iss.Contains("if not IsArm64 and HasRust")) 'ARM64 native extraction and CPU-only selection'
+    Assert-Sori ($iss.Contains('x64os or arm64') -and $iss.Contains("if IsArm64 then Src := 'arm64-'") -and $iss.Contains("if not IsArm64 then DevicePage.Add(LocalText('NVIDIA") -and $iss.Contains("if not IsArm64 and HasRust")) 'ARM64 native extraction and CPU-only selection'
     Assert-Sori ($iss.Contains("RetryIO('move',ExpandConstant") -and $iss.Contains("RetryIO('move',Temp,Work)") -and !$iss.Contains('if not Probed then ExtractNative')) 'retry temporary extraction'
     Assert-Sori ($iss.Contains('Result := Existing and ((PageID=DevicePage.ID)') -and $iss.Contains('인터넷 연결이 필요합니다.')) 'ARM CPU download notice'
     Assert-Sori ($iss.Contains('TestModels := ExistingModels;') -and $iss.Contains('if Existing then Models := TestModels;') -and $iss.Contains(' -Action Test -Models ')) 'self-test migrated model'

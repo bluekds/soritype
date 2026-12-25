@@ -21,7 +21,7 @@ import onnxruntime as ort
 ort.set_default_logger_severity(3)  # errors only (hide the harmless "Memcpy nodes added" CUDA warning)
 
 SR = 16000
-PROMPT = [13764, 7, 4, 5, 221, 110]  # ▁ <|startofcontext|> <|startoftranscript|> <|pnc|> <|clean|> <|ko|>
+PROMPT = [13764, 7, 4, 5, 221, 110]  # ▁ <|startofcontext|> <|startoftranscript|> <|pnc|> <|verbatim|> <|ko|>
 EOS = 3
 N_FFT, HOP, WIN = 512, 160, 400
 MAX_CHUNK_S, SEARCH_S = 30.0, 5.0

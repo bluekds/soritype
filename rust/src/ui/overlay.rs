@@ -4,7 +4,7 @@ pub(super) struct Overlay {
     bitmap: HBITMAP,
     dc: HDC,
     size: (i32, i32),
-    font: Option<(i32, Font)>,
+    font: Option<((i32, bool), Font)>,
     shown: Option<(i32, i32, i32, i32, bool)>,
 }
 pub(super) const STYLE: u32 =
@@ -50,21 +50,20 @@ impl Overlay {
             let (monitor, dpi) = primary()?;
             let screen = monitor.rcMonitor;
             let px = |v| v * dpi / 96;
-            if self.font.as_ref().is_none_or(|(n, _)| *n != dpi) {
-                self.font = Some((dpi, Font::new(11, dpi)?));
+            let key = (dpi, crate::text::ko());
+            if self.font.as_ref().is_none_or(|(n, _)| *n != key) {
+                self.shown = None;
+                self.font = Some((key, Font::new(11, dpi)?));
             }
             let font = &self.font.as_ref().unwrap().1;
             let sw = screen.right - screen.left;
             let sh = screen.bottom;
             let text = if d.bar.is_some() {
-                format!(
-                    "듣는 중  00.0s{}",
-                    d.text.split_once("s").map_or("", |x| x.1)
-                )
+                &d.bar_width_text
             } else {
-                d.text.clone()
+                &d.text
             };
-            let w = (extent(h, font, &text, sw, false).right
+            let w = (extent(h, font, text, sw, false).right
                 + px(42 + if d.bar.is_some() { 110 } else { 20 }))
             .clamp(px(300), sw.max(px(300)));
             let height = px(46).max(extent(h, font, "한글", sw, false).bottom + px(22));

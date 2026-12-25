@@ -21,7 +21,12 @@ TIMES = ((22, 56, 61, 69), (93, 139, 144, 152))
 BLUE, INK, GRAY = "#3D66EA", "#17253D", "#536481"
 BG, WHITE, GREEN = "#F4F6FA", "#FFFFFF", "#4CC38A"
 WORDS = ("내일 회의는 3시로 옮길게요", "자료는 메일로 보내 드릴게요")
+EN_WORDS = ("The meeting is now at 3 PM", "I will email you the slides")
 FONT = (r"C:\Windows\Fonts\malgun.ttf", r"C:\Windows\Fonts\malgunbd.ttf")
+
+
+EN = False
+SEGOE = (r"C:\Windows\Fonts\segoeui.ttf", r"C:\Windows\Fonts\segoeuib.ttf")
 
 
 def ease(t, start, end):
@@ -34,8 +39,8 @@ def px(*values):
 
 
 @lru_cache(None)
-def font(size, bold):
-    return ImageFont.truetype(FONT[bold], size*S)
+def font(size, bold, latin=False):
+    return ImageFont.truetype((SEGOE if latin else FONT)[bold], size*S)
 
 
 class Layer:
@@ -47,7 +52,7 @@ class Layer:
         self.d.rounded_rectangle(px(*rect), round(radius*S), fill, edge, round(width*S))
 
     def label(self, x, y, text, size, color=INK, bold=False, center=False):
-        f = font(size, bold)
+        f = font(size, bold, EN)
         w = f.getlength(text)/S
         # Use a common baseline even when the digits or words change.
         self.d.text(px(x-w/2 if center else x, y+size*.36), text, color, f, anchor="ls")
@@ -82,17 +87,17 @@ def editor():
     a.box((left+24, 81, left+39, 99), 3, "#EEF3FF", BLUE, 1.6)
     for y, w in [(87, 7), (92, 5)]:
         a.box((left+28, y, left+28+w, y+1.5), .75, BLUE)
-    a.label(left+49, 90, "메모", 16, GRAY, True)
+    a.label(left+49, 90, ("Notes" if EN else "메모"), 16, GRAY, True)
     for x in (right-48, right-39, right-30):
         a.box((x-2, 88, x+2, 92), 2, "#93A1B9")
-    a.label(left+30, 145, "회의 메모", 23, INK, True)
+    a.label(left+30, 145, ("Meeting notes" if EN else "회의 메모"), 23, INK, True)
     return a.im
 
 
 def controls(t, mode):
     a = Layer()
-    title = ("길게 누르고 말하기: 오른쪽 Ctrl", "한 번 눌러 켜고 끄기: 오른쪽 Ctrl + Win")[mode]
-    x = CENTER - (font(20, True).getlength(title)/S+38)/2
+    title = (("Hold to talk: Right Ctrl", "Toggle on and off: Right Ctrl + Win") if EN else ("길게 누르고 말하기: 오른쪽 Ctrl", "한 번 눌러 켜고 끄기: 오른쪽 Ctrl + Win"))[mode]
+    x = CENTER - (font(20, True, EN).getlength(title)/S+38)/2
     a.box((x, 27, x+26, 53), 13, BLUE)
     a.label(x+13, 39.5, str(mode+1), 16, WHITE, True, True)
     a.label(x+38, 40, title, 20, INK, True)
@@ -110,7 +115,7 @@ def controls(t, mode):
             face.box((x, y, x+w, y+50), 10, BLUE if pressed else WHITE,
                      BLUE if pressed else "#BAC8DE")
             if ctrl:
-                face.label(x+36, y+25, "오른쪽", 16, WHITE if pressed else GRAY, True, True)
+                face.label(x+36, y+25, ("Right" if EN else "오른쪽"), 16, WHITE if pressed else GRAY, True, True)
             face.label(x+w-33, y+24, "Ctrl" if ctrl else "Win", 19,
                        WHITE if pressed else INK, True, True)
             if pressed:
@@ -133,10 +138,12 @@ def speech(elapsed, mode):
     a.d.ellipse(px(700, 210, 716, 226), WHITE)
     a.box((693, 229, 723, 241), 6, WHITE)
     # Reveal whole words at full contrast, keeping the opening quote stationary.
-    starts = (.2, .92, 1.84, 2.36) if mode else (.2, .63, 1.27, 1.83)
+    starts = (.2, .52, .92, 1.41, 1.78, 2.36) if mode else (.2, .47, .86, 1.08, 1.35, 1.62, 1.86)
+    if not EN:
+        starts = (.2, .92, 1.84, 2.36) if mode else (.2, .63, 1.27, 1.83)
     phrase = " ".join(w for w, start in zip(WORDS[mode].split(), starts) if elapsed >= start)
     if phrase:
-        x = 600-font(19, True).getlength(f"“{WORDS[mode]}”")/(2*S)
+        x = 600-font(19, True, EN).getlength(f"“{WORDS[mode]}”")/(2*S)
         a.label(x, 155, f"“{phrase}”", 19, "#1F2937", True)
     return a
 
@@ -153,11 +160,16 @@ def status(a, i, mode):
 
     size = 17
     def width(text):
-        return font(size, False).getlength(text)/S
+        return font(size, False, EN).getlength(text)/S
 
-    busy, done = "받아쓰는 중…", "입력했습니다"
-    msg = f"듣는 중  {dt:.1f}s"
-    hint = "  · 오른쪽 Ctrl + Win 다시 누르면 끝" if mode else ""
+    if EN:
+        busy, done = "Transcribing…", "Text inserted"
+        msg = f"Listening  {dt:4.1f}s"
+        hint = "  · Press Right Ctrl + Win to stop" if mode else ""
+    else:
+        busy, done = "받아쓰는 중…", "입력했습니다"
+        msg = f"듣는 중  {dt:.1f}s"
+        hint = "  · 오른쪽 Ctrl + Win 다시 누르면 끝" if mode else ""
     # Retract the meter and shortcut as the speech fades. Keep the timer
     # readable until the compact pill is ready for the transcription label.
     shrink = ease(i, stop, transcribe)
@@ -194,10 +206,10 @@ def end_card():
     a = Layer(BG)
     with Image.open(ROOT.parent/"tray_idle.png") as icon:
         a.im.alpha_composite(icon.convert("RGBA").resize(px(64, 64), Image.Resampling.LANCZOS), px(368, 96))
-    a.label(400, 195, "soritype", 45, INK, True, True)
-    a.label(400, 263, "말하면, 커서 자리에 글이 들어갑니다.", 24, INK, True, True)
-    line = "인터넷 없이, 내 PC 안에서"
-    x = 400-(font(18, True).getlength(line)/S+26)/2
+    a.label(400, 195, ("SoriType" if EN else "soritype"), 45, INK, True, True)
+    a.label(400, 263, ("Speak, and the text appears at your cursor." if EN else "말하면, 커서 자리에 글이 들어갑니다."), 24, INK, True, True)
+    line = ("Offline, on your PC" if EN else "인터넷 없이, 내 PC 안에서")
+    x = 400-(font(18, True, EN).getlength(line)/S+26)/2
     a.d.arc(px(x+3, 302, x+13, 315), 180, 360, BLUE, 2*S)
     a.box((x, 309, x+16, 321), 3, BLUE)
     a.box((x+7, 313, x+9, 317), 1, WHITE)
@@ -249,13 +261,18 @@ def frame(i):
 
 
 def main():
-    global FONT
+    global FONT, EN, WORDS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ffmpeg", default=os.getenv("FFMPEG") or
                         (r"C:\bin\ffmpeg.exe" if Path(r"C:\bin\ffmpeg.exe").exists() else "ffmpeg"))
     parser.add_argument("--font", default=FONT[0])
     parser.add_argument("--bold", default=FONT[1])
+    parser.add_argument("--lang", choices=("ko", "en"), default="ko")
     args = parser.parse_args()
+    EN = args.lang == "en"
+    if EN:
+        WORDS = EN_WORDS
+    suffix = "-en" if EN else ""
     FONT = (args.font, args.bold)
     folder = ROOT/"_frames"
     folder.mkdir()
@@ -264,12 +281,12 @@ def main():
             im = frame(i)
             im.save(folder/f"{i:03}.png", compress_level=1)
             if i == 153:
-                im.save(ROOT/"poster.png")
+                im.save(ROOT/f"poster{suffix}.png")
         base = [args.ffmpeg, "-v", "error", "-y", "-framerate", str(FPS), "-i", str(folder/"%03d.png")]
         palette = str(folder/"palette.png")
         subprocess.run(base+["-vf", "palettegen=stats_mode=full", "-frames:v", "1", palette], check=True)
         subprocess.run(base+["-i", palette, "-lavfi", "paletteuse=dither=none:diff_mode=rectangle",
-                             "-loop", "0", str(ROOT/"demo.gif")], check=True)
+                             "-loop", "0", str(ROOT/f"demo{suffix}.gif")], check=True)
     finally:
         shutil.rmtree(folder)
 

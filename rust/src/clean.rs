@@ -48,6 +48,7 @@ struct Rules {
     words: HashSet<String>,
     phrases: Vec<String>,
     pattern: Option<Regex>,
+    deletions: Vec<String>,
 }
 impl Rules {
     fn parse(s: &str) -> Option<Self> {
@@ -76,6 +77,8 @@ impl Rules {
             }
         }
         r.phrases.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        r.deletions = r.words.iter().chain(&r.phrases).cloned().collect();
+        r.deletions.sort_by_key(|s| std::cmp::Reverse(s.len()));
         if !r.subs.is_empty() {
             let mut keys = r.subs.keys().collect::<Vec<_>>();
             keys.sort_by_key(|s| std::cmp::Reverse(s.len()));
@@ -116,7 +119,73 @@ impl Rules {
         }
         out
     }
+    fn international(&self, s: &str, fillers: bool, unsegmented: bool) -> String {
+        let boundary =
+            |c: char| c.is_whitespace() || PUNCT.contains(c) || "、。？！，；：¡¿«»،؛؟".contains(c);
+        let mut out = String::new();
+        let mut rest = s;
+        while let Some(c) = rest.chars().next() {
+            if fillers
+                && (unsegmented
+                    || s[..s.len() - rest.len()]
+                        .chars()
+                        .next_back()
+                        .is_none_or(boundary))
+                && let Some(after) = self.deletions.iter().find_map(|p| {
+                    rest.strip_prefix(p)
+                        .filter(|tail| unsegmented || tail.chars().next().is_none_or(boundary))
+                })
+            {
+                const COMMA: &str = ",、，،";
+                const END: &str = ".?!。？！؟…";
+                let comma = |c: char| COMMA.contains(c);
+                let end = |c: char| END.contains(c);
+                let punct = |c: char| boundary(c) && !c.is_whitespace();
+                let tail = after.trim_start();
+                let left = out.trim_end();
+                let mut keep = left.len();
+                rest = after;
+                let before_comma = |c: char| punct(c) || ":;\"'‘’“”「『([{（［【〈《".contains(c);
+                if tail.starts_with(comma) && (left.is_empty() || left.ends_with(before_comma)) {
+                    rest = tail.trim_start_matches(comma);
+                } else if tail.starts_with(end) {
+                    let suffix = tail.trim_start_matches(end);
+                    // A separated token can begin with punctuation, as in .NET or .5.
+                    if after.len() == tail.len() || !suffix.starts_with(char::is_alphanumeric) {
+                        let prev = left.trim_end_matches(comma);
+                        keep = prev.len();
+                        if prev.is_empty() || prev.ends_with(end) {
+                            rest = suffix;
+                        }
+                    }
+                }
+                // Only fold whitespace touching the removed span.
+                if keep < left.len() || rest.starts_with(punct) || rest.trim_start().is_empty() {
+                    out.truncate(keep);
+                }
+                if out.is_empty()
+                    || out.ends_with(char::is_whitespace)
+                    || out.ends_with(['¡', '¿', '«'])
+                {
+                    rest = rest.trim_start();
+                }
+                continue;
+            }
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+        if let Some(re) = &self.pattern {
+            return re
+                .replace_all(&out, |m: &regex::Captures| &self.subs[&m[0]])
+                .into_owned();
+        }
+        out
+    }
+    #[cfg(test)]
     fn apply(&self, s: &str, fillers: bool) -> String {
+        self.korean(s, fillers)
+    }
+    fn korean(&self, s: &str, fillers: bool) -> String {
         let mut s = normalize(s);
         if fillers && !self.phrases.is_empty() {
             s = self.drop_phrases(&s)
@@ -161,6 +230,89 @@ impl Rules {
     }
 }
 
+#[test]
+fn deletion_punctuation() {
+    let r = Rules::parse("um =>\nUm =>\nyou know =>\nえーと =>\n那个 =>").unwrap();
+    for (input, want) in [
+        ("Well, um, I think so.", "Well, I think so."),
+        ("Um .NET is good.", ".NET is good."),
+        ("I use it. um .NET is good.", "I use it. .NET is good."),
+        ("It costs. um .5 dollars", "It costs. .5 dollars"),
+        ("um...okay", "okay"),
+        ("He said: um, yes", "He said: yes"),
+        ("Wait; um, yes", "Wait; yes"),
+        ("\"Hello,\" um, she said", "\"Hello,\" she said"),
+        ("Wait;um, yes", "Wait;um, yes"),
+        ("um, hello", "hello"),
+        ("um.", ""),
+        ("Hello. um. Bye.", "Hello. Bye."),
+        ("It is good, you know.", "It is good."),
+        ("Is it, you know, good?", "Is it, good?"),
+        ("um, um, hello", "hello"),
+        ("Hello... um... Bye.", "Hello... Bye."),
+        ("Yes, um...", "Yes..."),
+        ("¿um, bien?", "¿bien?"),
+        ("¡um, hola!", "¡hola!"),
+        ("«um, hello»", "«hello»"),
+        ("Salut ! um. Bye.", "Salut ! Bye."),
+        ("Salut ! ...", "Salut ! ..."),
+    ] {
+        assert_eq!(r.international(input, true, false), want, "{input}");
+    }
+    for (opening, closing) in [("「", "」"), ("『", "』"), ("(", ")"), ("[", "]")] {
+        assert_eq!(
+            r.international(&format!("{opening}えーと、はい{closing}"), true, true),
+            format!("{opening}はい{closing}")
+        );
+    }
+    for p in ",、，،.?!。？！؟…".chars() {
+        assert_eq!(
+            r.international(&format!("a{p}um{p}b"), true, false),
+            format!("a{p}b")
+        );
+    }
+    assert_eq!(
+        r.international("えーと、今日は会議です。", true, true),
+        "今日は会議です。"
+    );
+    assert_eq!(
+        r.international("我们，那个，明天开会", true, true),
+        "我们，明天开会"
+    );
+}
+#[test]
+fn dictation_rules() {
+    let rules = Rules::parse("acme => ACME\nactually =>\nyou know =>").unwrap();
+    let other = Rules::parse("ええ =>\n那个 =>\num =>\nyou know =>").unwrap();
+    assert_eq!(
+        other.international("Salut ! Ça va ?", true, false),
+        "Salut ! Ça va ?"
+    );
+    assert_eq!(
+        other.international("東京ええです。", true, true),
+        "東京です。"
+    );
+    assert_eq!(other.international("我那个说", true, true), "我说");
+    assert_eq!(other.international("我那个说", false, true), "我那个说");
+    assert_eq!(
+        other.international("a um b you know c", true, false),
+        "a b c"
+    );
+    assert_eq!(other.international("Salut um !", true, false), "Salut !");
+    for p in "；：¡¿«»؛".chars() {
+        assert_eq!(
+            other.international(&format!("a{p}um{p}b"), true, false),
+            format!("a{p}{p}b")
+        );
+    }
+    let s = "어어 그 그 actually you know acme";
+    assert_eq!(rules.international(s, true, false), "어어 그 그 ACME");
+    assert_eq!(
+        rules.international(s, false, false),
+        "어어 그 그 actually you know ACME"
+    );
+    assert_eq!(rules.korean(s, true), "그 ACME");
+}
 #[derive(Default)]
 pub struct Cleaner {
     path: Option<PathBuf>,
@@ -200,7 +352,21 @@ impl Cleaner {
     }
     pub fn clean(&mut self, text: &str, fillers: bool) -> String {
         self.reload();
-        self.rules.apply(text, fillers)
+        self.rules.korean(text, fillers)
+    }
+    pub fn localized(
+        &mut self,
+        text: &str,
+        fillers: bool,
+        language: crate::language::Language,
+    ) -> String {
+        self.reload();
+        if language.korean() {
+            self.rules.korean(text, fillers)
+        } else {
+            self.rules
+                .international(text, fillers, language.separator().is_empty())
+        }
     }
 }
 

@@ -68,7 +68,9 @@ fn unused_id(models: &Path, mut key: u128) -> Result<String> {
         if !root(models, Some(&id)).try_exists()? {
             return Ok(id);
         }
-        key = key.checked_add(1).context("모델 ID 부족")?;
+        key = key
+            .checked_add(1)
+            .context(crate::text::no_model_ids_available())?;
     }
 }
 #[test]
@@ -87,7 +89,7 @@ pub fn create(models: &Path, name: &str, source: String) -> Result<Entry> {
         .take(20)
         .collect();
     if base.is_empty() {
-        base = "내 모델".into()
+        base = crate::text::my_model().into()
     }
     let entries = list(models);
     let name = (1..1000)
@@ -99,14 +101,14 @@ pub fn create(models: &Path, name: &str, source: String) -> Result<Entry> {
             }
         })
         .find(|n| entries.iter().all(|e| &e.name != n))
-        .context("이름 중복")?;
+        .context(crate::text::name_already_in_use())?;
     let id = unused_id(models, next_key()?)?;
     Ok(Entry { id, name, source })
 }
 pub fn remove(models: &Path, id: &str, current: Option<&str>) -> Result<()> {
     ensure!(
         Some(id) != current,
-        "사용 중인 모델입니다. 먼저 다른 모델을 적용하세요."
+        crate::text::apply_another_model_before_removing_this()
     );
     entry(models, id)?;
     let stage = Stage::new(&models.join("custom"))?;
@@ -163,7 +165,8 @@ fn publish(src: &Path, job: &Move) -> Result<()> {
     let temp = Stage::new(src)?;
     let file = temp.0.join("plan");
     fs::write(&file, serde_json::to_vec(job)?)?;
-    move_pack(&file, &src.join(".migration.json")).context("이전 기록을 저장할 수 없습니다")
+    move_pack(&file, &src.join(".migration.json"))
+        .context(crate::text::cannot_save_migration_history())
 }
 fn resume(models: &Path, src: &Path, settings: &Path, prefer_cpu: bool) -> Result<()> {
     let journal = src.join(".migration.json");
@@ -199,7 +202,7 @@ fn resume(models: &Path, src: &Path, settings: &Path, prefer_cpu: bool) -> Resul
                     job.packs.retain(|id| id != &pack);
                     return Ok(());
                 }
-                regular(&marker).context("SOURCE.txt 확인 실패")?;
+                regular(&marker).context(crate::text::cannot_verify_source_txt())?;
                 if !dest.try_exists()? {
                     let stage = Stage::new(&models.join("custom"))?;
                     init(models, &stage.0, &e)?;
@@ -227,7 +230,7 @@ fn resume(models: &Path, src: &Path, settings: &Path, prefer_cpu: bool) -> Resul
             }
             Ok(())
         })()
-        .with_context(|| format!("{pack} 팩 이전 실패"));
+        .with_context(|| crate::text::cannot_migrate(&pack));
         if let Err(err) = result
             && (failure.is_none() || err.is::<Unsaved>())
         {
@@ -260,7 +263,7 @@ fn migrate_from(models: &Path, src: &Path, settings: &Path, prefer_cpu: bool) ->
         if !marker.try_exists()? {
             continue;
         }
-        let s = source(&marker).with_context(|| format!("{pack} SOURCE.txt 읽기 실패"))?;
+        let s = source(&marker).with_context(|| crate::text::cannot_read_source_txt_for(pack))?;
         if let Some((_, packs)) = groups.iter_mut().find(|g| g.0 == s) {
             packs.push(pack.into())
         } else {
@@ -268,7 +271,7 @@ fn migrate_from(models: &Path, src: &Path, settings: &Path, prefer_cpu: bool) ->
         }
     }
     for (s, packs) in groups {
-        let name = s.split_once(" @ ").map_or("내 모델", |x| x.1);
+        let name = s.split_once(" @ ").map_or(crate::text::my_model(), |x| x.1);
         let job = Move {
             selected: false,
             prefer_cpu: Some(prefer_cpu),
@@ -284,7 +287,7 @@ fn migrate_from(models: &Path, src: &Path, settings: &Path, prefer_cpu: bool) ->
 struct Unsaved(String);
 impl std::fmt::Display for Unsaved {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("선택한 개인 모델 설정을 저장할 수 없습니다")
+        f.write_str(crate::text::cannot_save_custom_model_selection())
     }
 }
 pub fn startup(c: &mut crate::config::Cli, base: &Path) -> Result<()> {
@@ -345,7 +348,7 @@ fn startup_with(c: &mut crate::config::Cli, cpu: bool) -> Result<()> {
             c.custom_model = Some(id.clone());
             c.model_size = Some(ModelSize::Standard);
         }
-        anyhow::anyhow!("개인 모델 이전 실패: {e:#}")
+        anyhow::anyhow!(crate::text::cannot_migrate_custom_model(&e))
     })
 }
 pub fn migrate(models: &Path, settings: &Path, prefer_cpu: bool) -> Result<()> {
@@ -357,7 +360,7 @@ pub fn migrate(models: &Path, settings: &Path, prefer_cpu: bool) -> Result<()> {
     crate::update::archive::recover(&models.join("custom"), &[])?;
     let mut errors = Vec::new();
     if let Err(e) = migrate_from(models, models, settings, prefer_cpu) {
-        errors.push(e.context("기존 모델 등록 실패"));
+        errors.push(e.context(crate::text::cannot_register_existing_model()));
     }
     let mut pending: Vec<_> = fs::read_dir(models)?
         .flatten()
@@ -379,7 +382,7 @@ pub fn migrate(models: &Path, settings: &Path, prefer_cpu: bool) -> Result<()> {
             Ok(()) => {
                 let _ = fs::remove_dir(src);
             }
-            Err(e) => errors.push(e.context("대기 중인 모델 등록 실패")),
+            Err(e) => errors.push(e.context(crate::text::cannot_register_pending_model())),
         }
     }
     // Keep the typed settings error for startup_with.
@@ -403,19 +406,13 @@ pub fn devices(dir: &Path) -> (bool, bool) {
 pub(crate) fn select_device(device: &mut Option<String>, dir: &Path) -> Result<()> {
     let (cpu, gpu) = devices(dir);
     match device.as_deref() {
-        Some("cuda") => ensure!(
-            gpu,
-            "--device cuda에 맞는 내 모델 GPU 팩이 없거나 CUDA를 지원하지 않습니다. 바로 가기나 자동 실행의 --device 설정을 확인하거나 다른 모델을 선택하세요."
-        ),
-        Some("cpu" | "dml") => ensure!(
-            cpu,
-            "--device cpu에 맞는 내 모델 CPU 팩이 없습니다. 바로 가기나 자동 실행의 --device 설정을 확인하거나 다른 모델을 선택하세요."
-        ),
+        Some("cuda") => ensure!(gpu, crate::text::no_compatible_cuda_pack_check_device()),
+        Some("cpu" | "dml") => ensure!(cpu, crate::text::no_cpu_pack_check_device_or()),
         None => match (cpu, gpu) {
             (true, false) => *device = Some("cpu".into()),
             (false, true) => *device = Some("cuda".into()),
             (false, false) => {
-                anyhow::bail!("사용할 수 있는 내 모델 팩이 없습니다. 다른 모델을 선택하세요.")
+                anyhow::bail!(crate::text::no_usable_custom_pack_select_another())
             }
             _ => {}
         },

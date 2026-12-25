@@ -13,6 +13,7 @@ use ort::{
 };
 use std::path::Path;
 
+// ▁ <|startofcontext|> <|startoftranscript|> <|pnc|> <|verbatim|> <|ko|>
 pub const PROMPT: [i64; 6] = [13764, 7, 4, 5, 221, 110];
 pub struct Cohere {
     enc: Session,
@@ -163,6 +164,20 @@ impl Engine {
             Self::Moonshine(_) => Device::Cpu,
         }
     }
+    pub fn dictate(
+        &mut self,
+        x: &[f32],
+        language: crate::language::Language,
+        clean: bool,
+    ) -> Result<String> {
+        match self {
+            Self::Cohere(e) => e.dictate(x, language, clean),
+            Self::Moonshine(e) => {
+                anyhow::ensure!(language.korean(), crate::text::tiny_language_error());
+                e.transcribe(x)
+            }
+        }
+    }
     pub fn transcribe(&mut self, x: &[f32]) -> Result<String> {
         match self {
             Self::Cohere(e) => e.transcribe(x),
@@ -288,13 +303,16 @@ impl Cohere {
         })
     }
     pub fn decode(&mut self, features: &[f32], limit: usize) -> Result<Vec<usize>> {
-        self.decode_until(features, limit, features.len() > 1000 * 128, || false)
+        self.decode_until(features, limit, features.len() > 1000 * 128, PROMPT, || {
+            false
+        })
     }
     fn decode_until(
         &mut self,
         features: &[f32],
         limit: usize,
         shrink: bool,
+        prompt: [i64; 6],
         stop: impl Fn() -> bool,
     ) -> Result<Vec<usize>> {
         ensure!(
@@ -362,7 +380,7 @@ impl Cohere {
         }
         let mut io = self.dec.create_binding()?;
         let mut tokens = Vec::with_capacity(limit.min(376));
-        let mut ids = PROMPT.to_vec();
+        let mut ids = prompt.to_vec();
         for n in &self.cross {
             io.bind_input(n, &cross[n.as_str()])?;
         }
@@ -406,10 +424,14 @@ impl Cohere {
         Ok(tokens)
     }
     pub fn token_ids(&mut self, x: &[f32]) -> Result<Vec<usize>> {
+        self.tokens(x, PROMPT)
+    }
+    fn tokens(&mut self, x: &[f32], prompt: [i64; 6]) -> Result<Vec<usize>> {
         self.decode_until(
             &self.mel.features(x),
             Self::limit(x.len()),
             x.len() > 10 * crate::dsp::SR,
+            prompt,
             || false,
         )
     }
@@ -417,29 +439,40 @@ impl Cohere {
         (n as f64 / 16000. * 12.) as usize + 16
     }
     pub fn text(&self, parts: &[Vec<usize>]) -> Result<String> {
+        self.join_text(parts, Default::default())
+    }
+    fn join_text(
+        &self,
+        parts: &[Vec<usize>],
+        language: crate::language::Language,
+    ) -> Result<String> {
         let strings = parts
             .iter()
             .map(|v| detok(&self.vocab, v))
             .collect::<Result<Vec<_>>>()?;
-        Ok(strings
-            .iter()
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" "))
+        Ok(join_segments(&strings, language))
     }
+
     pub fn transcribe(&mut self, x: &[f32]) -> Result<String> {
+        self.dictate(x, Default::default(), false)
+    }
+    fn dictate(
+        &mut self,
+        x: &[f32],
+        language: crate::language::Language,
+        clean: bool,
+    ) -> Result<String> {
         let ids = split(x)
             .iter()
-            .map(|c| self.token_ids(c))
+            .map(|c| self.tokens(c, language.prompt(clean)))
             .collect::<Result<Vec<_>>>()?;
-        self.text(&ids)
+        self.join_text(&ids, language)
     }
     pub fn keep_warm(&mut self) -> Result<()> {
         self.warm_until(|| false)
     }
     pub fn warm_until(&mut self, stop: impl Fn() -> bool) -> Result<()> {
-        self.decode_until(&self.mel.features(&[0.; 1600]), 4, false, stop)?;
+        self.decode_until(&self.mel.features(&[0.; 1600]), 4, false, PROMPT, stop)?;
         Ok(())
     }
 }
@@ -472,4 +505,30 @@ fn nested_graph_pair_is_atomic() -> Result<()> {
     std::fs::write(dir.join("decoder_model_merged.onnx"), [])?;
     assert_eq!(moonshine_path(dir), Some(dir.clone()));
     Ok(())
+}
+
+fn join_segments(strings: &[String], language: crate::language::Language) -> String {
+    strings
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(language.separator())
+}
+#[test]
+fn segment_spacing() {
+    for (code, want) in [
+        ("ja", "日本語"),
+        ("zh", "日本語"),
+        ("en", "日本 語"),
+        ("ko", "日本 語"),
+    ] {
+        assert_eq!(
+            join_segments(
+                &[" 日本 ".into(), "".into(), " 語 ".into()],
+                crate::language::Language::parse(code).unwrap()
+            ),
+            want
+        )
+    }
 }

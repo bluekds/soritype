@@ -25,17 +25,18 @@ pub struct Release {
     pub file: FileSpec,
 }
 pub fn select(bytes: &[u8], current: &str) -> Result<Option<Release>> {
-    let current = parse(current).context("지금 버전을 알 수 없습니다")?;
-    let list: Value = serde_json::from_slice(bytes).context("GitHub 응답 오류")?;
+    let current = parse(current).context(crate::text::unknown_installed_version())?;
+    let list: Value =
+        serde_json::from_slice(bytes).context(crate::text::invalid_github_response())?;
     let (v, r) = list
         .as_array()
-        .context("GitHub 목록 오류")?
+        .context(crate::text::invalid_github_list())?
         .iter()
         .filter(|r| r["draft"] == false && r["prerelease"] == false)
         .filter_map(|r| Some((parse(r["tag_name"].as_str()?)?, r)))
         .rev()
         .max_by_key(|p| p.0)
-        .context("앱 릴리스를 찾지 못했습니다")?;
+        .context(crate::text::no_app_release_found())?;
     if v <= current {
         return Ok(None);
     }
@@ -44,18 +45,18 @@ pub fn select(bytes: &[u8], current: &str) -> Result<Option<Release>> {
     let asset = r["assets"]
         .as_array()
         .and_then(|a| a.iter().find(|x| x["name"] == id))
-        .with_context(|| format!("새 버전 {version} 의 업데이트 파일이 아직 없습니다"))?;
+        .with_context(|| crate::text::UpdateDetail::Package(version.clone()))?;
     let url = asset["browser_download_url"].as_str().unwrap_or("");
     ensure!(
         url.starts_with(&format!("{PAGE}download/"))
             && url.ends_with(&format!("/{id}"))
             && safe(url),
-        "업데이트 파일 주소가 이상합니다"
+        crate::text::invalid_update_url()
     );
     let size = asset["size"]
         .as_u64()
         .filter(|n| (1..=LIMIT).contains(n))
-        .context("업데이트 파일 크기가 이상합니다")?;
+        .context(crate::text::invalid_update_size())?;
     let sha = asset["digest"]
         .as_str()
         .and_then(|s| s.strip_prefix("sha256:"))
@@ -64,7 +65,7 @@ pub fn select(bytes: &[u8], current: &str) -> Result<Option<Release>> {
                 && s.bytes()
                     .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
         })
-        .context("업데이트 파일 지문 오류")?;
+        .context(crate::text::invalid_update_checksum())?;
     let page = r["html_url"]
         .as_str()
         .filter(|s| s.starts_with(PAGE) && safe(s))
