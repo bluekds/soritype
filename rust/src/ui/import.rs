@@ -165,7 +165,7 @@ fn run(
         InputModel::Hub(pr) => format!("{} @ {}", pr.repo, pr.revision),
         _ => "Local model".into(),
     };
-    let e = catalog::create(models, &req.name, source)?;
+    let mut e = catalog::create(models, &req.name, source)?;
     let mut packs = vec![];
     let mut bytes = 0;
     let net = if matches!(req.input, InputModel::Hub(_)) {
@@ -231,6 +231,7 @@ fn run(
     let stage = Stage::new(&models.join("custom"))?;
     archive::reserve_space(&stage.0, bytes + (3u64 << 30))?;
     catalog::init(models, &stage.0, &e)?;
+    let mut language = None;
     for dev in packs {
         cancel.check()?;
         let mut last = 101;
@@ -279,6 +280,18 @@ fn run(
                 http::run(job.download(net.as_ref().unwrap(), &mut progress))?;
             }
         }
+        let tag = crate::answer::language_tag(&stage.0.join(dev.folder()))?;
+        e.language = e.language.or(tag);
+        let current = tag.unwrap_or_default();
+        ensure!(
+            language.is_none_or(|l| l == current),
+            if crate::text::ko() {
+                "CPU와 GPU 모델의 학습 언어가 다릅니다."
+            } else {
+                "CPU and GPU training languages differ."
+            }
+        );
+        language = Some(current);
     }
     cancel.check()?;
     let _ = fs::remove_dir(stage.0.join(".downloads"));
@@ -420,6 +433,8 @@ fn local_validation() -> Result<()> {
         )?;
         zip.write_all(b"x")?;
     }
+    zip.start_file("int8/NOTICE.txt", zip::write::SimpleFileOptions::default())?;
+    zip.write_all(b"Training language: en\n")?;
     zip.finish()?;
     fs::hard_link(&file, t.0.join("cached.zip"))?;
     let dest = Stage::new(&t.0)?;
@@ -428,6 +443,13 @@ fn local_validation() -> Result<()> {
         fs::read_to_string(dest.0.join("int8/SOURCE.txt"))?,
         "Local model"
     );
+    assert_eq!(
+        crate::answer::training_language(&dest.0.join("int8"))?.code(),
+        "en"
+    );
+    assert!(crate::answer::training_language(&p)?.korean());
+    fs::write(p.join("NOTICE.txt"), "Training language: zz")?;
+    assert!(crate::answer::training_language(&p).is_err());
     fs::write(p.join("other"), "x")?;
     assert!(check().is_err());
     fs::remove_file(p.join("other"))?;
@@ -443,4 +465,22 @@ fn local_validation() -> Result<()> {
         assert!(copy_pack(&file, &dest.0, Device::Cpu, &Cancel::default()).is_err());
     }
     Ok(())
+}
+
+#[test]
+#[ignore = "local English fine-tuned pack and ORT runtime"]
+fn english_pack() -> Result<()> {
+    let w = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let env = crate::runtime::load(&w.join(".cache/soritype-runtime/cpu"), Device::Cpu)?;
+    let stage = Stage::new(&std::env::temp_dir())?;
+    let path = PathBuf::from(
+        std::env::var_os("SORITYPE_TEST_EN").context("Set SORITYPE_TEST_EN to int8.zip or int8")?,
+    );
+    copy_pack(&path, &stage.0, Device::Cpu, &Cancel::default())?;
+    let dir = stage.0.join("int8");
+    assert_eq!(crate::answer::training_language(&dir)?.code(), "en");
+    let mut e = crate::engine::Engine::new(&env, &dir, Device::Cpu, 8)?;
+    let rate = crate::answer::measure_pack(&mut e, &dir)?;
+    println!("English {rate}, Korean {}", crate::answer::measure(&mut e)?);
+    crate::answer::validate(rate)
 }

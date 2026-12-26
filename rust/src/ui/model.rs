@@ -429,9 +429,29 @@ impl SettingsModel {
         let Some(e) = self.current() else {
             return String::new();
         };
-        match e.source.split_once(" @ ") {
-            Some((repo, rev)) => format!("Hugging Face {repo} · {rev}"),
-            None => crate::text::added_from_folder_or_zip().into(),
+        let origin = e.source.split_once(" @ ");
+        let Some(lang) = e.language else {
+            return match origin {
+                Some((repo, rev)) => format!("Hugging Face {repo} · {rev}"),
+                None => crate::text::added_from_folder_or_zip().into(),
+            };
+        };
+        let ko = crate::text::ko();
+        let label = if ko {
+            "학습 언어"
+        } else {
+            "Training language"
+        };
+        let name = lang.localized_name(ko);
+        match origin {
+            Some((repo, rev)) => {
+                let suffix = if rev.chars().count() > 12 { "…" } else { "" };
+                format!("{label}: {name} · {rev:.12}{suffix}\r\nHugging Face {repo}")
+            }
+            None => format!(
+                "{label}: {name}\r\n{}",
+                crate::text::added_from_folder_or_zip()
+            ),
         }
     }
     pub fn footer(&self) -> String {

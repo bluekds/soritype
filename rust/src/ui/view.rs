@@ -78,6 +78,7 @@ impl Flow {
             1 => 16,
             2 => self.mic,
             3 => (self.status - 48).max(0),
+            4 => (self.source - 24).max(0),
             _ => 0,
         }
     }
@@ -1086,7 +1087,7 @@ impl View {
             }
             let f = Flow {
                 tiny: self.tiny,
-                source: if self.source_text.is_empty() { 0 } else { 24 },
+                source: 24 * self.source_text.lines().count() as i32,
                 mic: if long {
                     height(&mic, LINE, &self.note) + GAP
                 } else {
@@ -1165,6 +1166,8 @@ impl View {
                     if f.tiny {
                         y += if y < 110 { 14 } else { 7 };
                     }
+                } else if h == self.source {
+                    height = (f.source - 2).max(1);
                 } else if parent == self.pages[4] && y >= 48 && (scale || old.source != f.source) {
                     y += f.source;
                 } else if parent == self.pages[2] && audio {
@@ -1434,6 +1437,10 @@ impl View {
             }
             let source = m.source_label();
             if source != self.source_text {
+                // SS_ENDELLIPSIS forces one line even with an explicit line break.
+                let style = GetWindowLongW(self.source, GWL_STYLE);
+                let ellipsis = if source.contains('\n') { 0 } else { 0x4000 };
+                SetWindowLongW(self.source, GWL_STYLE, (style & !0x4000) | ellipsis);
                 self.source_text = source;
                 SetWindowTextW(self.source, wide(&self.source_text).as_ptr());
                 ShowWindow(

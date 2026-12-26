@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
+from common import msg, LANG
 from common import MODEL_ID, OUT_MODELS, REPO, RUNS
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -35,20 +36,28 @@ ap.add_argument("--keep", action="store_true", help="keep the fp32 / fp16 ONNX f
 args = ap.parse_args()
 src = (RUNS / args.run / "best" if (RUNS / args.run / "best").exists() else Path(args.run)).resolve()
 if not (src / "config.json").exists():
-    sys.exit(f"학습 결과를 찾지 못했습니다: {src} (train.py 가 끝까지 돌았는지 확인)")
+    sys.exit(msg(f"학습 결과를 찾지 못했습니다: {src} (train.py 가 끝까지 돌았는지 확인)",
+                 f"Training output missing: {src}. Check that train.py finished."))
+marker = src / "language.txt"
+if marker.exists() and marker.read_text(encoding="utf-8").strip() != LANG:
+    sys.exit(msg("학습 언어가 다릅니다. SORITYPE_FT_WORK 를 학습한 폴더로 지정하세요.",
+                 "Language mismatch. Set SORITYPE_FT_WORK to the folder used for training."))
 name = src.parent.name if src.name == "best" else src.name  # runs/run1/best -> run1
 out = (Path(args.out) if args.out else OUT_MODELS / name).resolve()
 tmp = out / "_build"
 FILES = ("encoder.onnx", "decoder.onnx", "mel_filters.npy", "vocab.json", "LICENSE.txt", "NOTICE.txt")
 if (tmp / "old").is_dir() and any((tmp / "old").iterdir()):
-    sys.exit(f"지난번에 되돌리지 못한 이전 모델이 {tmp / 'old'} 에 있습니다. {out} 로 옮기거나 지운 뒤 다시 실행하세요.")
+    sys.exit(msg(f"지난번에 되돌리지 못한 이전 모델이 {tmp / 'old'} 에 있습니다. {out} 로 옮기거나 지운 뒤 다시 실행하세요.",
+                 f"Restore or remove the previous model in {tmp / 'old'} before trying again."))
 for p in (out / "int8", out / "gpu_int8", tmp):  # the folders this script replaces
     if p == src or p in src.parents or src in p.parents:
-        sys.exit(f"내보낼 곳({out})이 학습 결과 폴더({src})와 겹칩니다. --out 으로 다른 폴더를 주세요.")
+        sys.exit(msg(f"내보낼 곳({out})이 학습 결과 폴더({src})와 겹칩니다. --out 으로 다른 폴더를 주세요.",
+                     f"{out} overlaps {src}. Choose another --out folder."))
     ok = FILES + ("SOURCE.txt",) if p != tmp else ("fp32", "fp16", "int8", "gpu_int8", "old")
     extra = [q.name for q in p.iterdir() if q.name not in ok] if p.is_dir() else []
     if extra:
-        sys.exit(f"{p} 에 모델이 아닌 파일이 있어 덮어쓰지 않습니다({', '.join(extra[:3])}). --out 으로 다른 폴더를 주세요.")
+        sys.exit(msg(f"{p} 에 모델이 아닌 파일이 있어 덮어쓰지 않습니다({', '.join(extra[:3])}). --out 으로 다른 폴더를 주세요.",
+                     f"Unrelated files in {p}. Choose another --out folder."))
 logging.getLogger().setLevel(logging.WARNING)
 
 
@@ -58,7 +67,8 @@ def export_fp32(dst):
     from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
     from transformers.models.cohere_asr_v2.modeling_cohere_asr_v2 import apply_rotary_pos_emb
 
-    from asr_engine import PROMPT
+    from asr_engine import prompt
+    PROMPT = prompt(LANG)
 
     model = AutoModelForSpeechSeq2Seq.from_pretrained(src, dtype=torch.float32).eval().requires_grad_(False)
     processor = AutoProcessor.from_pretrained(src if (src / "tokenizer.json").exists() else MODEL_ID)
@@ -124,7 +134,7 @@ def export_fp32(dst):
 
     enc_m, dec_m = Encoder().eval(), Decoder().eval()
     feats = processor.apply_transcription_request([np.random.randn(16000 * 4).astype(np.float32) * 0.05],
-                                                  language="ko")["input_features"].float()
+                                                  language=LANG)["input_features"].float()
     cross_n = [f"cross_{t}.{i}" for i in range(NL) for t in ("k", "v")]
     past_n = [f"past_{t}.{i}" for i in range(NL) for t in ("k", "v")]
     pres_n = [f"present_{t}.{i}" for i in range(NL) for t in ("k", "v")]
@@ -157,7 +167,8 @@ def quantize_int8(fp32, dst):
         g = onnx.load(fp32 / f"{part}.onnx", load_external_data=False).graph
         keep = [n.name for n in g.node if part == "encoder" and n.op_type == "MatMul" and keep_re.search(n.name)]
         if part == "encoder" and len(keep) != 48:
-            sys.exit(f"인코더 down_proj 노드를 {len(keep)}개 찾았습니다(48개여야 함). 모델 구조가 다릅니다.")
+            sys.exit(msg(f"인코더 down_proj 노드를 {len(keep)}개 찾았습니다(48개여야 함). 모델 구조가 다릅니다.",
+                        f"Expected 48 encoder down_proj nodes. Found {len(keep)}."))
         quantize_dynamic(fp32 / f"{part}.onnx", dst / f"{part}.onnx", op_types_to_quantize=["MatMul"],
                          per_channel=True, weight_type=QuantType.QInt8, nodes_to_exclude=keep,
                          extra_options={"MatMulConstBOnly": True})
@@ -255,20 +266,24 @@ HOW = {"int8": "dynamic int8; the encoder FFN down_proj MatMuls (all 24 layers) 
 print(f"{src} -> {out}", flush=True)
 if tmp.exists():
     shutil.rmtree(tmp)
-for step, fn in (("1/4 ONNX 내보내기 (fp32)", lambda: export_fp32(tmp / "fp32")),
-                 ("2/4 CPU 모델 int8", lambda: quantize_int8(tmp / "fp32", tmp / "int8")),
+for step, fn in ((msg("1/4 ONNX 내보내기 (fp32)",
+                      "1/4 Export ONNX (fp32)"), lambda: export_fp32(tmp / "fp32")),
+                 (msg("2/4 CPU 모델 int8",
+                      "2/4 CPU model int8"), lambda: quantize_int8(tmp / "fp32", tmp / "int8")),
                  ("3/4 fp16", lambda: to_fp16(tmp / "fp32", tmp / "fp16")),
-                 ("4/4 GPU 모델 gpu_int8", lambda: quantize_nbits(tmp / "fp16", tmp / "gpu_int8"))):
+                 (msg("4/4 GPU 모델 gpu_int8",
+                      "4/4 GPU model gpu_int8"), lambda: quantize_nbits(tmp / "fp16", tmp / "gpu_int8"))):
     print(step, "...", flush=True)
     fn()
 n = conv1x1_to_matmul(tmp / "gpu_int8" / "encoder.onnx")
 if n != 50:
-    print(f"주의: 1x1 합성곱 {n}개를 바꿨습니다(앱 기본 모델은 50개).")
+    print(msg(f"주의: 1x1 합성곱 {n}개를 바꿨습니다(앱 기본 모델은 50개).",
+              f"Converted {n} convolutions. Expected 50."))
 for v in ("int8", "gpu_int8"):
     for f in ("mel_filters.npy", "vocab.json"):
         shutil.copy(tmp / "fp32" / f, tmp / v / f)
     shutil.copy(REPO / "models" / "COHERE_MODEL_LICENSE.txt", tmp / v / "LICENSE.txt")
-    (tmp / v / "NOTICE.txt").write_text(NOTICE.format(how=HOW[v]), encoding="utf-8")
+    (tmp / v / "NOTICE.txt").write_text(NOTICE.format(how=HOW[v]) + f"\nTraining language: {LANG}\n", encoding="utf-8")
 # only now replace an earlier export (folders and zips move aside first and come back if anything fails)
 old, moved, placed = tmp / "old", [], []
 old.mkdir()
@@ -290,10 +305,12 @@ except OSError as e:
         except OSError:
             pass
     if any(old.iterdir()):
-        sys.exit(f"새 모델로 바꾸지 못했습니다: {e}\n이전 모델이 {old} 에 있습니다. {out} 의 파일을 연 프로그램을 닫고 "
-                 f"그것을 {out} 로 옮긴 뒤 다시 실행하세요.")
+        sys.exit(msg(f"새 모델로 바꾸지 못했습니다: {e}\n이전 모델이 {old} 에 있습니다. {out} 의 파일을 연 프로그램을 닫고 "
+                 f"그것을 {out} 로 옮긴 뒤 다시 실행하세요.",
+                     f"Export failed: {e}\nClose files in {out} and restore the previous model from {old}."))
     shutil.rmtree(tmp, ignore_errors=True)
-    sys.exit(f"새 모델로 바꾸지 못해 이전 것을 되돌렸습니다: {e}\n{out} 의 파일을 연 프로그램을 닫고 다시 실행하세요.")
+    sys.exit(msg(f"새 모델로 바꾸지 못해 이전 것을 되돌렸습니다: {e}\n{out} 의 파일을 연 프로그램을 닫고 다시 실행하세요.",
+                 f"Restored the previous model: {e}\nClose files in {out} and try again."))
 shutil.rmtree(old)
 if not args.keep:
     shutil.rmtree(tmp)
@@ -306,4 +323,5 @@ for v in ("gpu_int8", "int8"):
             for f in FILES:  # only the model files, whatever else may be in the folder
                 z.write(out / v / f, f"{v}/{f}")
         print(f"  -> {out / (v + '.zip')}")
-print(f"\n다음: .\\run.cmd check_model.py {name if not args.out else out}   (원본 모델과 비교)")
+print(msg(f"\n다음: .\\run.cmd check_model.py {name if not args.out else out}   (원본 모델과 비교)",
+          f"\nNext: .\\run.cmd check_model.py {name if not args.out else out}"))

@@ -18,6 +18,8 @@ pub struct Entry {
     pub id: String,
     pub name: String,
     pub source: String,
+    #[serde(skip)]
+    pub language: Option<crate::language::Language>,
 }
 pub fn valid_id(id: &str) -> bool {
     id.len() > 1
@@ -39,8 +41,19 @@ pub fn entry(models: &Path, id: &str) -> Result<Entry> {
     let file = p.join("model.json");
     regular(&file)?;
     ensure!(file.metadata()?.len() < 4096);
-    let e: Entry = serde_json::from_slice(&fs::read(file)?)?;
+    let mut e: Entry = serde_json::from_slice(&fs::read(file)?)?;
     ensure!(e.id == id && e.name.chars().count() <= 24 && !e.name.contains(char::is_control));
+    for folder in ["int8", "gpu_int8"] {
+        let dir = p.join(folder);
+        if dir.is_dir() {
+            e.language = directory(&dir)
+                .and_then(|_| crate::answer::language_tag(&dir))
+                .unwrap_or_default();
+            if e.language.is_some() {
+                break;
+            }
+        }
+    }
     Ok(e)
 }
 pub fn list(models: &Path) -> Vec<Entry> {
@@ -103,7 +116,12 @@ pub fn create(models: &Path, name: &str, source: String) -> Result<Entry> {
         .find(|n| entries.iter().all(|e| &e.name != n))
         .context(crate::text::name_already_in_use())?;
     let id = unused_id(models, next_key()?)?;
-    Ok(Entry { id, name, source })
+    Ok(Entry {
+        id,
+        name,
+        source,
+        language: Default::default(),
+    })
 }
 pub fn remove(models: &Path, id: &str, current: Option<&str>) -> Result<()> {
     ensure!(

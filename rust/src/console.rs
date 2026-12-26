@@ -337,7 +337,7 @@ fn prepare(c: &Cli, dir: &Path, log: &Reporter) -> Result<(Engine, Vad)> {
             }
             // Always test the actual session before installing the input hook,
             // including portable, custom paths and CPU fallback after GPU failure.
-            crate::answer::validate(crate::answer::measure(&mut e)?)?;
+            crate::answer::validate(crate::answer::measure_pack(&mut e, &model)?)?;
             Ok(e)
         };
         let engine = match open(device) {

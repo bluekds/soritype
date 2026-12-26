@@ -221,7 +221,12 @@ fn run(args: &[OsString], stage: &mut u8) -> Result<()> {
     engine.warm_up()?;
     let p = vad.step(&[0.; 512])?;
     let start = std::time::Instant::now();
-    let rate = soritype::answer::measure(&mut engine)?;
+    let pack = opts.models.join(opts.size.folder(opts.device));
+    let rate = if soritype::update::models::custom(&pack) {
+        soritype::answer::measure_pack(&mut engine, &pack)?
+    } else {
+        soritype::answer::measure(&mut engine)?
+    };
     let ms = start.elapsed().as_secs_f64() * 1000.;
     *stage = soritype::answer::WRONG;
     soritype::answer::validate(rate)?;

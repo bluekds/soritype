@@ -62,6 +62,8 @@ fn complete() {
     }
 }
 messages! {
+    duplicate_training_language => "학습 언어가 두 번 이상 적혀 있습니다.", "Duplicate training language";
+    unknown_training_language => "알 수 없는 학습 언어입니다.", "Unknown training language";
     speech_test_failed_cer_check_model(rate:impl Display) [rate=rate] => "음성 인식 자체 시험에서 결과가 틀렸습니다 (CER {rate:.4}). 모델과 장치 호환성을 확인하세요.", "Speech test failed (CER {rate:.4}). Check model and device compatibility.";
     no_model_ids_available => "모델 ID 부족", "No model IDs available";
     my_model => "내 모델", "My model";

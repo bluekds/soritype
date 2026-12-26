@@ -529,3 +529,20 @@ clippy 두 구성, fmt --check, ARM64 cargo check, installer/test-logic.ps1을 �
 | soritype-portable-1.10.0-x64.zip | 13077429 | DB4E7541972037C6C66439E19F9EA4108AF225AC136EEF1D19E9DC506C8C31BA |
 | soritype-setup-1.10.0.exe | 21166128 | E7D6C963BB64C43E928095BF29E6A8A9EE7AD3478F9F1C630293E8E04EC51412 |
 | soritype-update-1.10.0.exe | 21164874 | F457B72224644E4B30B71A69E6C2E5B80B73591C991409207DFCA29F5FE37732 |
+
+## 1.11.0 미세조정 언어
+
+설계 결정과 측정 요약은 [LANG.md](LANG.md)의 1.11.0 항목에 있다.
+
+cargo test --locked에서 136개 통과, 23개 기본 제외. catalog는 기본 제외된 시험까지 12개가 통과했다. measure 기능의 settings_win32 숨김 창 시험은 학습 언어가 두 줄로 나오는 모델 탭까지 96·120·144·192 DPI에서 통과했다. 기본 제외 시험 original_languages는 공개 int8과 gpu_int8로 14개 언어의 시험 음성을 모두 통과했다.
+
+clippy 두 구성, fmt --check, ARM64 cargo check, installer/test-logic.ps1을 통과했다. installer/test-portable.ps1은 a16에서 5회 연속 통과했다. 실제 설치·업데이트와 새 모델을 설치된 앱에 추가하는 시험은 별도다.
+
+작업 폴더의 .cache/tmp/armbuild/a16과 b16에 1.11.0을 -Arch both로 두 번 빌드했다. 두 빌드 사이에 앱 크레이트의 배포 산출물을 지웠다. 네 파일 모두 바이트 단위로 일치했다(a16=b16). 두 ZIP의 크기와 SHA-256은 installer/portable.json과 일치했다. check-packages.py는 양쪽에서 각각 portable x64 25개, ARM64 24개, setup 36개, update 34개를 확인했다. 새 언어의 시험 음성은 실행 파일에 포함되어 1.10.0(a15)과 파일 수가 같다.
+
+| 파일 | 바이트 | SHA-256 |
+|---|---:|---|
+| soritype-portable-1.11.0-arm64.zip | 13004820 | FA21F347A40999F3BCEAC016BB0ED0EECE56301A6E298E8753F346C0DD96C0ED |
+| soritype-portable-1.11.0-x64.zip | 13581417 | 220376B83E1CBF9A8EA47342A1D231F42A2302F21080D88586289641F6C3FF08 |
+| soritype-setup-1.11.0.exe | 22057800 | 06791052E03CCC15D5F52436C9828EB6168A2CE4CA72EABE7E2DDE2F70AF01B4 |
+| soritype-update-1.11.0.exe | 22056555 | 85F1D9EFEA5B88B0D964565500F276AA52050E3BC5CB5442D88DA22F1BAD8CD2 |

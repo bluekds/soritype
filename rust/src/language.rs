@@ -41,9 +41,13 @@ impl Language {
     pub fn ui(self) -> &'static str {
         if self.korean() { "ko" } else { "en" }
     }
+    pub fn localized_name(self, ko: bool) -> &'static str {
+        let (_, _, k, e, _) = LANGS[self.0];
+        if ko { k } else { e }
+    }
     pub fn name(self, ko: bool) -> String {
-        let (_, _, k, e, n) = LANGS[self.0];
-        let s = if ko { k } else { e };
+        let n = LANGS[self.0].4;
+        let s = self.localized_name(ko);
         if s == n {
             s.into()
         } else {

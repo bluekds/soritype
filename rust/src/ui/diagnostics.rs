@@ -495,6 +495,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
                 id: "m1".into(),
                 name: crate::text::lecture_v().into(),
                 source: "example/lecture @ v2".into(),
+                language: Default::default(),
             });
             m.values.custom_model = Some("m1".into());
             m.gpu_task.clear();
@@ -507,6 +508,19 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
             );
             ensure!(SendMessageW(v.controls[&DEVICE], CB_GETCURSEL, 0, 0) == 1); // running GPU
             shot(hwnd, &dir.join("model-1080p-150.bmp"))?;
+            for code in ["vi", "pt"] {
+                m.entries[0].language = crate::language::Language::parse(code);
+                m.entries[0].source = "example/soritype-personal-voice-long-repository @ abcdef0123456789abcdef0123456789abcdef01".into();
+                v.sync(&m, 1200);
+                for scale in [96, 120, 144, 192] {
+                    v.rescale(scale, bounds)?;
+                    check_page(&v, 4)?;
+                    shot(hwnd, &dir.join(format!("model-{code}-{scale}.bmp")))?;
+                }
+            }
+            m.entries[0].language = None;
+            m.entries[0].source = "example/lecture @ v2".into();
+            v.rescale(144, bounds)?;
             m.restarting = Some(true);
             v.sync(&m, 1201);
             ensure!(GetWindowLongW(v.controls[&DEVICE], GWL_STYLE) as u32 & WS_DISABLED != 0);

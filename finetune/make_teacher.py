@@ -13,20 +13,24 @@ import sys
 
 import soundfile as sf
 
-from common import FLEURS, cer_counts, load_model, need, read_jsonl, transcribe, write_jsonl
+from common import msg, SPEC
+from common import FLEURS, error_counts, load_model, need, read_jsonl, transcribe, write_jsonl
 
 n = int(sys.argv[1]) if len(sys.argv) > 1 else 700
-need(FLEURS / "train.jsonl", ".\\run.cmd get_fleurs.py 를 실행하세요.")
+need(FLEURS / "train.jsonl", msg(".\\run.cmd get_fleurs.py 를 실행하세요.",
+                        "Run .\\run.cmd get_fleurs.py first."))
 rows = read_jsonl(FLEURS / "train.jsonl")[:n]
 audios = [sf.read(FLEURS / r["path"], dtype="float32")[0] for r in rows]
-print(f"원본 모델로 FLEURS {len(rows)}문장 받아쓰는 중...", flush=True)
+print(msg(f"원본 모델로 FLEURS {len(rows)}문장 받아쓰는 중...",
+          f"Transcribing {len(rows)} FLEURS sentences..."), flush=True)
 processor, model = load_model()
 hyps = transcribe(processor, model, audios, batch_size=16)
 out = []
 for r, h in zip(rows, hyps):
-    err, m = cer_counts(r["text"], h)
+    err, m = error_counts(r["text"], h)
     if h.strip() and err <= 0.2 * max(m, 1):
         out.append(dict(r, text=h, text_human=r["text"]))
 write_jsonl(FLEURS / "train_teacher.jsonl", out)
-print(f"{len(out)}/{len(rows)}문장 사용({len(rows) - len(out)}문장은 사람 정답과 많이 달라 뺌), "
-      f"{sum(r['duration'] for r in out) / 60:.0f}분 -> {FLEURS / 'train_teacher.jsonl'}")
+print(msg(f"{len(out)}/{len(rows)}문장 사용({len(rows) - len(out)}문장은 사람 정답과 많이 달라 뺌), "
+      f"{sum(r['duration'] for r in out) / 60:.0f}분 -> {FLEURS / 'train_teacher.jsonl'}",
+          f"Kept {len(out)}/{len(rows)} sentences ({SPEC.metric} up to 20%), {sum(r['duration'] for r in out) / 60:.0f} min -> {FLEURS / 'train_teacher.jsonl'}"))

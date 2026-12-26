@@ -1,4 +1,4 @@
-"""Transcribe audio/video files to .txt and .srt (Korean, cohere-transcribe-2.0-nano).
+"""Transcribe audio/video files to .txt and .srt (14 languages, cohere-transcribe-2.0-nano).
 
     python transcribe.py lecture.mp4                       # auto: NVIDIA GPU (gpu_int8) if usable, else CPU (int8)
     python transcribe.py a.wav b.m4a --device cpu          # never use the GPU (int8 model on CPU)
@@ -15,6 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+from languages import LANGUAGES
 from asr_engine import ASR, SR, load_audio, open_default  # noqa: E402
 from vad import group_regions, speech_regions  # noqa: E402
 
@@ -25,6 +26,9 @@ def srt_time(t):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="+")
     ap.add_argument("--device", choices=["cpu", "cuda", "dml"], default=None,
@@ -32,10 +36,11 @@ def main():
     ap.add_argument("--model", default=None, help="model folder (default: models/gpu_int8 with CUDA, models/int8 otherwise)")
     ap.add_argument("--out", default=None, help="output folder (default: next to each input file)")
     ap.add_argument("--threads", type=int, default=None, help="CPU threads (default: onnxruntime decides)")
+    ap.add_argument("--lang", choices=LANGUAGES, default="ko")
     args = ap.parse_args()
 
-    asr = ASR(args.model, device=args.device, threads=args.threads) if args.model else \
-        open_default(args.device, args.threads)
+    asr = ASR(args.model, device=args.device, threads=args.threads, lang=args.lang) if args.model else \
+        open_default(args.device, args.threads, lang=args.lang)
     print(f"model {asr.model_dir.name} on {asr.device}", file=sys.stderr)
     for f in args.files:
         f = Path(f)

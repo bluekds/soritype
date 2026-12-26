@@ -214,7 +214,10 @@ impl Engine {
         let open = |device: Device| -> Result<Self> {
             let mut engine = Self::new(env, &models.join(device.folder()), device, threads)?;
             engine.transcribe(&[0.; 16000])?;
-            crate::answer::validate(crate::answer::measure(&mut engine)?)?;
+            crate::answer::validate(crate::answer::measure_pack(
+                &mut engine,
+                &models.join(device.folder()),
+            )?)?;
             Ok(engine)
         };
         if !crate::runtime::CUDA_SUPPORTED {

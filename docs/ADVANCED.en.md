@@ -49,9 +49,11 @@ Setup keeps the settings, replacement list and models from the Python version. I
 | `-Log FILE` | Append the setup log to the specified file. |
 | `-PythonTools` | Also install a Python 3.12 environment for the file and microphone tools and for fine-tuning preparation. |
 
-For an offline installation, run `.\setup.cmd -PortableZip ".\soritype-portable-1.10.0-x64.zip" -Models ".\int8.zip"`. For ARM64, use `soritype-portable-1.10.0-arm64.zip`. NVIDIA libraries and Python packages may require separate downloads.
+For an offline installation, run `.\setup.cmd -PortableZip ".\soritype-portable-1.11.0-x64.zip" -Models ".\int8.zip"`. For ARM64, use `soritype-portable-1.11.0-arm64.zip`. NVIDIA libraries and Python packages may require separate downloads.
 
 ### Using a model you trained (Hugging Face)
+
+Follow the [fine-tuning guide](../finetune/README.en.md) for one language at a time. The app tests a model in its training language and uses Korean for unmarked packs. You can still dictate in another language.
 
 Since 1.9.0, **Settings → Models** shows the current model and device. Under **Add a model**, use **Folder…** to select `work\models\run1` or a single `int8` or `gpu_int8` folder. Use **ZIP…** to select `int8.zip` or `gpu_int8.zip`. For **Hugging Face…**, enter `user/repo` and a revision (default `main`). You can rename the model using Korean characters. Only add files from sources you trust.
 
@@ -76,7 +78,7 @@ To add a model from the command line in the repository, run `.\setup.cmd -ModelR
 
 ## Transcribing files and microphone input
 
-These scripts transcribe **Korean only**. The dictation language setting and `--lang` apply only to the dictation app.
+Both scripts support all 14 languages. They default to Korean independently of app settings. Try `transcribe.py talk.wav --lang en` or `live.py --lang ja`. Speech and pauses determine SRT timing regardless of punctuation.
 
 By default, the scripts use the custom model identified by `custom_model` in `settings.json`. If none is selected or the model is unavailable for the device, they look for the original Standard model. If it is missing, download Standard in **Settings → Models**. A folder specified with `--model` takes precedence.
 

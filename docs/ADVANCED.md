@@ -43,9 +43,11 @@
 | `-Log 파일` | 설치 과정을 지정한 파일에 이어 씁니다. |
 | `-PythonTools` | 파일·마이크 도구와 미세조정 준비에 쓸 Python 3.12 환경도 설치합니다. |
 
-오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.10.0-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.10.0-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
+오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.11.0-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.11.0-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
 
 ### 직접 학습한 모델 쓰기 (Hugging Face)
+
+[미세조정 안내](../finetune/README.md)를 따라 한 번에 한 언어로 학습하세요. 앱은 모델에 표시된 학습 언어로 음성을 시험합니다. 표시가 없으면 한국어로 시험합니다. 학습 언어와 다른 언어도 받아쓸 수 있습니다.
 
 1.9.0부터 **설정 → 모델**에서 지금 쓰는 모델과 장치를 확인합니다. **내 모델 추가**에서 **폴더…**로 `work\models\run1` 또는 `int8`·`gpu_int8` 폴더 하나를 고르거나 **ZIP…**으로 `int8.zip` 또는 `gpu_int8.zip`을 고릅니다. **Hugging Face…**에서는 `사용자/저장소`와 revision(기본 `main`)을 입력합니다. 이름은 한글로 바꿀 수 있습니다. 신뢰하는 출처의 파일만 추가하세요.
 
@@ -63,7 +65,7 @@
 
 ## 파일·마이크 받아쓰기
 
-이 스크립트는 **한국어만** 받아씁니다. 받아쓰기 언어 설정과 `--lang` 은 받아쓰기 앱에만 적용됩니다.
+파일과 마이크 모두 앱과 같은 14개 언어를 지원합니다. 앱 설정과 별개로 기본값은 한국어입니다. 영어는 `transcribe.py talk.wav --lang en`, 일본어는 `live.py --lang ja`처럼 지정하세요. SRT는 문장부호와 관계없이 말소리와 쉼을 기준으로 나눕니다.
 
 파일·마이크 스크립트는 기본으로 `settings.json`의 `custom_model`에 해당하는 개인 모델을 씁니다. 선택이 없거나 해당 장치에서 쓸 수 없으면 원본 표준 모델을 찾습니다. 원본이 없으면 설정 → 모델에서 표준을 받으세요. `--model`로 지정한 폴더가 우선합니다.
 

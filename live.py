@@ -1,4 +1,4 @@
-"""Near-real-time dictation from the microphone (Korean, cohere-transcribe-2.0-nano).
+"""Near-real-time dictation from the microphone (14 languages, cohere-transcribe-2.0-nano).
 
     python live.py                      # auto device; partial text updates while you speak
     python live.py --device cpu         # never use the GPU
@@ -22,6 +22,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+from languages import LANGUAGES
 from asr_engine import ASR, SR, open_default  # noqa: E402
 from vad import FRAME, SileroVAD  # noqa: E402
 
@@ -29,6 +30,9 @@ GREY, RESET, CLEAR = "\x1b[90m", "\x1b[0m", "\r\x1b[2K"
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--device", choices=["cpu", "cuda", "dml"], default=None)
     ap.add_argument("--model", default=None)
@@ -41,6 +45,7 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--threads", type=int, default=None)
     ap.add_argument("--test-seconds", type=float, default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--lang", choices=LANGUAGES, default="ko")
     args = ap.parse_args()
 
     import sounddevice as sd
@@ -52,12 +57,13 @@ def main():
         import os
         os.system("")  # enable ANSI escapes in the Windows console
 
-    asr = ASR(args.model, device=args.device, threads=args.threads) if args.model else \
-        open_default(args.device, args.threads)
+    asr = ASR(args.model, device=args.device, threads=args.threads, lang=args.lang) if args.model else \
+        open_default(args.device, args.threads, lang=args.lang)
     asr.transcribe(np.zeros(SR, np.float32))  # warm-up
     vad = SileroVAD()
     out = open(args.out, "a", encoding="utf-8") if args.out else None
-    print(f"model {asr.model_dir.name} on {asr.device} — 말씀하세요 (Ctrl+C 종료)", file=sys.stderr)
+    hint = "— 말씀하세요 (Ctrl+C 종료)" if args.lang == "ko" else "Speak now. Press Ctrl+C to stop."
+    print(f"model {asr.model_dir.name} on {asr.device} {hint}", file=sys.stderr)
 
     frames = queue.Queue()
     try:

@@ -24,6 +24,42 @@ fn legacy(p: &Path, id: &str, s: &str) -> Result<()> {
     Ok(())
 }
 #[test]
+fn gpu_tag_survives_untagged_cpu_pack() -> Result<()> {
+    let t = Stage::new(&std::env::temp_dir())?;
+    let p = root(&t.0, Some("m1"));
+    fs::create_dir_all(p.join("int8"))?;
+    fs::create_dir_all(p.join("gpu_int8"))?;
+    fs::write(
+        p.join("model.json"),
+        r#"{"id":"m1","name":"Test","source":"local"}"#,
+    )?;
+    fs::write(p.join("int8/NOTICE.txt"), "Legacy")?;
+    fs::write(p.join("gpu_int8/NOTICE.txt"), "Training language: ko")?;
+    assert!(entry(&t.0, "m1")?.language.unwrap().korean());
+    Ok(())
+}
+
+#[test]
+fn junction_pack_keeps_catalog_entry() -> Result<()> {
+    let t = Stage::new(&std::env::temp_dir())?;
+    let p = root(&t.0, Some("m1"));
+    fs::create_dir_all(&p)?;
+    fs::write(
+        p.join("model.json"),
+        r#"{"id":"m1","name":"Test","source":"local"}"#,
+    )?;
+    fs::create_dir(t.0.join("target"))?;
+    let status = std::process::Command::new("cmd.exe")
+        .current_dir(&t.0)
+        .args(["/d", "/c", "mklink", "/J", r"custom\m1\int8", "target"])
+        .status()?;
+    assert!(status.success());
+    assert!(p.join("int8").is_dir());
+    assert!(entry(&t.0, "m1")?.language.is_none());
+    Ok(())
+}
+
+#[test]
 fn legacy_and_pending() -> Result<()> {
     for (a, b, count) in [
         ("Local model", "Local model", 1),
@@ -148,13 +184,13 @@ fn migrated_engine() -> Result<()> {
     let mut cli = Cli::parse([], &tmp.0)?;
     cli.resolve_size();
     let custom = root(&cli.models, Some(cli.custom_model.as_deref().unwrap()));
-    let pcm = fs::read(w.join(".cache/tmp/models-v3/0.pcm"))?;
+    let pcm = include_bytes!("../src/fleurs-ko-58.pcm");
     let x: Vec<_> = pcm
-        .as_chunks::<4>()
+        .as_chunks::<2>()
         .0
         .iter()
         .copied()
-        .map(f32::from_le_bytes)
+        .map(|b| i16::from_le_bytes(b) as f32 / 32768.)
         .collect();
     let env = runtime::load(&w.join(".cache/soritype-runtime/cuda"), Device::Cuda)?;
     for dev in [Device::Cpu, Device::Cuda] {

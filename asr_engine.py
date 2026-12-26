@@ -1,4 +1,4 @@
-"""Torch-free Korean ASR engine for cohere-transcribe-2.0-nano (numpy + onnxruntime only).
+"""Torch-free multilingual ASR engine for cohere-transcribe-2.0-nano (numpy + onnxruntime only).
 
     from asr_engine import ASR
     asr = ASR("models/int8")              # folder with encoder.onnx, decoder.onnx, mel_filters.npy, vocab.json
@@ -21,6 +21,15 @@ import onnxruntime as ort
 ort.set_default_logger_severity(3)  # errors only (hide the harmless "Memcpy nodes added" CUDA warning)
 
 SR = 16000
+
+
+def prompt(lang):
+    if lang == "ko":
+        return PROMPT.copy()
+    from languages import LANGUAGES
+    return [13764, 7, 4, 5, 221, LANGUAGES[lang].token]
+
+
 PROMPT = [13764, 7, 4, 5, 221, 110]  # ▁ <|startofcontext|> <|startoftranscript|> <|pnc|> <|verbatim|> <|ko|>
 EOS = 3
 N_FFT, HOP, WIN = 512, 160, 400
@@ -96,7 +105,8 @@ def _preload_cuda():
 
 
 class ASR:
-    def __init__(self, model_dir, device=None, threads=None):
+    def __init__(self, model_dir, device=None, threads=None, lang=None):
+        self.lang = lang
         d = self.model_dir = Path(model_dir)
         so = ort.SessionOptions()
         so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -128,7 +138,7 @@ class ASR:
         feed = dict(zip(self.cross_names, cross))
         for n in self.past_names:
             feed[n] = np.zeros((1, self.kv_heads, 0, self.head_dim), self.fdtype)
-        ids = np.array([PROMPT], np.int64)
+        ids = np.array([PROMPT if self.lang is None else prompt(self.lang)], np.int64)
         out_ids = []
         for _ in range(max_new):
             feed["input_ids"] = ids
@@ -160,7 +170,7 @@ class ASR:
         past = [ort.OrtValue.ortvalue_from_shape_and_type([1, self.kv_heads, 0, self.head_dim], self.fdtype, "cuda", 0)
                 for _ in self.past_names]
         io = self.dec.io_binding()
-        ids = np.array([PROMPT], np.int64)
+        ids = np.array([PROMPT if self.lang is None else prompt(self.lang)], np.int64)
         out_ids = []
         for _ in range(max_new):
             io.clear_binding_inputs()
@@ -201,7 +211,11 @@ class ASR:
         wav = np.asarray(wav, np.float32)
         if wav.ndim > 1:
             wav = wav.mean(1)
-        return " ".join(t for t in (self.detok(self._decode(c)).strip() for c in self.split(wav)) if t)
+        separator = " "
+        if self.lang not in (None, "ko"):
+            from languages import LANGUAGES
+            separator = LANGUAGES[self.lang].separator
+        return separator.join(t for t in (self.detok(self._decode(c)).strip() for c in self.split(wav)) if t)
 
     def token_ids(self, wav):
         return self._decode(np.asarray(wav, np.float32))
@@ -228,7 +242,7 @@ def _selected_models(models):
     return models
 
 
-def open_default(device=None, threads=None, models=None):
+def open_default(device=None, threads=None, models=None, lang=None):
     """Prefer the selected personal model, falling back to the original for this device."""
     import sys
 
@@ -239,18 +253,18 @@ def open_default(device=None, threads=None, models=None):
         if not _complete_pack(gpu) and (selected == models or not _complete_pack(selected / "int8")):
             gpu = next((models / n for n in ("gpu_int8", "fp16") if _complete_pack(models / n)), None)
         if gpu and _complete_pack(gpu):
-            asr = ASR(gpu, device="cuda", threads=threads)
+            asr = ASR(gpu, device="cuda", threads=threads, lang=lang)
             if asr.device == "CUDAExecutionProvider":
                 return asr
             if selected == models or _complete_pack(selected / "int8"):
-                print("CUDA를 쓸 수 없어 CPU int8 모델로 전환합니다.", file=sys.stderr)
+                print("CUDA를 쓸 수 없어 CPU int8 모델로 전환합니다." if lang in (None, "ko") else "CUDA unavailable. Using CPU int8.", file=sys.stderr)
     if _complete_pack(selected / "int8"):
         models = selected
     if not _complete_pack(models / "int8"):
-        raise FileNotFoundError("원본 모델이 없습니다. 설정 → 모델에서 받거나 setup.cmd 를 실행하세요.")
+        raise FileNotFoundError("원본 모델이 없습니다. 설정 → 모델에서 받거나 setup.cmd 를 실행하세요." if lang in (None, "ko") else "Get the original model in Settings > Models.")
     if selected != models and _complete_pack(selected / "gpu_int8"):
-        print("선택한 내 모델은 GPU 전용이라 현재 장치에서는 원본 int8 모델을 사용합니다.", file=sys.stderr)
-    return ASR(models / "int8", device="dml" if device == "dml" else "cpu", threads=threads)
+        print("선택한 내 모델은 GPU 전용이라 현재 장치에서는 원본 int8 모델을 사용합니다." if lang in (None, "ko") else "GPU-only model. Using original CPU int8.", file=sys.stderr)
+    return ASR(models / "int8", device="dml" if device == "dml" else "cpu", threads=threads, lang=lang)
 
 
 def to_16k(x, rate):

@@ -30,6 +30,7 @@ fn model_names_and_local_source() {
         id: "m1".into(),
         name: "강의 v2".into(),
         source: "example/lecture @ v2".into(),
+        language: Default::default(),
     });
     let (labels, _) = m.combo(SIZE, 0).unwrap();
     assert_eq!(
@@ -53,6 +54,11 @@ fn model_names_and_local_source() {
     assert!(!m.diagnostic_text().contains("강의"));
     m.entries[0].source = "Local model".into();
     assert_eq!(m.source_label(), "폴더 또는 ZIP에서 추가");
+    m.entries[0].language = soritype::language::Language::parse("vi");
+    assert_eq!(
+        m.source_label(),
+        "학습 언어: 베트남어\r\n폴더 또는 ZIP에서 추가"
+    );
 }
 
 #[test]

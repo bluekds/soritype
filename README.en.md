@@ -143,7 +143,7 @@ Most people should keep **Standard**. If memory or storage is tight, choose **Li
 - Memory is the RAM used by the speech recognition engine (the Memory column in Task Manager). The peak while transcribing was measured for utterances of up to about 30 seconds.
 - Standard and Light were measured on the original audio, and Tiny on audio with the leading and trailing silence trimmed, as the app does. Tiny splits speech longer than 24 seconds at pauses.
 - To switch, open Settings → **Models**, choose a model under **Choose model** and click the **Apply** button. If files need to be downloaded, the button shows the download size; click it to download them. The existing model is kept. Light and Tiny run on the CPU only.
-- Under **Add a model**, you can import a [model you trained yourself](finetune/README.md) (Korean speech only, guide in Korean) from a folder, a ZIP file or a Hugging Face repository. The original and your own models are kept side by side, so you can switch back at any time.
+- Under **Add a model**, you can import a [model you trained yourself](finetune/README.en.md) from a folder, a ZIP file or a Hugging Face repository. The original and your own models are kept side by side, so you can switch back at any time.
 
 **Powered by Moonshine AI** · [Tiny model license](installer/MOONSHINE-LICENSE.txt)
 
@@ -233,8 +233,8 @@ Please report bugs and suggestions in [Issues](https://github.com/bluekds/sority
 
 ## Learn more
 
-- [Advanced guide](docs/ADVANCED.en.md): installing from the repository, scripts that transcribe files or the microphone (Korean only, `.txt` and `.srt` subtitle output), command-line options, logs and diagnostics, building the installer
-- [Fine-tuning on your own voice](finetune/README.md) (Korean speech only, guide in Korean): how to train the model further on your own recordings and subtitles (NVIDIA GPU required). After fine-tuning on about 1 hour of lecture recordings, the error rate on held-out segments of the same lectures fell from 9.9% to 2.8% (general Korean: 4.5% to 4.7%). A clear improvement has not yet been confirmed on other lectures that were not used for training.
+- [Advanced guide](docs/ADVANCED.en.md): installing from the repository, scripts that transcribe files or the microphone (14 languages, `.txt` and `.srt` subtitle output), command-line options, logs and diagnostics, building the installer
+- [Fine-tuning on your own voice](finetune/README.en.md): how to train the model further on your own recordings and subtitles in any of the 14 languages (NVIDIA GPU required). After fine-tuning on about 1 hour of Korean lecture recordings, the error rate on held-out segments of the same lectures fell from 9.9% to 2.8% (general Korean: 4.5% to 4.7%). A clear improvement has not yet been confirmed on other lectures that were not used for training.
 
 ## Credits and licenses
 
