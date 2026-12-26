@@ -48,7 +48,7 @@ Requires Windows 10/11 (x64 or ARM64) and a microphone. No GPU required ([requir
 - If a "Windows protected your PC" window appears, click **More info → Run anyway**. It appears because the program is not signed.
 - The installer downloads the speech recognition model and required components. The first install takes a few minutes and downloads about 560 MB for the CPU, or up to 1,448 MB for an NVIDIA GPU. ARM64 PCs run on the CPU. Testing on a real Snapdragon PC is still in progress; if you run into a problem, please report it in [Issues](https://github.com/bluekds/soritype/issues).
 
-**3. Use**: When installation finishes, the app starts by default and "Ready" appears at the bottom of the screen. A microphone icon appears at the right end of the taskbar (if you do not see it, click **^**). After that, start it from **soritype 받아쓰기** in the Start menu (받아쓰기 means "dictation"; the shortcut has this name in every language). By default, it starts automatically with Windows.
+**3. Use**: When installation finishes, the app starts by default and "Ready" appears at the bottom of the screen. A microphone icon appears at the right end of the taskbar (if you do not see it, click **^**). After that, start it from **SoriType** in the Start menu. Korean installations use **soritype 받아쓰기**. By default, it starts automatically with Windows.
 
 ## How to use
 
@@ -73,7 +73,7 @@ A small indicator appears at the bottom center of the screen.
 
 ## Settings
 
-**Click** the microphone icon on the taskbar to open the settings window. You can also right-click the icon and choose **Settings…**, or run **soritype 받아쓰기** from the Start menu again while SoriType is running. Changes apply and are saved immediately.
+**Click** the microphone icon on the taskbar to open the settings window. You can also right-click the icon and choose **Settings…**, or run the app from the Start menu again while SoriType is running. Changes apply and are saved immediately.
 
 | Tab | Settings |
 |---|---|
@@ -226,7 +226,7 @@ In Korean, the character error rate is about 4.4% for Standard and about 8.6% fo
 
 - **Update**: When a new version is out, you get a notification. Click **Update** in the **Updates** tab of the settings window; SoriType downloads the update file, checks that it matches the file on GitHub, installs it and starts again. Your settings, replacement list and speech recognition models are kept.
   - To update manually, download `soritype-update-<version>.exe` (about 22 MB) from Releases and run it. Versions 1.4.0 and earlier have no Update tab, so update them once this way.
-- **Uninstall**: Windows Settings → Apps → Installed apps (Windows 10: Apps & features) → "soritype 받아쓰기" → Uninstall. Your own models, settings and replacement list are deleted as well, so copy any files you want to keep to another place first.
+- **Uninstall**: Windows Settings → Apps → Installed apps (Windows 10: Apps & features) → **SoriType** or **soritype 받아쓰기** → Uninstall. Upgrades from 1.11.0 or earlier keep the Korean name, even on English Windows. Your own models, settings and replacement list are deleted as well, so copy any files you want to keep to another place first.
 </details>
 
 ## Bug reports and suggestions

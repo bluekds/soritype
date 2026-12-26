@@ -38,12 +38,12 @@
 | `-PortableZip 경로` | 인터넷에서 앱을 받는 대신 이 버전·아키텍처의 zip 을 같은 기준으로 검사합니다. 로컬 빌드는 `installer/build.ps1 -Arch both` 가 기록을 갱신합니다. |
 | `-Models 경로` | `int8` 또는 `gpu_int8` 폴더나 zip, 또는 이를 담은 상위 폴더를 지정합니다. 첫 번째 인자로 경로만 주어도 됩니다. |
 | `-ModelRepo 사용자/저장소`, `-ModelRevision 버전` | 개인 모델을 추가하고 선택합니다. `-Models` 와 함께 쓸 수 없습니다. |
-| `-StartMenu`, `-Desktop`, `-Autostart` | 시작 메뉴, 바탕 화면 바로 가기와 Windows 시작 시 자동 실행을 각각 설정합니다. 이 저장소를 가리키는 기존 항목은 옵션 없이도 갱신합니다. |
+| `-StartMenu`, `-Desktop`, `-Autostart` | 시작 메뉴, 바탕 화면 바로 가기와 Windows 시작 시 자동 실행을 각각 설정합니다. 이 저장소를 가리키는 기존 항목은 옵션 없이도 갱신합니다. 기존 바로 가기 이름은 유지합니다. 새 이름은 Windows 표시 언어가 한국어면 **soritype 받아쓰기**, 그 밖에는 **SoriType**입니다. |
 | `-Stop` | 이 폴더에서 실행 중인 앱만 끄고 끝냅니다. |
 | `-Log 파일` | 설치 과정을 지정한 파일에 이어 씁니다. |
 | `-PythonTools` | 파일·마이크 도구와 미세조정 준비에 쓸 Python 3.12 환경도 설치합니다. |
 
-오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.11.0-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.11.0-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
+오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.11.1-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.11.1-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
 
 ### 직접 학습한 모델 쓰기 (Hugging Face)
 

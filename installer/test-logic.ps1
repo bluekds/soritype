@@ -51,12 +51,24 @@ foreach($v in '0.9.0','1.8.0','1.9.9','1.10.0','1.11.1','2.0.0'){
     $legacy=Test-SoriLegacyVersion $v
     Assert-Sori ($legacy -eq ([version]$v -lt [version]'1.10.0')) "language marker $v"
 }
-Assert-Sori ($iss.Contains("LinkName = 'soritype 받아쓰기.lnk';") -and $iss.Contains('UninstallDisplayName=soritype 받아쓰기') -and [regex]::Matches($iss,'LinkName = ').Count -eq 1) 'shared link and uninstall names'
+Assert-Sori ($iss.Contains("KoreanName = '$($SoriNames[0])';") -and $iss.Contains("EnglishName = '$($SoriNames[1])';")) 'shared localized shortcut names'
+Assert-Sori ($iss.Contains('UninstallDisplayName={code:DisplayTitle}') -and $iss.Contains('(PreviousName=KoreanName) or (PreviousName=EnglishName)')) 'preserve recognized uninstall names'
+Assert-Sori ($iss.Contains('not Owned[(I+3) mod 6]') -and $iss.Contains('for I := 0 to 5 do if Owned[I] then RetryDelete(Links[I])')) 'check both shortcut names before creation and removal'
 foreach($key in 'StartAtLogin','DesktopLink','ConfirmUninstall'){foreach($lang in 'ko','en'){Assert-Sori ($iss.Contains("$lang.$key=")) "missing $lang.$key"}}
 Assert-Sori ($iss -match '(?s)ssPostInstall.+?PostFailed := True;.+?Restore\(Relaunch\);\s+if not Broken then SuppressibleMsgBox\(PostFailureText,[^;]+;\s+exit;' -and $iss.Contains('if PostFailed then Result := 5;')) 'post-install failure restores, reports and fails'
 Assert-Sori ($iss -match '(?s)PageID=wpFinished.+?PostFailed then begin\s+LaunchBox.Visible := False;.+?FinishedLabel.Caption := PostFailureText;') 'failure page'
 Assert-Sori ($iss -match 'PostFailed := True;\s+Restore\(True\);') 'ready rollback fails'
-Assert-Sori ($iss -match "Link.IconLocation := Root\+'\\soritype.exe,0';\s+if not Owned") 'migrated link icon'
+Assert-Sori ($iss.Contains('OleCheck(Link.SetIconLocation(Exe, 0))') -and $iss.Contains('OleCheck(Persist.Load(Path, 0))')) 'update existing shortcut in place'
+$runtimePaths=[IO.File]::ReadAllText("$PSScriptRoot\runtime\paths.ps1")
+foreach ($production in $iss,$runtimePaths,[IO.File]::ReadAllText("$PSScriptRoot\runtime\setup.ps1")) {
+    Assert-Sori (!$production.Contains('WScript'+'.Shell')) 'Unicode shortcut APIs only'
+}
+foreach($desc in 'soritype 받아쓰기: 단축키를 누른 채 말하고 떼기','SoriType: Hold the shortcut to speak, then release'){
+    Assert-Sori ($iss.Contains($desc) -and $runtimePaths.Contains($desc)) 'shared shortcut descriptions'
+}
+Assert-Sori ($iss.IndexOf("'DisplayName',PreviousName") -gt $iss.IndexOf('Existing := False;')) 'check install before using old name'
+Assert-Sori ($iss.Contains('Result := Existing;') -and $iss.Contains('for I := 0 to 5 do if Owned[I] then Result := False;') -and $iss.Contains('ApplyShortcuts(False);')) 'repair only when all six are absent, including update'
+Assert-Sori ($iss.Contains('if ShortcutFailed and not WizardSilent then') -and $iss.Contains('if NewInstall and not HadRun then')) 'no silent dialog or Run repair'
 $build=[IO.File]::ReadAllText("$PSScriptRoot\build.ps1")
 $check=[scriptblock]::Create($build).Ast.Find({
     param($node)
@@ -108,11 +120,95 @@ try {
     $paths+="`nfunction Stop-SoriApp { param(`$Root) }"
     [IO.File]::WriteAllText("$fixture\paths.ps1",$paths,[Text.Encoding]::UTF8)
     [IO.File]::Copy("$PSScriptRoot\runtime\setup.ps1","$fixture\setup.ps1")
+    # A separate process: this one may already have compiled the type.
+    $quoted=$fixture.Replace("'","''")
+    $probe=& powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ". '$quoted\paths.ps1'; `$n=@(Get-SoriLinks 'C:\none' '$quoted\none' `$false).Count; `$n+[int][bool]('SoriShortcut' -as [type])"
+    Assert-Sori ("$probe" -eq '0') 'no Add-Type without a shortcut to read'
     [IO.File]::WriteAllText("$fixture\uninstall-only",'1')
     [IO.File]::WriteAllText("$base\soritype.install",'1')
     & {
         . "$fixture\paths.ps1"
-        Write-SoriOwners $base $fixture
+        $programs="$fixture\programs"
+        $desk="$fixture\desk"
+        foreach($dir in $programs,$desk){[void][IO.Directory]::CreateDirectory($dir)}
+        $ko="$programs\$($SoriNames[0]).lnk"
+        $en="$desk\$($SoriNames[1]).lnk"
+        Set-SoriShortcut $base $programs -Language ko
+        Set-SoriShortcut $base $desk -Language en
+        Assert-Sori ([IO.File]::Exists($ko) -and [IO.File]::Exists($en)) 'fresh ko and en'
+        # One compatibility fixture from the legacy writer, with an ASCII name.
+        $compat=Join-Path $env:TEMP ("legacy-"+[guid]::NewGuid()+'.lnk')
+        try {
+            $legacyLink=(New-Object -ComObject WScript.Shell).CreateShortcut($compat)
+            $legacyLink.TargetPath="$env:windir\notepad.exe"
+            $legacyLink.Arguments='--type'
+            $legacyLink.Save()
+            Assert-Sori ([SoriShortcut]::Read($compat).Arguments -eq '--type') 'legacy shortcut reader'
+        } finally {[IO.File]::Delete($compat)}
+        $wide="$fixture\ภาษาไทย-𠀀"
+        [void][IO.Directory]::CreateDirectory($wide)
+        $path="$wide\ทดสอบ-𠀀.lnk"
+        $custom=[SoriShortcut]::new()
+        $custom.TargetPath="$base\.python\py\pythonw.exe"
+        $custom.Arguments='-s "'+$base+'\dictate.py" --type'
+        $custom.WorkingDirectory=$wide
+        $custom.Description='คำอธิบาย 𠀀'
+        $custom.IconLocation="$wide\ไอคอน.ico"
+        $custom.IconIndex=7
+        $custom.Save($path,$false)
+        $loaded=[SoriShortcut]::Read($path)
+        foreach ($field in 'TargetPath','Arguments','WorkingDirectory','Description','IconLocation','IconIndex') {
+            Assert-Sori ($loaded.$field -ceq $custom.$field) "Unicode shortcut $field"
+        }
+        [IO.File]::Delete($path)
+        $custom.WorkingDirectory=$fixture
+        $custom.Save($ko,$false)
+        Set-SoriShortcut $base $programs -Language en
+        $migrated=[SoriShortcut]::Read($ko)
+        Assert-Sori ($migrated.TargetPath -eq "$base\soritype.exe" -and $migrated.Arguments -eq '--type' -and $migrated.WorkingDirectory -eq $fixture -and $migrated.Description -ceq $custom.Description -and $migrated.IconLocation -eq "$base\soritype.exe" -and $migrated.IconIndex -eq 0) 'legacy Python migration preserves metadata'
+        Set-SoriShortcut $base $desk -Language ko -OwnedOnly
+        Assert-Sori ([IO.File]::Exists($ko) -and [IO.File]::Exists($en) -and @(Get-SoriLinks $base $desk).Count -eq 1 -and @(Get-SoriLinks $base $programs).Count -eq 1) 'preserve each original name'
+        $second="$programs\$($SoriNames[1]).lnk"
+        [IO.File]::Copy($en,$second)
+        Write-SoriOwners $base $fixture Stop $programs $desk
+        foreach($i in 1,5,6){Assert-Sori ([IO.File]::Exists("$fixture\owner$i")) "marker $i"}
+        foreach($file in $ko,$second){$custom.Save($file,$false)}
+        $lock=[IO.File]::Open($second,'Open','Read','Read')
+        $failed=$false
+        try {Set-SoriShortcut $base $programs -Language en 3>$null} catch {$failed=$true} finally {$lock.Dispose()}
+        Assert-Sori ($failed -and [SoriShortcut]::Read($ko).TargetPath -eq $custom.TargetPath) 'roll back both on locked update'
+        Set-SoriShortcut $base $programs -Language en
+        foreach($file in $ko,$second){
+            $updated=[SoriShortcut]::Read($file)
+            Assert-Sori ($updated.TargetPath -eq "$base\soritype.exe" -and $updated.Arguments -eq '--type' -and $updated.Description -ceq $custom.Description) 'update both owned names'
+        }
+        $foreign=[SoriShortcut]::new()
+        $foreign.TargetPath=$foreign.IconLocation="$fixture\other.exe"
+        $foreign.WorkingDirectory=$fixture
+        $foreign.Description='foreign'
+        $foreign.Save($second,$false)
+        Set-SoriShortcut $base $programs -Language en
+        foreach($dir in $programs,$desk){foreach($owned in Get-SoriLinks $base $dir){[IO.File]::Delete($owned.Path)}}
+        Assert-Sori (![IO.File]::Exists($ko) -and ![IO.File]::Exists($en) -and [IO.File]::Exists($second)) 'remove only ours'
+        $warnings=@(Set-SoriShortcut $base $programs -Language en 3>&1)
+        $warnings+=@(Set-SoriShortcut $base $programs -Language en 3>&1)
+        Assert-Sori (@($warnings | Where-Object {$_ -like '*Run soritype.exe*'}).Count -eq 1) 'one nonfatal shortcut notice'
+        Assert-Sori ([SoriShortcut]::Read($second).TargetPath -eq $foreign.TargetPath) 'never overwrite foreign SoriType'
+        function Test-RepairNeeded {
+            foreach($dir in $base,$programs,$desk){if(Get-SoriLinks $base $dir){return $false}}
+            return $true
+        }
+        Assert-Sori (Test-RepairNeeded) 'foreign alone does not prevent repair'
+        foreach($dir in $base,$programs,$desk){
+            foreach($lang in 'ko','en'){
+                if($dir -eq $programs -and $lang -eq 'en'){[IO.File]::Delete($second)}
+                Set-SoriShortcut $base $dir -Language $lang
+                Assert-Sori (!(Test-RepairNeeded)) "single owned $dir $lang prevents repair"
+                [IO.File]::Delete((Get-SoriLinks $base $dir).Path)
+            }
+        }
+        Assert-Sori (Test-RepairNeeded) 'no owned shortcuts'
+        Write-SoriOwners $base $fixture Stop $programs $desk
         Assert-Sori (![IO.File]::Exists("$fixture\owner3")) 'absent Run owner'
         Assert-Sori ($null -eq (Get-SoriRunValue "$empty\$([guid]::NewGuid())")) 'absent Run key'
     }

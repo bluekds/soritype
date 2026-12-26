@@ -37,7 +37,7 @@ OutputBaseFilename=soritype-setup-{#AppVersion}{#Suffix}
 #endif
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\soritype.exe
-UninstallDisplayName=soritype 받아쓰기
+UninstallDisplayName={code:DisplayTitle}
 WizardStyle=modern
 Compression=lzma2/fast
 SolidCompression=no
@@ -115,18 +115,21 @@ const
   IOAttempts = 15;
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#AppGuid}}_is1';
-  LinkName = 'soritype 받아쓰기.lnk';
+  KoreanName = 'soritype 받아쓰기';
+  EnglishName = 'SoriType';
 var
   ReusingGPU, Installing, Broken, GpuPlaced, Probed, Supported: Boolean;
-  Arguments: array[0..2] of String;
+  Arguments: array[0..5] of String;
   RunArgs, IOFailure: String;
   LegacyKorean: Boolean;
+  PreviousName: String;
+  ShortcutFailed: Boolean;
   PostFailed, Existing, Relaunch, Extracted, Fetching, Cancelled, Stopped, Finished, Switched: Boolean;
   Chosen, Root, Work, OriginalRun, TestModels: String;
   RunMine, HadRun, ChangedRun, HasRust: Boolean;
-  Links: array[0..2] of String;
-  Owned, Changed: array[0..2] of Boolean;
-  Old: array[0..2] of AnsiString;
+  Links: array[0..5] of String;
+  Owned, Changed: array[0..5] of Boolean;
+  Old: array[0..5] of AnsiString;
   DevicePage: TInputOptionWizardPage;
   Progress: TOutputProgressWizardPage;
   LaunchBox: TNewCheckBox;
@@ -143,6 +146,12 @@ end;
 function LocalText(Korean, English: String): String;
 begin
   if ActiveLanguage = 'ko' then Result := Korean else Result := English;
+end;
+
+function DisplayTitle(Param: String): String;
+begin
+  Result := LocalText(KoreanName, EnglishName);
+  if (PreviousName=KoreanName) or (PreviousName=EnglishName) then Result := PreviousName;
 end;
 
 function UpgradeInstall: Boolean;
@@ -203,43 +212,118 @@ begin
 end;
 
 procedure Snapshot;
-var I: Integer;
+var I, Marker: Integer; Dir: array[0..2] of String;
 begin
-  Links[0] := Root+'\'+LinkName;
-  Links[1] := ExpandConstant('{userprograms}\')+LinkName;
-  Links[2] := ExpandConstant('{userdesktop}\')+LinkName;
-  for I := 0 to 2 do begin
+  Dir[0] := Root;
+  Dir[1] := ExpandConstant('{userprograms}');
+  Dir[2] := ExpandConstant('{userdesktop}');
+  for I := 0 to 5 do begin
+    Marker := I;
+    if I < 3 then Links[I] := Dir[I]+'\'+KoreanName+'.lnk'
+    else begin
+      Marker := I+1; { owner3 belongs to Run }
+      Links[I] := Dir[I-3]+'\'+EnglishName+'.lnk';
+    end;
     Changed[I] := False;
-    Owned[I] := FileExists(Links[I]) and Owner(I, Arguments[I]);
+    Owned[I] := FileExists(Links[I]) and Owner(Marker, Arguments[I]);
     if Owned[I] and not LoadStringFromFile(Links[I],Old[I]) then RaiseException(LocalText('바로 가기 백업 실패', 'Cannot back up shortcut'));
   end;
   HadRun := RegValueExists(HKCU,RunKey,'soritype');
   RunMine := HadRun and RegQueryStringValue(HKCU,RunKey,'soritype',OriginalRun) and Owner(3,RunArgs);
 end;
 
-procedure SwitchLinks;
-var I: Integer; Shell, Link: Variant; Wanted: Boolean;
+type
+  { Vtable order from Inno Setup CodeAutomation2. Only the setters below are used. }
+  IShellLinkW = interface(IUnknown)
+    '{000214F9-0000-0000-C000-000000000046}'
+    procedure GetPath;
+    procedure GetIDList;
+    procedure SetIDList;
+    procedure GetDescription;
+    procedure SetDescription;
+    function GetWorkingDirectory(Buffer: String; Capacity: Integer): HResult;
+    function SetWorkingDirectory(Path: String): HResult;
+    procedure GetArguments;
+    function SetArguments(Value: String): HResult;
+    procedure GetHotkey;
+    procedure SetHotkey;
+    procedure GetShowCmd;
+    procedure SetShowCmd;
+    procedure GetIconLocation;
+    function SetIconLocation(Path: String; Index: Integer): HResult;
+    procedure SetRelativePath;
+    procedure Resolve;
+    function SetPath(Path: String): HResult;
+  end;
+  IPersistFile = interface(IUnknown)
+    '{0000010B-0000-0000-C000-000000000046}'
+    procedure GetClassID;
+    procedure IsDirty;
+    function Load(Path: String; Mode: Longint): HResult;
+    function Save(Path: String; Remember: BOOL): HResult;
+  end;
+
+procedure UpdateShortcut(Path, Exe, Args: String);
+var Obj: IUnknown; Link: IShellLinkW; Persist: IPersistFile; Dir: String;
 begin
-  Switched := True;
-  Shell := CreateOleObject('WScript.Shell');
-  for I := 0 to 2 do begin
-    Wanted := Owned[I];
-#ifndef Update
-    if NewInstall and not FileExists(Links[I]) then Wanted := (I<2) or WizardIsTaskSelected('desktopicon');
-#endif
-    if Wanted then begin
-      Link := Shell.CreateShortcut(Links[I]);
-      Link.TargetPath := Root+'\soritype.exe';
-      Link.Arguments := Arguments[I];
-      Link.IconLocation := Root+'\soritype.exe,0';
-      if not Owned[I] then begin
-        Link.WorkingDirectory := Root;
-        Link.Description := LocalText('soritype 받아쓰기: 단축키를 누른 채 말하고 떼기', 'soritype dictation: Hold the shortcut to speak, then release');
-      end;
+  Obj := CreateComObject(StringToGuid('{00021401-0000-0000-C000-000000000046}'));
+  Link := IShellLinkW(Obj);
+  Persist := IPersistFile(Obj);
+  OleCheck(Persist.Load(Path, 0));
+  { SetPath may silently change the working directory. }
+  SetLength(Dir, 32768);
+  OleCheck(Link.GetWorkingDirectory(Dir, Length(Dir)));
+  if Pos(#0, Dir)>0 then SetLength(Dir, Pos(#0, Dir)-1);
+  OleCheck(Link.SetPath(Exe));
+  OleCheck(Link.SetWorkingDirectory(Dir));
+  OleCheck(Link.SetArguments(Args));
+  OleCheck(Link.SetIconLocation(Exe, 0));
+  OleCheck(Persist.Save(Path, True));
+end;
+
+function RepairShortcuts: Boolean;
+var I: Integer;
+begin
+  Result := Existing;
+  for I := 0 to 5 do if Owned[I] then Result := False;
+end;
+
+procedure ApplyShortcuts(Desktop: Boolean);
+var I: Integer; Repair: Boolean; Exe, Description: String;
+begin
+  Repair := RepairShortcuts;
+  Exe := Root+'\soritype.exe';
+  Description := LocalText('soritype 받아쓰기: 단축키를 누른 채 말하고 떼기', 'SoriType: Hold the shortcut to speak, then release');
+  for I := 0 to 5 do begin
+    if Owned[I] then begin
       Changed[I] := True;
-      Link.Save;
+      UpdateShortcut(Links[I], Exe, Arguments[I]);
+    end else if (NewInstall or Repair) and not Owned[(I+3) mod 6] and
+        ((I<3) = (ActiveLanguage='ko')) and ((I mod 3<2) or (NewInstall and Desktop)) then begin
+      if FileExists(Links[I]) then begin
+        Log('Shortcut already exists: '+Links[I]);
+        continue;
+      end;
+      try
+        Changed[I] := True;
+        CreateShellLink(Links[I], Description, Exe, '', Root, Exe, 0, SW_SHOWNORMAL);
+      except
+        ShortcutFailed := True;
+        Log('Cannot create shortcut '+Links[I]+': '+GetExceptionMessage);
+      end;
     end;
   end;
+end;
+
+procedure SwitchLinks;
+var Wanted: Boolean;
+begin
+  Switched := True;
+#ifdef Update
+  ApplyShortcuts(False);
+#else
+  ApplyShortcuts(WizardIsTaskSelected('desktopicon'));
+#endif
   Wanted := RunMine;
 #ifndef Update
   if NewInstall and not HadRun then Wanted := WizardIsTaskSelected('autostart');
@@ -337,7 +421,7 @@ begin
   if Finished then exit;
   Finished := True;
   if Switched then begin
-    for I := 0 to 2 do
+    for I := 0 to 5 do
       if Changed[I] then begin
         if Owned[I] then begin
           if not SaveStringToFile(Links[I],Old[I],False) then RestoreError(Links[I]);
@@ -357,7 +441,7 @@ begin
   end;
   if StartOld and Existing and Stopped and not CheckForMutexes('Local\voice_asr_dictate') then begin
     Target := '';
-    for I := 2 downto 0 do if Owned[I] then Target := Links[I];
+    for I := 5 downto 0 do if Owned[I] then Target := Links[I];
     Params := '';
     if (Target = '') and RunMine then begin
       Target := Trim(OriginalRun);
@@ -393,6 +477,7 @@ begin
     Result := not DirExists(Root) or DirIsEmpty(Root);
     Existing := False;
   end;
+  if Existing then RegQueryStringValue(HKCU,UninstallKey,'DisplayName',PreviousName);
 #ifdef Update
   Result := Result and Existing;
 #endif
@@ -787,6 +872,9 @@ begin
       if not Broken then SuppressibleMsgBox(PostFailureText,mbError,MB_OK,IDOK);
       exit;
     end;
+    if ShortcutFailed and not WizardSilent then
+      MsgBox(LocalText('바로 가기를 만들지 못했습니다. 설치 폴더의 soritype.exe 를 실행하세요.',
+        'Could not create a shortcut. Run soritype.exe in the installation folder.'), mbInformation, MB_OK);
     if Relaunch then Launch(False);
   end;
   if (CurStep=ssDone) and not Finished then begin
@@ -829,6 +917,6 @@ begin
       Abort;
     end;
     if RunMine then RegDeleteValue(HKCU,RunKey,'soritype');
-    for I := 0 to 2 do if Owned[I] then RetryDelete(Links[I]);
+    for I := 0 to 5 do if Owned[I] then RetryDelete(Links[I]);
   end;
 end;

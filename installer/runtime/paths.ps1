@@ -254,16 +254,143 @@ function Get-SoriOwnerExe($Root,$Dest,$Action) {
     if ($Action -eq 'Remove') {return "$Root\soritype.exe"}
     return "$Dest\..\soritype.exe"
 }
-function Write-SoriOwners($Root,$Dest,$Action) {
+$SoriNames='soritype 받아쓰기','SoriType'
+function Initialize-SoriShortcut {
+    if ('SoriShortcut' -as [type]) {return}
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+[ComImport, Guid("00021401-0000-0000-C000-000000000046")] class SoriShellLink {}
+[ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")] interface IShellLinkW {
+    void GetPath([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder f,int c,IntPtr fd,int fl);
+    void GetIDList(out IntPtr p);
+    void SetIDList(IntPtr p);
+    void GetDescription([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder n,int c);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string n);
+    void GetWorkingDirectory([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder d,int c);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string d);
+    void GetArguments([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder a,int c);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string a);
+    void GetHotkey(out short k);
+    void SetHotkey(short k);
+    void GetShowCmd(out int s);
+    void SetShowCmd(int s);
+    void GetIconLocation([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder i,int c,out int n);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string i,int n);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string p,int r);
+    void Resolve(IntPtr h,int f);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string f);
+}
+
+public sealed class SoriShortcut {
+    public string TargetPath, Arguments, WorkingDirectory, Description, IconLocation;
+    public int IconIndex;
+
+    public static SoriShortcut Read(string path) {
+        var link = (IShellLinkW)new SoriShellLink();
+        try {
+            ((IPersistFile)link).Load(path, 0);
+            var result = new SoriShortcut();
+            var text = new StringBuilder(32768);
+            link.GetPath(text, text.Capacity, IntPtr.Zero, 0);
+            result.TargetPath = text.ToString();
+            link.GetArguments(text.Clear(), text.Capacity);
+            result.Arguments = text.ToString();
+            link.GetWorkingDirectory(text.Clear(), text.Capacity);
+            result.WorkingDirectory = text.ToString();
+            link.GetDescription(text.Clear(), text.Capacity);
+            result.Description = text.ToString();
+            link.GetIconLocation(text.Clear(), text.Capacity, out result.IconIndex);
+            result.IconLocation = text.ToString();
+            return result;
+        } finally { Marshal.FinalReleaseComObject(link); }
+    }
+
+    public void Save(string path, bool update) {
+        var link = (IShellLinkW)new SoriShellLink();
+        try {
+            var file = (IPersistFile)link;
+            string directory = WorkingDirectory;
+            if (update) {
+                file.Load(path, 0);
+                var text = new StringBuilder(32768);
+                link.GetWorkingDirectory(text, text.Capacity);
+                directory = text.ToString();
+            }
+            link.SetPath(TargetPath);
+            link.SetArguments(Arguments ?? "");
+            link.SetIconLocation(IconLocation, IconIndex);
+            // SetPath can implicitly replace an existing working directory.
+            link.SetWorkingDirectory(directory);
+            if (!update) link.SetDescription(Description);
+            file.Save(path, true);
+        } finally { Marshal.FinalReleaseComObject(link); }
+    }
+}
+'@
+}
+function Get-SoriLinks($Root,$Dir,$Arm=(Test-SoriArm64 "$Root\soritype.exe")) {
+    foreach ($n in 0,1) {
+        $path=Join-Path $Dir ($SoriNames[$n]+'.lnk')
+        if (![IO.File]::Exists($path)) {continue}
+        # Add-Type can fail on some TEMP paths. A new installation must not need it here.
+        Initialize-SoriShortcut
+        try {$link=[SoriShortcut]::Read($path)}
+        catch {Write-Warning "Cannot read shortcut $path : $_";continue}
+        $a=Get-SoriLaunchArgs $Root ('"'+$link.TargetPath+'" '+$link.Arguments) $Arm
+        if ($null -ne $a) {[pscustomobject]@{Path=$path;Args=$a;Offset=4*$n}}
+    }
+}
+function Set-SoriShortcut($Root,$Dir,[switch]$OwnedOnly,$Language=(Get-UICulture).TwoLetterISOLanguageName) {
+    $owned=@(Get-SoriLinks $Root $Dir)
+    if (!$owned.Count) {
+        if ($OwnedOnly) {return}
+        $path=Join-Path $Dir ($SoriNames[[int]($Language -ne 'ko')]+'.lnk')
+        try {
+            if ([IO.File]::Exists($path)) {throw "Shortcut already exists: $path"}
+            Initialize-SoriShortcut
+            $link=[SoriShortcut]::new()
+            $link.TargetPath=$link.IconLocation="$Root\soritype.exe"
+            $link.WorkingDirectory=$Root
+            if ($Language -eq 'ko') {$link.Description='soritype 받아쓰기: 단축키를 누른 채 말하고 떼기'}
+            else {$link.Description='SoriType: Hold the shortcut to speak, then release'}
+            $link.Save($path,$false)
+        }
+        catch {
+            Write-Warning "Cannot create shortcut $path : $_"
+            if (!$script:SoriShortcutWarning) {
+                $script:SoriShortcutWarning=$true
+                if ($Language -eq 'ko') {Write-Warning '바로 가기를 만들지 못했습니다. 설치 폴더의 soritype.exe 를 실행하세요.'}
+                else {Write-Warning 'Could not create a shortcut. Run soritype.exe in the installation folder.'}
+            }
+        }
+        return
+    }
+    $link=[SoriShortcut]::new()
+    $link.TargetPath=$link.IconLocation="$Root\soritype.exe"
+    $backups=@{}
+    try {
+        foreach ($item in $owned) {
+            $backups[$item.Path]=[IO.File]::ReadAllBytes($item.Path)
+            $link.Arguments=$item.Args
+            $link.Save($item.Path,$true)
+        }
+    } catch {
+        foreach ($path in $backups.Keys) {
+            try {[IO.File]::WriteAllBytes($path,$backups[$path])}
+            catch {Write-Warning "Cannot restore shortcut $path : $_"}
+        }
+        throw
+    }
+}
+function Write-SoriOwners($Root,$Dest,$Action,$Programs=[Environment]::GetFolderPath('Programs'),$DesktopDir=[Environment]::GetFolderPath('DesktopDirectory')) {
     $arm=Test-SoriArm64 (Get-SoriOwnerExe $Root $Dest $Action)
-    $shell=New-Object -ComObject WScript.Shell
     $i=0
-    foreach($dir in $Root,[Environment]::GetFolderPath('Programs'),[Environment]::GetFolderPath('DesktopDirectory')) {
-        $path=Join-Path $dir 'soritype 받아쓰기.lnk'
-        if ([IO.File]::Exists($path)) {
-            $link=$shell.CreateShortcut($path)
-            $a=Get-SoriLaunchArgs $Root ('"'+$link.TargetPath+'" '+$link.Arguments) $arm
-            if ($null -ne $a) {[IO.File]::WriteAllText("$Dest\owner$i","!$a",[Text.Encoding]::UTF8)}
+    foreach($dir in $Root,$Programs,$DesktopDir) {
+        foreach ($link in Get-SoriLinks $Root $dir $arm) {
+            [IO.File]::WriteAllText("$Dest\owner$($i+$link.Offset)","!$($link.Args)",[Text.Encoding]::UTF8)
         }
         $i++
     }

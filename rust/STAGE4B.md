@@ -546,3 +546,24 @@ clippy 두 구성, fmt --check, ARM64 cargo check, installer/test-logic.ps1을 �
 | soritype-portable-1.11.0-x64.zip | 13581417 | 220376B83E1CBF9A8EA47342A1D231F42A2302F21080D88586289641F6C3FF08 |
 | soritype-setup-1.11.0.exe | 22057800 | 06791052E03CCC15D5F52436C9828EB6168A2CE4CA72EABE7E2DDE2F70AF01B4 |
 | soritype-update-1.11.0.exe | 22056555 | 85F1D9EFEA5B88B0D964565500F276AA52050E3BC5CB5442D88DA22F1BAD8CD2 |
+
+## 1.11.1 바로 가기
+
+WScript.Shell은 바로 가기 경로를 프로세스의 ANSI 코드 페이지로 바꾼다. 코드 페이지가 1252인 프로세스에서 `soritype 받아쓰기.lnk` 저장은 0x8007007B로 실패하고 읽으면 대상이 비어 있다. 1.11.0까지의 설치기는 이 실패를 설치 실패로 처리했다. 실제 영어 Windows가 아니라 activeCodePage 매니페스트로 코드 페이지만 바꿔 재현했다.
+
+- 설치기와 runtime 스크립트에서 WScript.Shell을 없앴다. 새 바로 가기는 Inno의 CreateShellLink로, 기존 바로 가기 갱신과 PowerShell의 읽기·쓰기는 IShellLinkW와 IPersistFile로 한다. SetPath가 작업 폴더를 바꿀 수 있어 갱신 때 원래 값을 다시 넣는다.
+- 한국어로 설치하면 soritype 받아쓰기, 그 밖에는 SoriType이다. portable은 Windows 표시 언어로 정한다. 이미 있는 우리 바로 가기와 제거 목록의 이름은 유지한다. 한 위치에 둘이 있으면 둘 다 갱신한다. 표식은 owner0~2가 한국어, owner3이 Run, owner4~6이 영어 이름이다.
+- 새 바로 가기를 만들지 못해도 설치를 끝내고 한 번 알린다. 기존 바로 가기를 갱신하지 못하면 이전처럼 되돌린다.
+- 기존 설치인데 여섯 위치 어디에도 우리 바로 가기가 없으면 설치 폴더와 시작 메뉴에 만든다. 1.11.0 이하의 설치가 실패한 PC를 위한 것이다.
+- 읽을 바로 가기가 없으면 Add-Type을 쓰지 않는다. TEMP 경로에 코드 페이지 밖의 글자가 있으면 PowerShell 5.1의 C# 컴파일이 실패해 새 설치가 첫 단계에서 멈추기 때문이다. 이런 PC에서 업데이트와 제거가 실패하는 문제는 1.11.0과 같이 남아 있다.
+
+실행 파일의 소스는 1.11.0과 같고 버전만 다르다. cargo test --locked 136개, catalog 12개, settings_win32, clippy 두 구성, fmt --check, ARM64 cargo check, installer/test-logic.ps1을 통과했다. installer/test-portable.ps1은 a17에서 5회 연속 통과했다. 실제 영어 Windows 설치와 전체 되돌리기는 시험하지 않았다.
+
+작업 폴더의 .cache/tmp/armbuild/a17과 b17에 1.11.1을 -Arch both로 두 번 빌드했다. 두 빌드 사이에 앱 크레이트의 배포 산출물을 지웠다. 네 파일 모두 바이트 단위로 일치했다(a17=b17). 두 ZIP의 크기와 SHA-256은 installer/portable.json과 일치했다. check-packages.py는 양쪽에서 각각 portable x64 25개, ARM64 24개, setup 36개, update 34개를 확인했다. 파일 수는 1.11.0(a16)과 같다.
+
+| 파일 | 바이트 | SHA-256 |
+|---|---:|---|
+| soritype-portable-1.11.1-arm64.zip | 13005218 | 82785CF9753E8E63E4DBE7A15E9B119BB2B91AFF2B38BFFA81BB0392BFE1D5E9 |
+| soritype-portable-1.11.1-x64.zip | 13582094 | AF4BA4B79240169BA026530966BF9783820AEC04B0BF1F0D2E2522B1F96AC501 |
+| soritype-setup-1.11.1.exe | 22061288 | A3C47157A0FB1460776F282D25D6479084C467BCA7370EDB6A7C4F0A3A83CC9D |
+| soritype-update-1.11.1.exe | 22060125 | C89170609D76F4FAD11724E99C82235DAC970E4F9117D61A8F96AB8247280C0B |

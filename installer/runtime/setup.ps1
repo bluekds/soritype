@@ -12,22 +12,6 @@ if ($InstallRoot) {
 if (!$base -or !$base.Contains('\') -or $base -eq [IO.Path]::GetPathRoot($base).TrimEnd('\')) {throw '설치 경로 오류'}
 $exe="$base\soritype.exe"
 $registry='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$name='soritype 받아쓰기.lnk'
-function Set-SoriShortcut($path,[switch]$OwnedOnly) {
-    if ($OwnedOnly -and ![IO.File]::Exists($path)) {return}
-    $link=(New-Object -ComObject WScript.Shell).CreateShortcut($path)
-    if ([IO.File]::Exists($path) -and !(Test-SoriOwner $base $link.TargetPath @(Split-SoriCommand ('app '+$link.Arguments)|Select-Object -Skip 1))) {
-        if ($OwnedOnly) {return}
-        throw "다른 바로 가기: $path"
-    }
-    $launch=Get-SoriLaunchArgs $base ('"'+$link.TargetPath+'" '+$link.Arguments)
-    $link.TargetPath=$exe
-    $link.WorkingDirectory=$base
-    $link.Arguments=[string]$launch
-    $link.IconLocation="$exe,0"
-    $link.Description='soritype 받아쓰기: 단축키를 누른 채 말하고 떼기'
-    $link.Save()
-}
 function Copy-SoriModel($Path,$New,$Id) {
     $allowed='encoder.onnx','decoder.onnx','mel_filters.npy','vocab.json','LICENSE.txt','NOTICE.txt','SOURCE.txt'
     $dir="$New\$Id"
@@ -199,7 +183,7 @@ try {
         } finally {$child.Dispose()}
     }
     if ($Action -in 'Stop','Remove') {
-        foreach ($i in 0..3) {Invoke-SoriIO { [IO.File]::Delete("$PSScriptRoot\owner$i") }}
+        foreach ($i in 0..6) {Invoke-SoriIO { [IO.File]::Delete("$PSScriptRoot\owner$i") }}
         Write-SoriOwners $base $PSScriptRoot $Action
     }
     if ($Stop -or $Action -eq 'Stop') {Stop-SoriApp $base;return}
@@ -246,12 +230,12 @@ try {
             } finally {Remove-SoriTree $base $stage}
         }
     }
-    Set-SoriShortcut "$base\$name"
+    Set-SoriShortcut $base $base
     if ($StartMenu -or $MigrateRun) {
-        Set-SoriShortcut (Join-Path ([Environment]::GetFolderPath('Programs')) $name) -OwnedOnly:(!$StartMenu)
+        Set-SoriShortcut $base ([Environment]::GetFolderPath('Programs')) -OwnedOnly:(!$StartMenu)
     }
     if ($Desktop -or $MigrateRun) {
-        Set-SoriShortcut (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) $name) -OwnedOnly:(!$Desktop)
+        Set-SoriShortcut $base ([Environment]::GetFolderPath('DesktopDirectory')) -OwnedOnly:(!$Desktop)
     }
     $value=if ($Autostart -or $MigrateRun) {Get-SoriRunValue $registry}
     if ($Autostart -or ($MigrateRun -and (Test-SoriRun $base $value))) {

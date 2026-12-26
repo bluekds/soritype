@@ -44,12 +44,12 @@ Setup keeps the settings, replacement list and models from the Python version. I
 | `-PortableZip PATH` | Use a local ZIP for this version and architecture. Setup applies the same checks as for a download. For local builds, `installer/build.ps1 -Arch both` updates the manifest. |
 | `-Models PATH` | Specify an `int8` or `gpu_int8` folder or ZIP, or a parent folder containing them. You can also pass just the path as the first argument. |
 | `-ModelRepo user/repo`, `-ModelRevision REVISION` | Add and select a custom model. You cannot combine this with `-Models`. |
-| `-StartMenu`, `-Desktop`, `-Autostart` | Create a Start menu shortcut, create a desktop shortcut or start the app with Windows, respectively. Setup updates existing entries that point to this repository even without these options. |
+| `-StartMenu`, `-Desktop`, `-Autostart` | Create a Start menu shortcut, create a desktop shortcut or start the app with Windows, respectively. Setup updates existing entries that point to this repository even without these options. Existing shortcuts keep their names. New shortcuts use **SoriType**, or **soritype 받아쓰기** if the Windows display language is Korean. |
 | `-Stop` | Stop only the app running from this folder, then exit. |
 | `-Log FILE` | Append the setup log to the specified file. |
 | `-PythonTools` | Also install a Python 3.12 environment for the file and microphone tools and for fine-tuning preparation. |
 
-For an offline installation, run `.\setup.cmd -PortableZip ".\soritype-portable-1.11.0-x64.zip" -Models ".\int8.zip"`. For ARM64, use `soritype-portable-1.11.0-arm64.zip`. NVIDIA libraries and Python packages may require separate downloads.
+For an offline installation, run `.\setup.cmd -PortableZip ".\soritype-portable-1.11.1-x64.zip" -Models ".\int8.zip"`. For ARM64, use `soritype-portable-1.11.1-arm64.zip`. NVIDIA libraries and Python packages may require separate downloads.
 
 ### Using a model you trained (Hugging Face)
 
