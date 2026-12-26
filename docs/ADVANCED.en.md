@@ -2,7 +2,7 @@
 
 [한국어](ADVANCED.md) · **English**
 
-This guide covers installation from the repository, the file and microphone transcription scripts, and command-line options. If you are new to SoriType, we recommend the installer in the [README](../README.en.md).
+This guide covers installation from the repository, the file and microphone transcription scripts, and command-line options. If you are new to SoriType, we recommend the installer in the [README](../README.md).
 
 - [Dictation language](#dictation-language-1100)
 - [Files and folders](#files-and-folders)

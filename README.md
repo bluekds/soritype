@@ -1,246 +1,246 @@
 <div align="center">
 
-<img src="assets/tray_idle.png" width="72" alt="soritype 아이콘">
+<img src="assets/tray_idle.png" width="72" alt="soritype icon">
 
 # SoriType (소리타이프)
 
-**말하면, 커서 자리에 글이 들어갑니다.**
+**Speak, and the text appears at your cursor.**
 
-Windows 용 한국어 받아쓰기 앱 · 인터넷 없이 내 PC 안에서만 동작 · 무료 · 오픈 소스
+Dictation in 14 languages for Windows · Runs entirely on your PC, no internet needed · Free · Open source
 
-**[받아쓰기 언어 14개](#지원-언어)**<br>한국어 · 영어 · 일본어 · 중국어 · 스페인어 · 프랑스어 · 독일어<br>이탈리아어 · 포르투갈어 · 네덜란드어 · 폴란드어 · 그리스어 · 베트남어 · 아랍어
+**[14 dictation languages](#languages)**<br>English · Korean · Japanese · Chinese · Spanish · French · German<br>Italian · Portuguese · Dutch · Polish · Greek · Vietnamese · Arabic
 
-<sub>Offline push-to-talk dictation for Windows in Korean and 13 other languages: hold a key, speak, release, and the text appears at your cursor.</sub>
-
-**한국어** · [English](README.en.md)
+**English** · [한국어](README.ko.md)
 
 [![release](https://img.shields.io/github/v/release/bluekds/soritype)](https://github.com/bluekds/soritype/releases/latest) [![license](https://img.shields.io/github/license/bluekds/soritype)](LICENSE) ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6)
 
-[**⬇ 내려받기 (Windows)**](https://github.com/bluekds/soritype/releases/latest/download/soritype-setup.exe) · [바뀐 점과 다른 파일](https://github.com/bluekds/soritype/releases/latest)
+[**⬇ Download (Windows)**](https://github.com/bluekds/soritype/releases/latest/download/soritype-setup.exe) · [Release notes and other files](https://github.com/bluekds/soritype/releases/latest)
 
 </div>
 
-<p align="center"><img src="assets/demo/demo.gif" width="800" alt="오른쪽 Ctrl 을 누른 채 말하고 떼면 메모 창의 커서 자리에 문장이 들어가는 모습, 이어서 오른쪽 Ctrl + Win 으로 켜고 끄는 모드"></p>
+<p align="center"><img src="assets/demo/demo-en.gif" width="800" alt="In a notes window, the speaker holds Right Ctrl, dictates a meeting update in English and releases the key, and the sentence appears at the cursor. The speaker then turns dictation on and off with Right Ctrl + Win to add a second sentence."></p>
 
-## 이런 분께 좋습니다
+> Choose your language in **Settings → Dictation → Language**. Korean dictation switches the interface to Korean. To switch back, open **설정 → 받아쓴 글 → 받아쓰기 언어** and select **영어 (English)**.
 
-- 메일, 메신저, 문서에 **긴 글을 빨리** 쓰고 싶은 분
-- 손목이 아프거나 **타자가 불편한** 분
-- 회의 메모·아이디어를 **말로 바로 적고** 싶은 분
-- 음성이 **외부 서버로 나가는 게 꺼려지는** 분
+## Who it is for
 
-## 특징
+- People who want to write **long emails, messages and documents quickly**
+- People whose wrists hurt, or who find **typing difficult**
+- People who want to **capture meeting notes and ideas by voice**
+- People who **do not want their voice sent to an outside server**
+
+## Features
 
 | | |
 |---|---|
-| 🔒 **내 PC 안에서만** | 음성을 인터넷으로 보내지 않습니다. 인식은 모두 PC 에서 하고, 인터넷은 모델과 필요한 구성 요소를 받거나 새 버전을 확인하고 업데이트할 때만 씁니다. |
-| ⌨️ **어느 프로그램에서나** | 메모장, 카카오톡, 브라우저, Word… 커서가 있는 곳이면 어디든 들어갑니다. |
-| ⚡ **빠름** | 5초 동안 말한 것을 RTX 4090 에서 0.04초, CPU(i7-13700KF)에서 약 0.1초 만에 인식합니다. GPU 가 없어도 됩니다. |
-| 🧹 **깔끔하게** | "어어", "음음" 같은 군말과 더듬은 반복을 지우고, 자주 틀리는 말은 바꾸기 사전으로 고칩니다. 다른 언어의 군말은 모델이 정리하며, 효과는 언어마다 다릅니다. |
+| 🔒 **Stays on your PC** | Your voice is never sent over the internet. All recognition happens on your PC; the internet is used only to download the model and required components, and to check for and install updates. |
+| ⌨️ **Works in any app** | Notepad, KakaoTalk, your browser, Word: the text goes wherever the cursor is. |
+| ⚡ **Fast** | Recognizes 5 seconds of speech in 0.04 seconds on an RTX 4090, and in about 0.1 seconds on a CPU (i7-13700KF). No GPU required. |
+| 🧹 **Clean output** | Removes fillers and stuttered repeats, and fixes words it often gets wrong with a replacement list. Outside Korean, the model does the cleanup and results vary by language. |
 
-## 시작하기
+## Getting started
 
-Windows 10/11 (x64·ARM64)과 마이크가 필요합니다. GPU 가 없어도 됩니다([사양과 성능](#필요한-사양과-성능)).
+Requires Windows 10/11 (x64 or ARM64) and a microphone. No GPU required ([requirements and performance](#requirements-and-performance)).
 
-**1. 내려받기**: [**soritype-setup.exe**](https://github.com/bluekds/soritype/releases/latest/download/soritype-setup.exe)(약 20 MB, 최신 버전)를 받습니다. [Releases](https://github.com/bluekds/soritype/releases/latest) 페이지의 `soritype-setup-<버전>.exe` 와 같은 파일입니다. `update` 파일은 이미 설치한 PC 용입니다.
+**1. Download**: Get [**soritype-setup.exe**](https://github.com/bluekds/soritype/releases/latest/download/soritype-setup.exe) (about 20 MB, latest version). It is the same file as `soritype-setup-<version>.exe` on the [Releases](https://github.com/bluekds/soritype/releases/latest) page. The `update` file is for PCs that already have SoriType installed.
 
-**2. 설치**: 받은 파일을 실행합니다. 관리자 권한은 필요 없습니다.
-- "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요. 서명하지 않은 프로그램이라 뜨는 창입니다.
-- 설치할 때 음성 인식 모델과 필요한 구성 요소를 내려받습니다. 처음에는 몇 분 걸리고, CPU 는 약 560 MB, NVIDIA GPU 는 최대 1,448 MB 를 받습니다. ARM64 는 CPU 로 돌립니다. Snapdragon PC 에서 실기 확인 중입니다. 문제가 있으면 알려 주세요.
+**2. Install**: Run the downloaded file. Administrator rights are not needed.
+- If a "Windows protected your PC" window appears, click **More info → Run anyway**. It appears because the program is not signed.
+- The installer downloads the speech recognition model and required components. The first install takes a few minutes and downloads about 560 MB for the CPU, or up to 1,448 MB for an NVIDIA GPU. ARM64 PCs run on the CPU. Testing on a real Snapdragon PC is still in progress; if you run into a problem, please report it in [Issues](https://github.com/bluekds/soritype/issues).
 
-**3. 사용**: 설치가 끝나면 기본으로 앱이 실행되고, 화면 아래에 "받아쓰기 준비됨"이 뜹니다. 작업 표시줄 오른쪽에 마이크 아이콘이 생깁니다(안 보이면 **^** 를 눌러 보세요). 다음부터는 시작 메뉴의 **soritype 받아쓰기**로 켭니다. 기본으로 Windows 시작 시 자동으로 켜집니다.
+**3. Use**: When installation finishes, the app starts by default and "Ready" appears at the bottom of the screen. A microphone icon appears at the right end of the taskbar (if you do not see it, click **^**). After that, start it from **soritype 받아쓰기** in the Start menu. By default, it starts automatically with Windows.
 
-## 쓰는 법
+## How to use
 
-글을 넣을 곳을 클릭해 커서를 둔 다음, 두 방법 중 편한 쪽을 씁니다.
+Click where you want the text so that the cursor is there, then use whichever method you prefer.
 
-| | 짧게 말할 때: **길게 누르기** | 길게 말할 때: **켜고 끄기** |
+| | Short dictation: **hold** | Long dictation: **toggle** |
 |---|---|---|
-| 시작 | **오른쪽 Ctrl** 을 누른 채로 | **오른쪽 Ctrl + Win** 을 한 번 |
-| 말하기 | 누르고 있는 동안 말하기 | 키에서 손을 떼고 말하기 |
-| 끝 | 키를 떼면 입력 | **오른쪽 Ctrl + Win** 을 한 번 더 |
-| 취소 | 누른 채로 **왼쪽 Ctrl** 을 함께 누르기 | **Esc** |
+| Start | Hold **Right Ctrl** | Press **Right Ctrl + Win** once |
+| Speak | Speak while holding the key | Release the keys and speak |
+| Finish | Release the key to insert the text | Press **Right Ctrl + Win** again |
+| Cancel | While holding, also press **Left Ctrl** | **Esc** |
 
-화면 아래 가운데에 작은 표시가 뜹니다.
+A small indicator appears at the bottom center of the screen.
 
-| 표시 | 뜻 |
+| Indicator | Meaning |
 |---|---|
-| 🔴 듣는 중 3.2s ▬▬▬ | 녹음 중 (막대는 말소리 크기) |
-| 🟠 받아쓰는 중… | 인식 중 |
-| 🟢 입력했습니다 | 끝 |
+| 🔴 Listening 3.2s ▬▬▬ | Recording (the bar shows your voice level) |
+| 🟠 Transcribing… | Converting speech to text |
+| 🟢 Text inserted | Done |
 
-> 💡 오른쪽 Ctrl 을 짧게 누르거나 Ctrl+C 처럼 다른 키와 함께 쓰면 평소의 Ctrl 키로 동작합니다. 오른쪽 Ctrl 자리에 **한자** 키가 있는 키보드는 그 키를 써도 됩니다. 한 번에 최대 2분까지 녹음하고, 2분이 지나면 그때까지 말한 것을 받아씁니다.
+> 💡 Right Ctrl works as a normal Ctrl key when you tap it briefly or use it with another key, as in Ctrl+C. On keyboards that have a **Hanja (한자)** key in place of Right Ctrl, you can use that key instead. Each recording can last up to 2 minutes; after 2 minutes, SoriType transcribes what you have said so far.
 
-## 설정
+## Settings
 
-작업 표시줄의 마이크 아이콘을 **클릭**하면 설정 창이 열립니다. 아이콘을 오른쪽 클릭해 **설정…**을 골라도 되고, soritype 이 켜져 있을 때 시작 메뉴의 **soritype 받아쓰기**를 다시 실행해도 열립니다. 바꾼 설정은 바로 적용되고 저장됩니다.
+**Click** the microphone icon on the taskbar to open the settings window. You can also right-click the icon and choose **Settings…**, or run **soritype 받아쓰기** from the Start menu again while SoriType is running. Changes apply and are saved immediately.
 
-| 탭 | 설정 |
+| Tab | Settings |
 |---|---|
-| **단축키** | **길게 누르고 말하기** 키: 오른쪽 Ctrl, 오른쪽 Alt, 오른쪽 Shift, Scroll Lock, Pause 중에서 고르거나 **누르는 키로 지정…**<br>**한 번 눌러 켜고 끄기** 키: 오른쪽 Ctrl + Win(기본), 직접 지정(한 개 또는 두 개 조합), 쓰지 않음<br>**키보드 종류**: 한/영·한자 키를 단축키로 쓸 때만 상관있습니다. 보통은 자동 그대로 두세요. |
-| **받아쓴 글** | 받아쓰기 언어, 군말·반복 지우기, 끝에 띄어쓰기 붙이기, 넣는 방식(붙여넣기 / 글자 입력), 바꾸기 사전 열기 |
-| **마이크·시작** | 쓸 마이크, Windows 를 켜면 함께 켜기, 진단 정보 복사 |
-| **업데이트** | 새 버전 알림(하루 한 번 확인, 끌 수 있음), 지금 확인, 업데이트 |
-| **모델** | 지금 쓰는 모델과 음성 인식 장치 확인·변경, 내 모델 추가·삭제 |
+| **Shortcuts** | **Hold-to-talk** key: Right Ctrl, Right Alt, Right Shift, Scroll Lock or Pause; or choose **Set shortcut…** and press the key you want<br>**Toggle** key: Right Ctrl + Win (default), your own key (one key or a two-key combination), or off<br>**Keyboard type**: matters only when you use the Korean Han/Yeong (한/영) or Hanja (한자) key as a shortcut. Usually, leave it on automatic. |
+| **Dictation** | Language, remove fillers and repeats, add a space at the end, insertion method (paste or type), open the replacement list |
+| **Mic and startup** | Microphone to use, start with Windows, copy diagnostic information |
+| **Updates** | New version notifications (checked once a day; can be turned off), check now, update |
+| **Models** | View and change the model and recognition device; add or remove your own models |
 
-**바꾸기 사전**에는 자주 틀리는 말이나 지우고 싶은 말버릇을 적습니다. 저장하면 바로 적용됩니다. 아이콘의 오른쪽 클릭 메뉴에서도 열 수 있습니다.
+Use **Replacements** to fix words SoriType often gets wrong, or to remove phrases you tend to say out of habit. It takes effect as soon as you save it. You can also open it from the icon's right-click menu.
 ```
-마이크로소프트 => Microsoft
-그 뭐냐 =>
+open eye => OpenAI
+you know =>
 ```
-오른쪽을 비우면 그 말을 지웁니다(**군말·반복 지우기**가 켜져 있을 때). 띄어쓰기가 없는 일본어와 중국어는 단어 안에 있는 글자도 지우니 짧은 말은 조심해서 넣으세요.
+Each line turns what was recognized (left) into what you want (right). Leaving the right side empty removes the phrase (when **Remove fillers and repeats** is on). Here, “open eye” becomes “OpenAI” and “you know” is removed. Japanese and Chinese have no spaces between words, so a short entry is also removed inside longer words.
 
-## 알아 두실 점
+## Good to know
 
-- 14개 언어를 지원하고([지원 언어](#지원-언어)), Windows 10/11 에서만 동작합니다.
-- 서명하지 않은 프로그램이라 처음 실행할 때 Windows 보호 창이 뜨고, 일부 백신이 경고할 수 있습니다([자주 묻는 질문](#자주-묻는-질문)).
-- 관리자 권한으로 실행된 창에는 입력할 수 없습니다. 이때는 클립보드에 넣어 둡니다.
-- 한 번에 최대 2분까지 녹음합니다.
-- ARM64(Snapdragon 등)는 아직 실제 기기에서 확인하는 중입니다.
+- SoriType supports 14 dictation languages ([languages](#languages)), and it runs on Windows 10 and 11 only.
+- Because the program is not signed, Windows shows a protection window the first time you run it, and some antivirus software may warn about it ([FAQ](#faq)).
+- It cannot type into windows running as administrator. In that case, the text is placed on the clipboard.
+- Each recording can last up to 2 minutes.
+- ARM64 (Snapdragon and others) is still being tested on real devices.
 
-## 지원 언어
+## Languages
 
-1.10.0 부터 **14개 언어**를 받아씁니다. **설정 → 받아쓴 글 → 받아쓰기 언어**에서 말할 언어를 고르세요. 언어를 자동으로 알아내지는 않습니다.
+Since version 1.10.0, SoriType supports **14 dictation languages**. Choose the language you speak in **Settings → Dictation → Language**. SoriType does not detect it automatically.
 
-- **처음 언어:** 새로 설치하면 Windows 에 맞춰 정합니다. 언어 목록, 키보드, 지역 형식 중 하나라도 한국어면 한국어로, 아니면 Windows 표시 언어로 시작합니다(지원하지 않는 언어면 영어). 1.9.x 이하에서 업데이트하면 한국어 그대로입니다.
-- **화면 언어:** 한국어를 고르면 한국어 화면, 다른 언어를 고르면 영어 화면으로 바로 바뀝니다. 영어 화면에서는 **Settings → Dictation → Language** 에서 되돌릴 수 있습니다.
-- **모델:** 표준과 경량은 14개 언어를 모두 지원합니다. 초경량은 한국어 전용입니다.
+- **First language:** A new installation follows Windows. It starts in Korean if your language list, keyboard layouts or regional format include Korean. Otherwise it uses your Windows display language, or English if that language is not supported. Upgrades from 1.9.x or earlier stay in Korean.
+- **Interface language:** The interface is in Korean for Korean dictation and in English for all other languages. It switches right away.
+- **Models:** Standard and Light support all 14 languages. Tiny supports Korean only.
 
-아래는 공개 데이터 [FLEURS](https://huggingface.co/datasets/google/fleurs) 의 언어별 낭독 300문장으로 잰 오류율입니다. 낮을수록 좋습니다. CER 은 글자, WER 은 단어 기준이라 두 값을 서로 비교할 수는 없습니다. 아주 짧은 말이나 자유로운 대화에서는 이보다 더 틀릴 수 있습니다. 채점 방식이 조금 달라서 한국어 값은 아래 [성능 표](#필요한-사양과-성능)와 약간 다릅니다.
+The table shows error rates on 300 sentences per language, read aloud, from the public [FLEURS](https://huggingface.co/datasets/google/fleurs) data. Lower is better. CER counts characters and WER counts words, so do not compare one with the other. Expect more errors with very short phrases or casual conversation. The Korean value differs slightly from the performance table below because the scoring is a little different.
 
-| 언어 | 지표 | 표준 CPU | 표준 GPU | 경량 |
+| Language | Metric | Standard CPU | Standard GPU | Light |
 |---|---|---:|---:|---:|
-| 한국어 (ko) | CER | 4.43% | 4.48% | 4.43% |
-| 영어 (en) | WER | 4.70% | 4.70% | 4.65% |
-| 프랑스어 (fr) | WER | 5.28% | 5.23% | 5.50% |
-| 독일어 (de) | WER | 4.04% | 4.00% | 4.04% |
-| 이탈리아어 (it) | WER | 2.22% | 2.22% | 2.39% |
-| 스페인어 (es) | WER | 2.69% | 2.69% | 2.63% |
-| 포르투갈어 (pt) | WER | 4.15% | 4.17% | 4.45% |
-| 그리스어 (el) | WER | 7.96% | 7.93% | 8.21% |
-| 네덜란드어 (nl) | WER | 4.92% | 4.95% | 5.12% |
-| 폴란드어 (pl) | WER | 5.96% | 5.96% | 6.38% |
-| 중국어(표준 중국어) (zh) | CER | 9.10% | 9.06% | 9.46% |
-| 일본어 (ja) | CER | 4.20% | 4.32% | 4.37% |
-| 베트남어 (vi) | WER | 5.98% | 6.03% | 5.81% |
-| 아랍어 (ar) | WER | 11.33% | 11.30% | 11.40% |
+| Korean (ko) | CER | 4.43% | 4.48% | 4.43% |
+| English (en) | WER | 4.70% | 4.70% | 4.65% |
+| French (fr) | WER | 5.28% | 5.23% | 5.50% |
+| German (de) | WER | 4.04% | 4.00% | 4.04% |
+| Italian (it) | WER | 2.22% | 2.22% | 2.39% |
+| Spanish (es) | WER | 2.69% | 2.69% | 2.63% |
+| Portuguese (pt) | WER | 4.15% | 4.17% | 4.45% |
+| Greek (el) | WER | 7.96% | 7.93% | 8.21% |
+| Dutch (nl) | WER | 4.92% | 4.95% | 5.12% |
+| Polish (pl) | WER | 5.96% | 5.96% | 6.38% |
+| Chinese (Mandarin) (zh) | CER | 9.10% | 9.06% | 9.46% |
+| Japanese (ja) | CER | 4.20% | 4.32% | 4.37% |
+| Vietnamese (vi) | WER | 5.98% | 6.03% | 5.81% |
+| Arabic (ar) | WER | 11.33% | 11.30% | 11.40% |
 
-## 필요한 사양과 성능
+## Requirements and performance
 
-Windows 10/11 (x64·ARM64)과 마이크가 필요합니다. x64 에서는 지원하는 NVIDIA GPU 나 CPU 로, ARM64 에서는 CPU 로 돌립니다.
+Requires Windows 10/11 (x64 or ARM64) and a microphone. On x64, it runs on a supported NVIDIA GPU or on the CPU; on ARM64, it runs on the CPU.
 
-### 모델 크기 고르기
+### Choosing a model size
 
-보통은 **표준**을 그대로 쓰세요. 메모리나 저장 공간이 넉넉하지 않으면 **경량**(정확도는 표준과 같고 조금 느림), 그래도 부담되면 **초경량**(가장 가볍지만 오류가 약 두 배)을 고르세요.
+Most people should keep **Standard**. If memory or storage is tight, choose **Light** (about the same accuracy as Standard, but a little slower). If that is still too heavy, choose **Tiny** (the lightest, but with about twice as many errors).
 
-| 모델 크기 | 디스크 | 메모리 (대기 / 받아쓸 때 최대) | 글자 오류율 | 5초 음성 처리 시간 | 특징 |
+| Model size | Disk | Memory (idle / peak while transcribing) | Character error rate | Time for 5 s of speech | Notes |
 |---|---:|---:|---:|---:|---|
-| 표준 (기본) | 898 MB | 약 1.0 / 1.2 GB | 4.38% | 96 ms | Cohere, NVIDIA GPU 도 지원 |
-| 경량 | 453 MB | 약 0.6 / 0.8 GB | 4.39% | 161 ms | 메모리를 덜 쓰지만 조금 느립니다. |
-| 초경량 | 113 MB | 약 0.3 / 0.3 GB | 8.61% | 107 ms | 숫자를 한글로 쓰고 문장부호가 적습니다. |
+| Standard (default) | 898 MB | about 1.0 / 1.2 GB | 4.38% | 96 ms | Cohere; also runs on NVIDIA GPUs |
+| Light | 453 MB | about 0.6 / 0.8 GB | 4.39% | 161 ms | Uses less memory but is a little slower. |
+| Tiny | 113 MB | about 0.3 / 0.3 GB | 8.61% | 107 ms | Writes numbers as Korean words and uses less punctuation. |
 
-- i7-13700KF CPU 에서 앱 기본 설정으로 잰 값입니다. 오류율은 한국어 FLEURS 300문장 기준이며 낮을수록 좋습니다.
-- 메모리는 음성 인식 엔진이 쓰는 RAM(작업 관리자의 메모리 열)입니다. 받아쓸 때 최대는 약 30초 발화까지 잰 값입니다.
-- 표준과 경량은 원음, 초경량은 앱처럼 앞뒤 무음을 자른 음성으로 측정했습니다. 초경량은 24초가 넘으면 쉼을 찾아 나눕니다.
-- 설정 → **모델** → **모델 고르기**에서 고른 뒤 **적용**을 누르세요. 필요한 파일이 있으면 용량을 확인하고 **받기**를 누르세요. 기존 모델은 그대로 둡니다. 경량과 초경량은 CPU 로만 실행합니다.
-- **내 모델 추가**에서 [직접 학습한 모델](finetune/README.md)을 폴더, ZIP 또는 Hugging Face 저장소에서 가져올 수 있습니다. 원본과 내 모델을 함께 보관하므로 언제든 다시 골라 쓸 수 있습니다.
+- Measured on an i7-13700KF CPU with the app's default settings. Error rates are on 300 Korean FLEURS sentences; lower is better.
+- Memory is the RAM used by the speech recognition engine (the Memory column in Task Manager). The peak while transcribing was measured for utterances of up to about 30 seconds.
+- Standard and Light were measured on the original audio, and Tiny on audio with the leading and trailing silence trimmed, as the app does. Tiny splits speech longer than 24 seconds at pauses.
+- To switch, open Settings → **Models**, choose a model under **Choose model** and click the **Apply** button. If files need to be downloaded, the button shows the download size; click it to download them. The existing model is kept. Light and Tiny run on the CPU only.
+- Under **Add a model**, you can import a [model you trained yourself](finetune/README.en.md) from a folder, a ZIP file or a Hugging Face repository. The original and your own models are kept side by side, so you can switch back at any time.
 
-**Powered by Moonshine AI** · [초경량 모델 이용 조건](installer/MOONSHINE-LICENSE.txt)
+**Powered by Moonshine AI** · [Tiny model license](installer/MOONSHINE-LICENSE.txt)
 
-### 표준 모델: GPU 와 CPU
+### Standard model: GPU and CPU
 
-| | NVIDIA GPU 로 돌릴 때 | CPU 로 돌릴 때 |
+| | On an NVIDIA GPU | On the CPU |
 |---|---|---|
-| 처음 내려받는 양 | 최대 1,448 MB (모델 + CUDA 라이브러리) | 약 560 MB |
-| 메모리 (RAM, 대기 중) | 약 0.1 GB | 약 1.0 GB |
-| GPU 메모리 | 약 1.0 GB | – |
-| 인식 시간 (5초 발화) | 39 ms (RTX 4090) | 96 ms (i7-13700KF) |
-| 키를 뗀 뒤 글자가 들어가기까지 (5초 발화) | 약 0.05초 (52 ms) | 약 0.09초 (88 ms) |
-| 정확도 (글자 오류율, FLEURS 한국어) | 4.46% | 4.38% |
+| First download | Up to 1,448 MB (model and CUDA libraries) | About 560 MB |
+| Memory (RAM, idle) | About 0.1 GB | About 1.0 GB |
+| GPU memory | About 1.0 GB | – |
+| Recognition time (5 s of speech) | 39 ms (RTX 4090) | 96 ms (i7-13700KF) |
+| From key release to text (5 s of speech) | About 0.05 s (52 ms) | About 0.09 s (88 ms) |
+| Accuracy (character error rate, Korean FLEURS) | 4.46% | 4.38% |
 
-- 인식 시간과 메모리는 음성 인식 엔진만 잰 값입니다. 녹음, 말소리 감지, 글 넣기는 빠집니다.
-- 키를 뗀 뒤 시간은 앱 전체(말소리 감지, 인식, 글 넣기)를 잰 값입니다. 앞뒤 조용한 부분을 잘라 내고 인식하므로 엔진만 잰 인식 시간보다 짧을 수 있습니다.
-- 마이크는 녹음할 때만 엽니다. 기다리는 동안은 단축키만 지켜봅니다.
-- GPU PC 는 녹음하는 동안만 GPU 를 깨워 두어 전력을 조금 더 씁니다(노트북이 배터리로 돌 때는 하지 않음). 그 덕분에 키를 떼자마자 인식합니다.
-- 노트북 CPU 는 코어 수에 따라 인식 시간이 더 걸릴 수 있습니다. Intel·AMD 내장 GPU 는 쓰지 않고 CPU 로 돌립니다.
-- 더 자세한 내용: [고급 안내 → 성능](docs/ADVANCED.md#성능)
+- Recognition time and memory cover the speech recognition engine only; recording, speech detection and text insertion are not included.
+- The time from key release covers the whole app (speech detection, recognition and text insertion). It can be shorter than the engine-only recognition time, because the leading and trailing silence is trimmed before recognition.
+- The microphone is opened only while recording. While waiting, SoriType only watches for the shortcut.
+- On GPU PCs, SoriType keeps the GPU awake only while recording, which uses a little more power (it does not do this when a laptop runs on battery). This lets recognition start as soon as you release the key.
+- Laptop CPUs may take longer, depending on the number of cores. Intel and AMD integrated GPUs are not used; SoriType runs on the CPU instead.
+- More details: [Advanced guide → Performance](docs/ADVANCED.en.md#performance)
 
-## 자주 묻는 질문
+## FAQ
 
 <details>
-<summary><b>GPU 가 없어도 되나요?</b></summary>
+<summary><b>Do I need a GPU?</b></summary>
 
-됩니다. GPU 가 없거나 NVIDIA 가 아니면 CPU 로 돌립니다. 데스크톱 CPU(i7-13700KF)에서 5초 발화 인식에 약 0.1초 걸렸고, 노트북은 코어 수에 따라 더 걸릴 수 있습니다.
+No. Without a GPU, or with a GPU that is not NVIDIA, SoriType runs on the CPU. On a desktop CPU (i7-13700KF), recognizing 5 seconds of speech took about 0.1 seconds; laptops may take longer, depending on the number of cores.
 </details>
 
 <details>
-<summary><b>Windows 음성 입력(Win+H)과 무엇이 다른가요?</b></summary>
+<summary><b>How is it different from Windows voice typing (Win+H)?</b></summary>
 
-Windows 음성 입력은 Microsoft 의 온라인 음성 인식(Azure)을 써서 인터넷 연결이 필요하고, 음성을 Microsoft 로 보냅니다([Microsoft 안내](https://support.microsoft.com/ko-kr/accessibility/windows/use-voice-typing-to-talk-instead-of-type-on-your-pc)). soritype 은 인터넷 없이 PC 안에서만 인식합니다. 키를 누르고 있는 동안만 듣는 방식, 군말·반복 지우기, 바꾸기 사전도 다릅니다. 정확도는 말하는 내용에 따라 다르니 직접 비교해 보세요.
+Windows voice typing uses Microsoft's online speech recognition (Azure), so it needs an internet connection and sends your voice to Microsoft ([Microsoft support](https://support.microsoft.com/en-us/accessibility/windows/use-voice-typing-to-talk-instead-of-type-on-your-pc)). SoriType recognizes speech on your PC without the internet. The hold-to-talk method, filler and repeat removal, and the replacement list are also different. Accuracy depends on what you say, so please try both and compare.
 </details>
 
 <details>
-<summary><b>음성이나 받아쓴 글이 인터넷으로 나가나요?</b></summary>
+<summary><b>Does SoriType send my voice or text over the internet?</b></summary>
 
-아니요. 음성 인식 모델이 PC 안에 설치되고, 녹음과 인식 모두 PC 에서 합니다. 음성과 받아쓴 글은 어디로도 보내지 않습니다. 기본으로는 둘 다 저장하지 않고, `--log` 옵션을 쓰면 받아쓴 시각과 글만 파일에 남깁니다.
+No. The speech recognition model is installed on your PC, and both recording and recognition happen there. Your voice and the transcribed text are not sent anywhere. By default, SoriType saves neither; the `--log` option, if you use it, saves only the time and the transcribed text to a file.
 
-설치하거나 장치를 바꿀 때 필요한 모델과 구성 요소를 받고, 하루 한 번 GitHub 에 새 버전이 있는지 물어봅니다. 이때 받아 오는 것은 버전 번호와 업데이트 파일 정보뿐이고, 보내는 것은 일반 웹 요청과 같습니다(soritype 버전, 접속 IP). 새 버전 확인은 설정 창의 **업데이트** 탭에서 끌 수 있습니다.
+SoriType downloads the model and components it needs when you install it or change devices, and it asks GitHub once a day whether a new version is available. It receives only the version number and update file information, and what it sends is the same as any ordinary web request (the SoriType version and your IP address). You can turn off the update check in the **Updates** tab of the settings window.
 </details>
 
 <details>
-<summary><b>백신이 막거나 경고해요.</b></summary>
+<summary><b>My antivirus blocks it or shows a warning.</b></summary>
 
-soritype 은 단축키를 받으려고 키보드 입력을 지켜보고, 받아쓴 글을 넣으려고 키 입력을 보냅니다. 이 동작 때문에 일부 백신이 키로거로 오인할 수 있습니다. 키 입력을 기록하거나 어딘가로 보내지 않습니다. 코드는 이 저장소에 모두 공개돼 있습니다(`rust/src/`).
+SoriType watches keyboard input to catch its shortcut, and it sends key input to insert the transcribed text. Because of this, some antivirus software may mistake it for a keylogger. It does not record key input or send it anywhere. All the code is public in this repository (`rust/src/`).
 </details>
 
 <details>
-<summary><b>설치가 끝났는데 실행되지 않아요.</b></summary>
+<summary><b>Installation finished, but it does not start.</b></summary>
 
-구성 요소를 내려받지 못했다면 인터넷 연결을 확인하고 설치 파일을 다시 실행하세요. [고급 안내](docs/ADVANCED.md#로그와-진단)에서 기록을 남기는 방법을 볼 수 있습니다.
+If the components could not be downloaded, check your internet connection and run the installer again. The [advanced guide](docs/ADVANCED.en.md#logs-and-diagnostics) explains how to keep logs.
 </details>
 
 <details>
-<summary><b>글이 엉뚱한 곳에 들어가거나 안 들어가요.</b></summary>
+<summary><b>The text goes to the wrong place, or does not appear.</b></summary>
 
-- 글은 **키를 뗄 때 커서가 있던 곳**에 들어갑니다. 글이 들어갈 때까지 커서를 옮기지 마세요. 인식하는 사이 다른 창으로 옮기면 입력하지 않고 클립보드에 넣어 둡니다. 원하는 곳에서 Ctrl+V 하세요.
-- 관리자 권한으로 실행된 창에는 Windows 보안 규칙 때문에 입력할 수 없습니다. 이때도 클립보드에 넣어 둡니다.
-- "듣는 중" 표시의 막대가 움직이지 않으면 마이크 문제입니다. 설정 창의 **마이크·시작** 탭에서 쓸 마이크를 고르세요(기본은 Windows 설정의 **시스템 → 소리 → 입력**에서 고른 마이크). 그래도 안 되면 Windows 설정의 **개인 정보 및 보안**(Windows 10 은 **개인 정보**) **→ 마이크**에서 데스크톱 앱의 마이크 사용이 켜져 있는지 확인하세요.
+- The text goes **where the cursor was when you released the key**. Do not move the cursor until the text appears. If you switch to another window while recognition is running, SoriType places the text on the clipboard instead of typing it; press Ctrl+V where you want it.
+- Windows security rules prevent typing into windows running as administrator. In that case, too, the text is placed on the clipboard.
+- If the bar in the "Listening" indicator does not move, the problem is the microphone. Choose your microphone in the **Mic and startup** tab of the settings window (the default is the one selected in Windows Settings → **System → Sound → Input**). If it still does not work, check that microphone access for desktop apps is on in Windows Settings → **Privacy & security** (Windows 10: **Privacy**) → **Microphone**.
 </details>
 
 <details>
-<summary><b>원격 데스크톱으로 접속해서도 되나요?</b></summary>
+<summary><b>Does it work over Remote Desktop?</b></summary>
 
-단축키는 받습니다. 다만 녹음은 **soritype 이 실행 중인 PC 에서 쓸 수 있는 마이크**로 합니다. 접속한 쪽 마이크를 쓰려면 원격 접속 프로그램이 마이크를 넘겨줘야 합니다(Windows 원격 데스크톱은 오디오 녹음 전달을 켜야 함).
+The shortcut works. However, SoriType records with **a microphone available on the PC where it is running**. To use the microphone on your side, the remote access program must pass it through. In Remote Desktop Connection, go to **Local Resources → Remote audio → Settings…** and choose **Record from this computer** under **Remote audio recording**.
 </details>
 
 <details>
-<summary><b>인식이 얼마나 정확한가요?</b></summary>
+<summary><b>How accurate is it?</b></summary>
 
-일반 한국어 낭독 데이터(FLEURS)에서 표준 모델의 글자 오류율은 약 4.4% 입니다(GPU 4.46%, CPU 4.38%). 100글자에 4~5글자 정도 틀리는 수준입니다. 초경량은 약 8.6% 입니다. 전문 용어를 한글로 적는 경우가 있는데, 바꾸기 사전으로 고칠 수 있습니다.
+On recordings of people reading Korean aloud (FLEURS), the Standard model has a character error rate of about 4.4% (GPU 4.46%, CPU 4.38%), or about 4 to 5 errors per 100 characters. Tiny is about 8.6%. Technical terms are sometimes written in Korean script; you can fix them with the replacement list.
 </details>
 
 <details>
-<summary><b>업데이트와 제거는 어떻게 하나요?</b></summary>
+<summary><b>How do I update or uninstall it?</b></summary>
 
-- **업데이트**: 새 버전이 나오면 알림이 뜹니다. 설정 창의 **업데이트** 탭에서 **업데이트**를 누르면 업데이트 파일을 받아 GitHub 에 올라온 파일과 같은지 확인한 뒤 설치하고, soritype 을 다시 켭니다. 설정, 바꾸기 사전, 음성 인식 모델은 그대로 둡니다.
-  - 직접 하려면 Releases 에서 `soritype-update-<버전>.exe`(약 20 MB)를 받아 실행합니다. 1.4.0 이하에는 업데이트 탭이 없으니 이 방법으로 한 번 업데이트하세요.
-- **제거**: 설정 → 앱 → 설치된 앱(Windows 10 은 앱 및 기능) → "soritype 받아쓰기" → 제거. 개인 모델, 설정과 바꾸기 사전도 함께 지워지니, 필요한 파일을 남기려면 먼저 다른 곳에 복사해 두세요.
+- **Update**: When a new version is out, you get a notification. Click **Update** in the **Updates** tab of the settings window; SoriType downloads the update file, checks that it matches the file on GitHub, installs it and starts again. Your settings, replacement list and speech recognition models are kept.
+  - To update manually, download `soritype-update-<version>.exe` (about 20 MB) from Releases and run it. Versions 1.4.0 and earlier have no Update tab, so update them once this way.
+- **Uninstall**: Windows Settings → Apps → Installed apps (Windows 10: Apps & features) → "soritype 받아쓰기" → Uninstall. Your own models, settings and replacement list are deleted as well, so copy any files you want to keep to another place first.
 </details>
 
-## 문제 신고와 제안
+## Bug reports and suggestions
 
-버그나 제안은 [Issues](https://github.com/bluekds/soritype/issues)에 남겨 주세요. Windows 버전, 설정 → **마이크·시작** → **진단 정보 복사**로 복사한 버전·언어·모델 종류·장치, CPU·GPU 를 함께 적어 주시면 빨리 찾을 수 있습니다. 녹음이나 받아쓴 글은 올리지 않아도 됩니다.
+Please report bugs and suggestions in [Issues](https://github.com/bluekds/soritype/issues); English or Korean is fine. It helps to include your Windows version, your CPU and GPU, and the app version, languages, model and device, which you can copy with Settings → **Mic and startup** → **Copy diagnostics**. You do not need to upload recordings or transcribed text.
 
-## 더 알아보기
+## Learn more
 
-- [고급 안내](docs/ADVANCED.md): 저장소에서 설치, 파일·마이크 받아쓰기 스크립트(14개 언어, `.txt`·`.srt` 자막 만들기), 명령줄 옵션, 로그와 진단, 설치 프로그램 만들기
-- [내 목소리로 미세조정하기](finetune/README.md): 내 녹음과 자막으로 모델을 더 학습시키는 방법(14개 언어, NVIDIA GPU 필요). 한국어 강의 녹음 약 1시간으로 미세조정했을 때, 같은 강의들에서 떼어 둔 평가 구간의 오류율이 9.9% → 2.8% 로 줄었습니다(일반 한국어는 4.5% → 4.7%). 학습에 쓰지 않은 다른 강의에서는 아직 뚜렷한 개선을 확인하지 못했습니다.
+- [Advanced guide](docs/ADVANCED.en.md): installing from the repository, scripts that transcribe files or the microphone (14 languages, `.txt` and `.srt` subtitle output), command-line options, logs and diagnostics, building the installer
+- [Fine-tuning on your own voice](finetune/README.en.md): how to train the model further on your own recordings and subtitles in any of the 14 languages (NVIDIA GPU required). After fine-tuning on about 1 hour of Korean lecture recordings, the error rate on held-out segments of the same lectures fell from 9.9% to 2.8% (general Korean: 4.5% to 4.7%). A clear improvement has not yet been confirmed on other lectures that were not used for training.
 
-## 만든 재료와 라이선스
+## Credits and licenses
 
-- 음성 인식 모델: [Cohere Transcribe 2.0 nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)(Apache-2.0). 추가 학습은 하지 않았고, PC 에서 빠르게 돌도록 ONNX 로 바꾸고 양자화했습니다.
-- 초경량 음성 인식 모델은 [Moonshine tiny-ko](https://huggingface.co/moonshine-ai/moonshine-tiny-ko)의 ONNX 변환본입니다. [Moonshine AI Community License](installer/MOONSHINE-LICENSE.txt)가 적용됩니다.
-- 말소리 감지: [Silero VAD](https://github.com/snakers4/silero-vad)(MIT).
-- soritype 코드: [MIT](LICENSE). 그 밖의 구성 요소: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- soritype 은 Cohere, Moonshine AI, Silero, NVIDIA 와 관계없는 개인 프로젝트입니다.
-- Mac 용 한국어 받아쓰기 앱 [머딕](https://murdic.netlify.app/)에서 아이디어를 얻었습니다. 머딕의 코드는 쓰지 않았고, soritype 의 코드는 이 저장소에서 처음부터 직접 작성했습니다.
+- Speech recognition model: [Cohere Transcribe 2.0 nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (Apache-2.0). It was not trained further; it was converted to ONNX and quantized to run fast on a PC.
+- The Tiny model is an ONNX conversion of [Moonshine tiny-ko](https://huggingface.co/moonshine-ai/moonshine-tiny-ko), under the [Moonshine AI Community License](installer/MOONSHINE-LICENSE.txt).
+- Speech detection: [Silero VAD](https://github.com/snakers4/silero-vad) (MIT).
+- SoriType code: [MIT](LICENSE). Other components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- SoriType is a personal project and is not affiliated with Cohere, Moonshine AI, Silero or NVIDIA.
+- The idea came from [머딕 (Murdic)](https://murdic.netlify.app/), a Korean dictation app for Mac. SoriType uses none of Murdic's code; its code was written from scratch in this repository.
