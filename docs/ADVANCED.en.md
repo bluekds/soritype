@@ -17,6 +17,10 @@ This guide covers installation from the repository, the file and microphone tran
 
 Choose a language in **Settings → Dictation → Language**. In `settings.json`, set the code in `"language": "ko"` to one of ar, de, el, en, es, fr, it, ja, ko, nl, pl, pt, vi, zh. To change it for one run, use a command such as `soritype.exe --lang ja`. SoriType does not detect the language automatically.
 
+Right-click the tray icon and choose **Dictation language**. In **Settings → Shortcuts**, assign **Switch language** to alternate between your last two languages. It is off by default and unavailable in console mode.
+
+The app saves `language` and `previous_language` together when you switch. If you started with `--lang ja` and then chose English, the previous language is Japanese. If you change the language while recording, SoriType uses the new language for that recording.
+
 SoriType starts in Korean when you upgrade from 1.9.x or earlier or load an older settings file. It also keeps Korean if it finds an existing installation but cannot read its version.
 
 On a new installation, SoriType selects Korean if Korean appears in the Windows user language list, preferred UI language list or keyboard layouts, or if the regional format is Korean. Otherwise it uses the Windows display language. If it cannot read that language, it uses the first preferred UI language. Both Simplified and Traditional Chinese use `zh`. Unsupported languages default to `en`.
@@ -49,7 +53,7 @@ Setup keeps the settings, replacement list and models from the Python version. I
 | `-Log FILE` | Append the setup log to the specified file. |
 | `-PythonTools` | Also install a Python 3.12 environment for the file and microphone tools and for fine-tuning preparation. |
 
-For an offline installation, run `.\setup.cmd -PortableZip ".\soritype-portable-1.11.1-x64.zip" -Models ".\int8.zip"`. For ARM64, use `soritype-portable-1.11.1-arm64.zip`. NVIDIA libraries and Python packages may require separate downloads.
+For an offline installation, run `.\setup.cmd -PortableZip ".\soritype-portable-1.12.0-x64.zip" -Models ".\int8.zip"`. For ARM64, use `soritype-portable-1.12.0-arm64.zip`. NVIDIA libraries and Python packages may require separate downloads.
 
 ### Using a model you trained (Hugging Face)
 

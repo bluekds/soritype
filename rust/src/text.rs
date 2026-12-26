@@ -62,6 +62,14 @@ fn complete() {
     }
 }
 messages! {
+    dictation_language => "받아쓰기 언어", "Dictation language";
+    switch_label => "언어 바꾸기", "Switch language";
+    switch_note => "최근에 쓴 두 언어를 오갑니다.", "Switches between your last two languages.";
+    no_history => "다른 언어를 먼저 한 번 골라 주세요", "Choose another language first";
+    tiny_language => "초경량은 한국어만 지원합니다", "Tiny supports Korean only";
+    wait_language => "모델 준비가 끝나면 바꿔 주세요", "Wait for the model to be ready";
+    restart_language => "다시 시작한 뒤 바꿔 주세요", "Wait for restart";
+
     duplicate_training_language => "학습 언어가 두 번 이상 적혀 있습니다.", "Duplicate training language";
     unknown_training_language => "알 수 없는 학습 언어입니다.", "Unknown training language";
     speech_test_failed_cer_check_model(rate:impl Display) [rate=rate] => "음성 인식 자체 시험에서 결과가 틀렸습니다 (CER {rate:.4}). 모델과 장치 호환성을 확인하세요.", "Speech test failed (CER {rate:.4}). Check model and device compatibility.";
@@ -219,7 +227,7 @@ messages! {
     key_held_down_paste_with_ctrl => "키가 눌려 있어 클립보드에 넣었어요 (Ctrl+V)", "Key held down. Paste with Ctrl+V.";
     cannot_type_here_copied_to_clipboard => "이 창에는 입력할 수 없어요 · 클립보드에 넣음", "Cannot type here. Copied to clipboard.";
     cannot_type_or_copy_text => "입력도 클립보드 저장도 못 했어요", "Cannot type or copy text";
-    press_one_or_two_keys_to => "켜고 끄기에 쓸 키를 누르세요 (1~2개 함께)  (Esc 취소)", "Press one or two keys to toggle (Esc cancels)";
+    press_one_or_two_keys_to => "키 한 개 또는 두 개를 함께 누르세요 (Esc 취소)", "Press one key or two keys together (Esc cancels)";
     press_a_shortcut_key_esc_cancels => "단축키로 쓸 키를 누르세요  (Esc 취소)", "Press a shortcut key (Esc cancels)";
     types_text_choose_another_key(info:impl Display) [info=info] => "{info} 은(는) 글자가 입력돼 못 써요 · 다른 키", "{info} types text. Choose another key.";
     is_in_use_choose_another_key(info:impl Display) [info=info] => "{info} 은(는) 다른 모드에서 쓰는 키예요 · 다른 키", "{info} is in use. Choose another key.";
@@ -295,7 +303,7 @@ messages! {
     toggle => "한 번 눌러 켜고 끄기", "Toggle";
     press_once_to_start_again_to => "한 번 누르면 듣기 시작하고, 다시 누르면 받아 적습니다. 길게 말할 때 편합니다. Esc를 누르면 취소합니다. 어느 방식이든 한 번에 2분까지 듣습니다.", "Press once to start, again to finish. Esc cancels. Both modes record up to two minutes.";
     keyboard_type => "키보드 종류", "Keyboard type";
-    only_for_korean_keyboards_auto_checks => "한/영·한자 키를 단축키로 쓸 때만 상관있습니다. 한/영·한자 키를 뗄 때 신호가 오는지 자동으로 알아냅니다. 키를 떼도 받아쓰기가 끝나지 않거나 한/영 전환이 잘 안 되면 직접 고르세요.", "Only for Korean keyboards. Auto checks for Hangul and Hanja key releases. Select a type if recording will not stop or language switching fails.";
+    only_for_korean_keyboards_auto_checks => "한/영·한자 키를 단축키로 쓸 때만 상관있습니다. 한/영·한자 키를 뗄 때 신호가 오는지 자동으로 알아냅니다. 키를 떼도 받아쓰기가 끝나지 않거나 한/영 전환이 잘 안 되면 직접 고르세요.", "Only for Korean keyboards. Auto checks for Hangul and Hanja key releases. Select a type if recording will not stop or the Hangul key fails to switch between Korean and English.";
     remove_fillers_and_repeats => "군말·반복 지우기", "Remove fillers and repeats";
     clean_help => "‘어어’, ‘음음’ 같은 군말과 ‘그 그’처럼 더듬은 말을 지웁니다.", "Ask the model to omit hesitations and repeated words. Results vary by language.";
     add_a_trailing_space => "끝에 띄어쓰기 붙이기", "Add a trailing space";

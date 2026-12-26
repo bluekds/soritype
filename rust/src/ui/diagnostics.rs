@@ -119,7 +119,7 @@ fn check_page(v: &view::View, i: usize) -> Result<()> {
                 );
             }
             let id = GetDlgCtrlID(h) as u16;
-            if (LANGUAGE..=DEVICE).contains(&id) || id == DICT || id == PASTE {
+            if (SWITCH..=DEVICE).contains(&id) || id == DICT || id == PASTE {
                 ensure!(
                     GetDlgCtrlID(GetWindow(h, GW_HWNDPREV)) == 0,
                     "missing label before {id}"
@@ -179,7 +179,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
             SendMessageW(v.controls[&SIZE], CB_GETCOUNT, 0, 0)
                 == if crate::text::ko() { 3 } else { 2 }
         );
-        for id in SIZE..=DEVICE {
+        for id in (SIZE..=DEVICE).chain([SWITCH]) {
             ensure!(
                 SendMessageW(v.controls[&id], CB_GETCURSEL, 0, 0) == 0,
                 "combo {id}"
@@ -368,7 +368,9 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         ensure!(SendMessageW(v.controls[&TYPE], BM_GETCHECK, 0, 0) == 1);
         ensure!(SendMessageW(v.controls[&MIC], CB_GETCURSEL, 0, 0) == 1);
         for (tab, ids) in [
-            vec![HOLD, CAP_HOLD, TOGGLE, CAP_TOGGLE, KEYBOARD, CLOSE],
+            vec![
+                HOLD, CAP_HOLD, TOGGLE, CAP_TOGGLE, SWITCH, CAP_SWITCH, KEYBOARD, CLOSE,
+            ],
             vec![LANGUAGE, CLEAN, SPACE, TYPE, DICT, CLOSE],
             vec![MIC, AUTO, 128, CLOSE],
             vec![UPDATES, 120, CLOSE],
@@ -739,8 +741,12 @@ pub fn verify() -> Result<()> {
         ensure!(test.selection.is_none() && plan.pending.is_none());
         test.capture = Some(true);
         let mut display = Display::default();
-        display.language_changed(&test, 0);
-        ensure!(display.text == crate::text::press_one_or_two_keys_to());
+        for language in [false, true] {
+            test.capture_language = language;
+            display.language_changed(&test, 0);
+            ensure!(display.text == crate::text::press_one_or_two_keys_to());
+        }
+        test.capture_language = false;
         test.capture = None;
         ensure!(test.update_text().contains(&format!(
             "{}: {}",

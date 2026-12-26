@@ -159,6 +159,9 @@ pub struct World {
 pub enum Command {
     CancelCapture,
     Capture(bool),
+    CaptureLanguage,
+    DisableLanguage,
+    QuickLanguage(Option<crate::language::Language>),
     Keys(Vec<u8>),
     Chord(Chord),
     Keyboard(Keyboard),
@@ -186,6 +189,8 @@ pub struct Control {
     repeat: Repeat,
     next: f64,
     trim: Option<f64>,
+    language_capture: bool,
+    switching: bool,
     toggle_capture: bool,
     cap: Vec<u8>,
     until: f64,
@@ -268,6 +273,10 @@ impl Control {
         self.down.insert(self.active, self.start);
         out.extend([Stop, Start]);
     }
+    fn shortcut_conflict(&self, keys: &[u8], toggle: &Chord) -> bool {
+        (toggle.len() == 1 && toggle[0].iter().any(|k| keys.contains(k)))
+            || crate::config::conflicts(&self.settings.switch_language, keys, toggle)
+    }
     pub fn command(&mut self, cmd: Command, now: f64) -> Vec<Effect> {
         let mut out = vec![];
         let edit = match cmd {
@@ -287,7 +296,25 @@ impl Control {
                 self.settings.typing = v;
                 Some(Field::Typing)
             }
+            Command::QuickLanguage(target) => {
+                let Some(l) = target
+                    .or(self.settings.previous_language)
+                    .filter(|l| *l != self.settings.language)
+                else {
+                    return if target.is_none() {
+                        vec![Status("nohistory")]
+                    } else {
+                        vec![]
+                    };
+                };
+                let mut effects = self.command(Command::Language(l), now);
+                effects.push(Status("switched"));
+                return effects;
+            }
             Command::Language(l) => {
+                if self.settings.language != l {
+                    self.settings.previous_language = Some(self.settings.language);
+                }
                 self.settings.language = l;
                 Some(Field::Language)
             }
@@ -303,6 +330,16 @@ impl Control {
                 self.settings.space = v;
                 Some(Field::Space)
             }
+            Command::DisableLanguage => {
+                self.settings.switch_language.clear();
+                Some(Field::SwitchLanguage)
+            }
+            Command::Keys(ref keys) if self.shortcut_conflict(keys, &self.settings.toggle) => {
+                return vec![Rejected("capturesame", chord_name(&vec![keys.clone()]))];
+            }
+            Command::Chord(ref chord) if self.shortcut_conflict(&self.settings.keys, chord) => {
+                return vec![Rejected("capturesame", chord_name(chord))];
+            }
             _ => None,
         };
         if let Some(field) = edit {
@@ -314,12 +351,17 @@ impl Control {
         }
         self.state = Idle;
         match cmd {
-            Command::Capture(toggle) => {
+            Command::Capture(_) | Command::CaptureLanguage => {
+                self.language_capture = matches!(cmd, Command::CaptureLanguage);
                 self.state = Capture;
                 self.cap.clear();
-                self.toggle_capture = toggle;
+                self.toggle_capture = !matches!(cmd, Command::Capture(false));
                 self.until = now + 10.;
-                out.push(Status("capture"))
+                out.push(Status(if self.language_capture {
+                    "capturelanguage"
+                } else {
+                    "capture"
+                }))
             }
             Command::Keys(keys) => {
                 self.settings.keys = crate::config::sorted(keys);
@@ -348,7 +390,7 @@ impl Control {
                 return;
             }
             if !self.toggle_capture {
-                if self.settings.toggle.len() == 1 && self.settings.toggle[0].contains(&k) {
+                if self.shortcut_conflict(&[k], &self.settings.toggle) {
                     out.push(Rejected("capturesame", chord_name(&vec![vec![k]])));
                     return;
                 }
@@ -371,7 +413,17 @@ impl Control {
                     chord.push(g)
                 }
             }
-            if chord.len() == 1 && chord[0].iter().any(|k| self.settings.keys.contains(k)) {
+            if self.language_capture {
+                if crate::config::conflicts(&chord, &self.settings.keys, &self.settings.toggle) {
+                    out.push(Rejected("capturesame", chord_name(&chord)));
+                } else {
+                    self.settings.switch_language = chord;
+                    self.state = Combo;
+                    out.extend([Save(Field::SwitchLanguage), Status("switchset")]);
+                }
+                return;
+            }
+            if self.shortcut_conflict(&self.settings.keys, &chord) {
                 out.push(Rejected("capturesame", chord_name(&chord)));
                 return;
             }
@@ -446,6 +498,11 @@ impl Control {
             }
             self.last.insert(k, t);
         }
+        let switch = &self.settings.switch_language;
+        let member = |x| switch.iter().flatten().any(|&v| v == x);
+        if self.switching && !switch.iter().flatten().any(|&x| self.held(x, t)) {
+            self.switching = false;
+        }
         let fresh = down && !self.down.contains_key(&k);
         if down {
             self.down.entry(k).or_insert(t);
@@ -454,6 +511,46 @@ impl Control {
         }
         if self.state == Capture {
             self.capture(k, down, fresh, out);
+            return;
+        }
+        if self.switching {
+            if !switch.iter().flatten().any(|&x| self.held(x, t)) {
+                self.switching = false;
+            }
+            return;
+        }
+        let switch_hit =
+            fresh && member(k) && switch.iter().all(|g| g.iter().any(|&x| self.held(x, t)));
+        let recording = matches!(self.state, Recording | Toggled);
+        if switch_hit
+            && (recording
+                || (matches!(self.state, Idle | Pending)
+                    && !MODS.iter().any(|x| {
+                        w.pressed.contains(x) && !member(*x) && !self.settings.keys.contains(x)
+                    })))
+        {
+            // Suppress menu activation and restore Hangul even when dictation continues.
+            let mut held = switch
+                .iter()
+                .flatten()
+                .copied()
+                .filter(|&x| self.held(x, t));
+            if held.clone().any(menu) {
+                out.push(Tap(232));
+            }
+            if held.any(|x| x == 21) {
+                out.push(Tap(21));
+            }
+            if recording {
+                return;
+            }
+            if self.state == Pending {
+                out.push(Stop);
+            }
+            self.state = Idle;
+            self.candidate = None;
+            self.switching = true;
+            out.push(Status("switchrequest"));
             return;
         }
         let chord = &self.settings.toggle;
@@ -487,6 +584,11 @@ impl Control {
             }
             return;
         }
+        // A switch key may also complete the toggle chord. Give that chord priority
+        // during a recording and leave the active hold key's release intact.
+        if down && member(k) && matches!(self.state, Pending | Recording | Toggled) {
+            return;
+        }
         if self.state == Toggled {
             if fresh && k == 27 {
                 self.cancel(out);
@@ -495,7 +597,14 @@ impl Control {
         } else if self.settings.keys.contains(&k) {
             if down {
                 if self.state == Idle {
-                    if self.other_mod(w, false) {
+                    if self.other_mod(w, false)
+                        && !(member(k)
+                            && MODS.iter().all(|x| {
+                                !w.pressed.contains(x)
+                                    || member(*x)
+                                    || self.settings.keys.contains(x)
+                            }))
+                    {
                         self.state = Combo
                     } else {
                         self.start = t;
@@ -638,7 +747,9 @@ impl Control {
             if !w.queued && self.candidate.is_some_and(|t| now > t + self.repeat.gap()) {
                 self.resolve(w, &mut out)
             }
-            if now >= self.start + self.hold {
+            if now >= self.start + self.hold
+                && (!w.queued || self.settings.switch_language.is_empty())
+            {
                 if self.unseen(w) {
                     self.cancel(&mut out);
                     self.state = Idle
@@ -704,4 +815,243 @@ fn cancel_only_shortcut_capture() {
     c.state = Recording;
     assert!(c.command(Command::CancelCapture, 0.).is_empty());
     assert_eq!(c.state, Recording);
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+    use crate::language::Language;
+    fn press(c: &mut Control, k: u8, kind: Kind, t: f64) -> Vec<Effect> {
+        c.event(
+            Key {
+                k,
+                kind,
+                t,
+                noup: special(k),
+                focus: (0, 0),
+                repeat: Repeat::default(),
+            },
+            &World {
+                now: t,
+                ..Default::default()
+            },
+        )
+    }
+    fn control(keys: &[u8]) -> Control {
+        Control::new(
+            Settings {
+                switch_language: keys.iter().map(|&k| group(k)).collect(),
+                ..Default::default()
+            },
+            0.3,
+            false,
+        )
+    }
+    #[test]
+    fn missed_releases_after_lock() {
+        let mut c = control(&[163, 161]);
+        assert_eq!(press(&mut c, 163, Kind::Down, 0.), [Start]);
+        assert_eq!(
+            press(&mut c, 161, Kind::Down, 0.1),
+            [Stop, Status("switchrequest")]
+        );
+        // Neither key-up arrives while the screen is locked.
+        c.tick(&World {
+            now: 5.,
+            ..Default::default()
+        });
+        assert_eq!(press(&mut c, 163, Kind::Down, 5.1), [Start]);
+        assert_eq!(c.state, Pending);
+        assert!(press(&mut c, 163, Kind::Up, 5.6).contains(&Submit(5.6, (0, 0))));
+    }
+    #[test]
+    fn recording_masks_switch_keys_without_switching() {
+        for state in [Recording, Toggled] {
+            for (key, tap) in [(91, 232), (164, 232), (21, 21)] {
+                let mut c = control(&[key]);
+                c.settings.toggle = vec![group(145)];
+                let trigger = if state == Recording { 163 } else { 145 };
+                press(&mut c, trigger, Kind::Down, 0.);
+                c.tick(&World {
+                    now: 0.4,
+                    pressed: [trigger].into(),
+                    ..Default::default()
+                });
+                assert_eq!(c.state, state);
+                assert_eq!(press(&mut c, key, Kind::Down, 0.5), [Tap(tap)]);
+                assert!(press(&mut c, key, Kind::Up, 0.6).is_empty());
+                assert_eq!(c.state, state);
+                let mut end = press(&mut c, trigger, Kind::Up, 0.7);
+                if state == Toggled {
+                    end = press(&mut c, trigger, Kind::Down, 0.8);
+                }
+                assert!(matches!(end.as_slice(), [Status("busy"), Submit(..)]));
+            }
+        }
+    }
+    #[test]
+    fn preset_conflict_is_not_a_load_error() {
+        let old = Settings::parse(r#"{"keys":[145],"toggle":[[145]]}"#);
+        assert_eq!(old.keys, [145]);
+        assert_eq!(old.toggle, [vec![145]]);
+        for cmd in [Command::Keys(vec![145]), Command::Chord(vec![group(145)])] {
+            let mut c = control(&[]);
+            if matches!(cmd, Command::Keys(_)) {
+                c.settings.toggle = old.toggle.clone();
+            } else {
+                c.settings.keys = old.keys.clone();
+            }
+            let before = c.settings.clone();
+            assert!(matches!(
+                c.command(cmd, 0.).as_slice(),
+                [Rejected("capturesame", _)]
+            ));
+            assert_eq!(c.settings, before);
+        }
+    }
+    #[test]
+    fn hold_combo_and_queue() {
+        let mut c = control(&[163, 161]);
+        assert_eq!(press(&mut c, 163, Kind::Down, 0.), [Start]);
+        c.tick(&World {
+            now: 1.,
+            queued: true,
+            ..Default::default()
+        });
+        assert_eq!(c.state, Pending);
+        assert_eq!(
+            press(&mut c, 161, Kind::Down, 0.1),
+            [Stop, Status("switchrequest")]
+        );
+        for (k, kind) in [
+            (161, Kind::Down),
+            (163, Kind::Up),
+            (163, Kind::Down),
+            (161, Kind::Up),
+            (163, Kind::Up),
+        ] {
+            assert!(press(&mut c, k, kind, 1.).is_empty());
+        }
+        assert_eq!(press(&mut c, 163, Kind::Down, 2.), [Start]);
+        c.tick(&World {
+            now: 2.4,
+            pressed: [163].into(),
+            ..Default::default()
+        });
+        assert_eq!(c.state, Recording);
+        assert!(press(&mut c, 161, Kind::Down, 2.5).is_empty());
+        assert!(press(&mut c, 161, Kind::Up, 2.6).is_empty());
+        assert!(press(&mut c, 163, Kind::Up, 2.7).contains(&Submit(2.7, (0, 0))));
+    }
+    #[test]
+    fn one_shot_and_capture() {
+        let mut c = control(&[165]);
+        assert_eq!(
+            press(&mut c, 21, Kind::Down, 0.),
+            [Tap(21), Status("switchrequest")]
+        );
+        assert!(press(&mut c, 21, Kind::First, 0.5).is_empty());
+        assert!(press(&mut c, 21, Kind::Repeat, 0.54).is_empty());
+        assert!(
+            c.tick(&World {
+                now: 1.,
+                ..Default::default()
+            })
+            .is_empty()
+        );
+        assert_eq!(
+            press(&mut c, 165, Kind::Down, 1.1),
+            [Tap(232), Status("switchrequest")]
+        );
+        assert!(press(&mut c, 165, Kind::Down, 1.2).is_empty());
+        press(&mut c, 165, Kind::Up, 1.3);
+        c.command(Command::CaptureLanguage, 2.);
+        press(&mut c, 163, Kind::Down, 2.1);
+        assert!(matches!(
+            press(&mut c, 163, Kind::Up, 2.2).as_slice(),
+            [Rejected("capturesame", _)]
+        ));
+        assert_eq!(c.state, Capture);
+        press(&mut c, 161, Kind::Down, 2.3);
+        assert!(press(&mut c, 161, Kind::Up, 2.4).contains(&Save(Field::SwitchLanguage)));
+        for cmd in [
+            Command::Keys(vec![161]),
+            Command::Chord(vec![group(161), group(91)]),
+        ] {
+            assert!(matches!(
+                c.command(cmd, 3.).as_slice(),
+                [Rejected("capturesame", _)]
+            ));
+        }
+        assert!(crate::config::conflicts(
+            &vec![group(91), group(161)],
+            &[],
+            &vec![group(92)]
+        ));
+    }
+    #[test]
+    fn toggled_and_history() {
+        let mut c = control(&[161]);
+        assert_eq!(
+            c.command(Command::QuickLanguage(None), 0.),
+            [Status("nohistory")]
+        );
+        let ko = c.settings.language;
+        let en = Language::parse("en").unwrap();
+        c.command(Command::Language(en), 0.);
+        for expected in [ko, en] {
+            c.command(Command::QuickLanguage(None), 0.);
+            assert_eq!(c.settings.language, expected);
+        }
+        press(&mut c, 163, Kind::Down, 0.);
+        press(&mut c, 91, Kind::Down, 0.1);
+        press(&mut c, 91, Kind::Up, 0.2);
+        assert_eq!(c.state, Toggled);
+        assert!(press(&mut c, 161, Kind::Down, 0.3).is_empty());
+        press(&mut c, 161, Kind::Up, 0.4);
+        assert!(press(&mut c, 91, Kind::Down, 0.5).contains(&Submit(0.5, (0, 0))));
+    }
+    #[test]
+    fn saved_pair_and_overrides() {
+        use crate::config::Cli;
+        let old = Settings::parse(r#"{"language":"en"}"#);
+        assert!(old.previous_language.is_none() && old.switch_language.is_empty());
+        for v in [
+            "false",
+            "[[161],[]]",
+            "[[91,92]]",
+            "[[25,163]]",
+            "[[161],[161]]",
+            "[[65]]",
+        ] {
+            let parsed = Settings::parse(&format!(
+                r#"{{"language":"en","previous_language":42,"switch_language":{v}}}"#
+            ));
+            assert_eq!(parsed, old);
+        }
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("switch-language-{}.json", std::process::id()));
+        let mut saved = old.clone();
+        saved.switch_language = vec![group(161)];
+        saved.save(&path).unwrap();
+        let cli = Cli::parse(["--lang=ja".into()], &dir).unwrap();
+        let mut c = Control::new(cli.effective(&saved), 0.3, false);
+        c.settings.save_edit(&path, Field::Typing).unwrap();
+        assert_eq!(Settings::load(&path), saved);
+        c.command(Command::Language(Language::default()), 0.);
+        c.settings.save_edit(&path, Field::Language).unwrap();
+        let read = Settings::load(&path);
+        assert_eq!(read.previous_language, Language::parse("ja"));
+        assert_eq!(read.language.code(), "ko");
+        assert_eq!(read.switch_language, saved.switch_language);
+        assert_eq!(cli.effective(&read).previous_language, Some(read.language));
+        assert!(
+            Cli::parse(["--console".into()], &dir)
+                .unwrap()
+                .effective(&saved)
+                .switch_language
+                .is_empty()
+        );
+        std::fs::remove_file(path).unwrap();
+    }
 }

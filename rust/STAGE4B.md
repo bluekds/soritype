@@ -557,7 +557,7 @@ WScript.Shell은 바로 가기 경로를 프로세스의 ANSI 코드 페이지�
 - 기존 설치인데 여섯 위치 어디에도 우리 바로 가기가 없으면 설치 폴더와 시작 메뉴에 만든다. 1.11.0 이하의 설치가 실패한 PC를 위한 것이다.
 - 읽을 바로 가기가 없으면 Add-Type을 쓰지 않는다. TEMP 경로에 코드 페이지 밖의 글자가 있으면 PowerShell 5.1의 C# 컴파일이 실패해 새 설치가 첫 단계에서 멈추기 때문이다. 이런 PC에서 업데이트와 제거가 실패하는 문제는 1.11.0과 같이 남아 있다.
 
-실행 파일의 소스는 1.11.0과 같고 버전만 다르다. cargo test --locked 136개, catalog 12개, settings_win32, clippy 두 구성, fmt --check, ARM64 cargo check, installer/test-logic.ps1을 통과했다. installer/test-portable.ps1은 a17에서 5회 연속 통과했다. 실제 영어 Windows 설치와 전체 되돌리기는 시험하지 않았다.
+실행 파일의 소스는 1.11.0과 같고 버전만 다르다. cargo test --locked 136개, catalog 12개, settings_win32, clippy 두 구성, fmt --check, ARM64 cargo check, installer/test-logic.ps1을 통과했다. installer/test-portable.ps1은 a17에서 5회 연속 통과했다. 공개 전에는 실제 영어 Windows 설치와 전체 되돌리기를 시험하지 않았다(설치는 1.12.0 항목 참고).
 
 작업 폴더의 .cache/tmp/armbuild/a17과 b17에 1.11.1을 -Arch both로 두 번 빌드했다. 두 빌드 사이에 앱 크레이트의 배포 산출물을 지웠다. 네 파일 모두 바이트 단위로 일치했다(a17=b17). 두 ZIP의 크기와 SHA-256은 installer/portable.json과 일치했다. check-packages.py는 양쪽에서 각각 portable x64 25개, ARM64 24개, setup 36개, update 34개를 확인했다. 파일 수는 1.11.0(a16)과 같다.
 
@@ -567,3 +567,22 @@ WScript.Shell은 바로 가기 경로를 프로세스의 ANSI 코드 페이지�
 | soritype-portable-1.11.1-x64.zip | 13582094 | AF4BA4B79240169BA026530966BF9783820AEC04B0BF1F0D2E2522B1F96AC501 |
 | soritype-setup-1.11.1.exe | 22061288 | A3C47157A0FB1460776F282D25D6479084C467BCA7370EDB6A7C4F0A3A83CC9D |
 | soritype-update-1.11.1.exe | 22060125 | C89170609D76F4FAD11724E99C82235DAC970E4F9117D61A8F96AB8247280C0B |
+
+## 1.12.0 언어 바꾸기
+
+설계 결정은 [LANG.md](LANG.md)의 1.12.0 항목에 있다. 설치기는 1.11.1과 같다.
+
+cargo test --locked에서 145개 통과, 23개 기본 제외. catalog는 기본 제외된 시험까지 12개가 통과했다. measure 기능의 settings_win32 숨김 창 시험은 네 줄이 된 단축키 탭까지 두 화면 언어와 96·120·144·192 DPI에서 통과했다. 언어 단축키를 끈 상태의 제어 상태 기계는 1.11.1과 무작위 입력 12만 열을 비교해, 길게 누르기와 켜고 끄기를 같은 키 하나로 고르는 명령을 거절하는 것 말고는 차이가 없었다.
+
+clippy 두 구성, fmt --check, ARM64 cargo check, installer/test-logic.ps1을 통과했다. installer/test-portable.ps1은 a18에서 5회 연속 통과했다. 실제 키 입력으로는 시험하지 않았다.
+
+1.11.1 설치기는 공개 뒤 영어 Windows Server 2025(코드 페이지 1252)의 GitHub Actions에서 확인했다. 1.11.0의 새 설치는 바로 가기 저장 오류로 종료 코드 5였고, 1.11.1은 새 설치, 1.11.0 실패 뒤의 덮어 설치, 바로 가기 실행, 제거를 모두 마쳤다.
+
+작업 폴더의 .cache/tmp/armbuild/a18과 b18에 1.12.0을 -Arch both로 두 번 빌드했다. 두 빌드 사이에 앱 크레이트의 배포 산출물을 지웠다. 네 파일 모두 바이트 단위로 일치했다(a18=b18). 두 ZIP의 크기와 SHA-256은 installer/portable.json과 일치했다. check-packages.py는 양쪽에서 각각 portable x64 25개, ARM64 24개, setup 36개, update 34개를 확인했다. 파일 수는 1.11.1(a17)과 같다.
+
+| 파일 | 바이트 | SHA-256 |
+|---|---:|---|
+| soritype-portable-1.12.0-arm64.zip | 13022870 | A04067B11CDB801649ECE5A6B5966AAA3E953A7C9FB04B7E318828A1BD9FB3FA |
+| soritype-portable-1.12.0-x64.zip | 13596815 | F2D2C6BF8DC5C454B5969D3FCED1989E5526CDA7384309CEEB7A2F0AFF2E4FF9 |
+| soritype-setup-1.12.0.exe | 22084891 | C6FD183A779C4DA623EACDF51F7775589AAF5BF7386DD9C096370856F8C46DE1 |
+| soritype-update-1.12.0.exe | 22083720 | 45FBA57221E97E4508C4265CA4BBA9E777FFFA393F1A599C7E2A05ED1A11B743 |

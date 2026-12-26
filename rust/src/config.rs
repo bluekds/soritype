@@ -12,6 +12,13 @@ use std::{
 type Pending = std::collections::BTreeMap<PathBuf, crate::language::Language>;
 static SAVE_LOCK: Mutex<Pending> = Mutex::new(Pending::new());
 pub type Chord = Vec<Vec<u8>>;
+pub fn conflicts(c: &Chord, keys: &[u8], toggle: &Chord) -> bool {
+    let intersects = |a: &[u8], b: &[u8]| a.iter().any(|k| b.contains(k));
+    let subset = |a: &Chord, b: &Chord| {
+        !a.is_empty() && a.iter().all(|g| b.iter().any(|h| intersects(g, h)))
+    };
+    (c.len() == 1 && intersects(&c[0], keys)) || subset(c, toggle) || subset(toggle, c)
+}
 pub fn hotkey(k: u8) -> bool {
     !matches!(k,0..=2|4..=6|8|9|13|27|32|46|0x25..=0x28|0x30..=0x5a|0x60..=0x6f|0xba..=0xe2)
 }
@@ -116,6 +123,8 @@ pub struct Settings {
     pub model_size: ModelSize,
     pub custom_model: Option<String>,
     pub keys: Vec<u8>,
+    pub previous_language: Option<crate::language::Language>,
+    pub switch_language: Chord,
     pub toggle: Chord,
     pub keyboard: Keyboard,
     pub typing: bool,
@@ -133,6 +142,8 @@ impl Default for Settings {
             model_size: ModelSize::Standard,
             custom_model: None,
             keys: group(163),
+            previous_language: None,
+            switch_language: vec![],
             toggle: vec![group(163), group(91)],
             keyboard: Keyboard::Auto,
             typing: false,
@@ -236,6 +247,7 @@ pub enum Field {
     Language,
     ModelSize,
     Keys,
+    SwitchLanguage,
     Toggle,
     Keyboard,
     Typing,
@@ -250,11 +262,13 @@ impl Settings {
         match field {
             Field::Language => {
                 self.language = current.language;
+                self.previous_language = current.previous_language;
                 if !self.language.korean() && self.model_size == ModelSize::Tiny {
                     self.model_size = ModelSize::Standard;
                 }
             }
             Field::Keys => self.keys = sorted(current.keys.clone()),
+            Field::SwitchLanguage => self.switch_language.clone_from(&current.switch_language),
             Field::Toggle => self.toggle = current.toggle.iter().cloned().map(sorted).collect(),
             Field::Keyboard => self.keyboard = current.keyboard,
             Field::Typing => self.typing = current.typing,
@@ -305,6 +319,19 @@ impl Settings {
             .as_str()
             .and_then(crate::language::Language::parse)
             .unwrap_or_default();
+        st.previous_language = v["previous_language"]
+            .as_str()
+            .and_then(crate::language::Language::parse)
+            .filter(|l| *l != st.language);
+        if let Ok(c) = serde_json::from_value::<Chord>(v["switch_language"].clone())
+            && matches!(c.len(), 1 | 2)
+            && c.iter()
+                .all(|g| g.first().is_some_and(|&k| hotkey(k) && group(k) == *g))
+            && (c.len() == 1 || c[0] != c[1])
+            && !conflicts(&c, &st.keys, &st.toggle)
+        {
+            st.switch_language = c;
+        }
         st.space = v["space"].as_bool().unwrap_or(true);
         st.clean = v["clean"].as_bool().unwrap_or(true);
         st.mic = v["mic"]
@@ -403,7 +430,7 @@ impl Settings {
             Keyboard::Normal => "normal",
             Keyboard::NoUp => "noup",
         };
-        let v = json!({"language":self.language.code(),"custom_model":self.custom_model,"model_size":self.model_size,"keys":self.keys,"toggle":self.toggle,"keyboard":mode,"typing":self.typing,"space":self.space,"clean":self.clean,"mic":self.mic,"update_check":self.update_check,"update_checked":self.update_checked,"update_notified":self.update_notified});
+        let v = json!({"previous_language":self.previous_language.map(|l|l.code()),"switch_language":self.switch_language,"language":self.language.code(),"custom_model":self.custom_model,"model_size":self.model_size,"keys":self.keys,"toggle":self.toggle,"keyboard":mode,"typing":self.typing,"space":self.space,"clean":self.clean,"mic":self.mic,"update_check":self.update_check,"update_checked":self.update_checked,"update_notified":self.update_notified});
         Self::write_json(path, v)
     }
     fn write_json(path: &Path, v: serde_json::Value) -> Result<()> {
@@ -638,6 +665,10 @@ impl Cli {
     pub fn effective(&self, saved: &Settings) -> Settings {
         let mut s = saved.clone();
         s.language = self.language.unwrap_or(s.language);
+        // An override can put us on the other side of the saved pair.
+        if s.language != saved.language && s.previous_language == Some(s.language) {
+            s.previous_language = Some(saved.language);
+        }
         if self.model_size.is_some() || self.model.is_some() {
             s.model_size = self.size();
             s.custom_model.clone_from(&self.custom_model);
@@ -650,6 +681,9 @@ impl Cli {
         }
         if let Some(c) = &self.toggle {
             s.toggle = c.clone()
+        }
+        if self.console || conflicts(&s.switch_language, &s.keys, &s.toggle) {
+            s.switch_language.clear();
         }
         s.typing |= self.typing;
         s.clean &= !self.no_clean;

@@ -1,6 +1,8 @@
 use super::*;
 use crate::config::chord_name;
 use windows_sys::Win32::UI::Shell::*;
+pub const LANG_MENU: u16 = 204;
+pub const LANG_FIRST: u16 = 300;
 pub const SETTINGS: u16 = 201;
 pub const QUIT: u16 = 202;
 pub const UPDATE: u16 = 203;
@@ -21,6 +23,8 @@ pub fn copy(dst: &mut [u16], s: &str) {
 }
 #[derive(Default, Clone, PartialEq, Eq)]
 pub struct Menu {
+    pub language: crate::language::Language,
+    pub blocked: bool,
     pub hold: String,
     pub toggle: String,
     pub version: Option<String>,
@@ -29,6 +33,8 @@ pub struct Menu {
 impl Menu {
     pub fn from(m: &SettingsModel) -> Self {
         Self {
+            language: m.values.language,
+            blocked: m.language_block().is_some(),
             hold: hold_name(&m.values),
             toggle: if m.values.toggle.is_empty() {
                 String::new()
@@ -53,6 +59,22 @@ impl Menu {
         }
         t
     }
+    pub fn languages(&self) -> Vec<(u16, String, bool)> {
+        let ko = self.language.korean();
+        crate::language::Language::choices(ko)
+            .into_iter()
+            .map(|l| {
+                (
+                    LANG_FIRST
+                        + crate::language::Language::all()
+                            .position(|x| x == l)
+                            .unwrap() as u16,
+                    l.name(ko),
+                    l == self.language,
+                )
+            })
+            .collect()
+    }
     pub fn entries(&self) -> Vec<(u16, String)> {
         let mut v = vec![];
         if let Some(ver) = &self.version {
@@ -64,6 +86,7 @@ impl Menu {
         }
         v.extend([
             (0, "".into()),
+            (LANG_MENU, crate::text::dictation_language().into()),
             (SETTINGS, crate::text::settings().into()),
             (DICT, crate::text::open_replacements().into()),
             (0, "".into()),
@@ -169,6 +192,36 @@ pub(super) fn popup(h: HWND, menu: Menu) -> u16 {
             return 0;
         }
         for (id, s) in menu.entries() {
+            if id == LANG_MENU {
+                let sub = CreatePopupMenu();
+                if sub.is_null() {
+                    continue;
+                }
+                let mut selected = 0;
+                for (item, name, checked) in menu.languages() {
+                    AppendMenuW(sub, MF_STRING, item as _, wide(&name).as_ptr());
+                    if checked {
+                        selected = item;
+                    }
+                }
+                CheckMenuRadioItem(
+                    sub,
+                    LANG_FIRST.into(),
+                    (LANG_FIRST + 13).into(),
+                    selected.into(),
+                    MF_BYCOMMAND,
+                );
+                if AppendMenuW(
+                    m,
+                    MF_POPUP | if menu.blocked { MF_GRAYED } else { 0 },
+                    sub as _,
+                    wide(&s).as_ptr(),
+                ) == 0
+                {
+                    DestroyMenu(sub);
+                }
+                continue;
+            }
             AppendMenuW(
                 m,
                 if s.is_empty() {

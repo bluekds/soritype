@@ -49,7 +49,7 @@ impl Flow {
     fn cards(self, page: usize) -> [(i32, i32); 3] {
         let shift = self.mic;
         match page {
-            0 => [(0, 112), (120, 240), (248, 376)],
+            0 => [(0, 260), (268, 376), (0, 0)],
             1 => [(0, 176), (184, 282), (290, 392)],
             2 => [
                 (0, 96 + shift),
@@ -66,6 +66,7 @@ impl Flow {
     }
     fn dividers(self, page: usize) -> [i32; 2] {
         match page {
+            0 => [92, 182],
             1 if self.tiny => [60, 117],
             1 => [46, 110],
             4 => [48 + self.source, 164 + self.source],
@@ -571,19 +572,25 @@ impl View {
             for (id, y, label, note) in [
                 (
                     HOLD,
-                    20,
+                    9,
                     crate::text::hold_label(),
                     crate::text::hold_the_key_to_speak_release(),
                 ),
                 (
                     TOGGLE,
-                    144,
+                    99,
                     crate::text::toggle(),
                     crate::text::press_once_to_start_again_to(),
                 ),
                 (
+                    SWITCH,
+                    189,
+                    crate::text::switch_label(),
+                    crate::text::switch_note(),
+                ),
+                (
                     KEYBOARD,
-                    272,
+                    279,
                     crate::text::keyboard_type(),
                     crate::text::only_for_korean_keyboards_auto_checks(),
                 ),
@@ -607,12 +614,31 @@ impl View {
                     v.button(
                         p,
                         crate::text::set_shortcut(),
-                        if id == HOLD { CAP_HOLD } else { CAP_TOGGLE },
+                        match id {
+                            HOLD => CAP_HOLD,
+                            SWITCH => CAP_SWITCH,
+                            _ => CAP_TOGGLE,
+                        },
                         0,
                         [PAGE_W - PAD - 176, y - 3, 176, 32],
                     )?;
                 }
-                v.label(p, note, [PAD, y + 36, LINE, 54])?;
+                v.label(
+                    p,
+                    note,
+                    [
+                        PAD,
+                        y + 34,
+                        LINE,
+                        if id == KEYBOARD {
+                            54
+                        } else if id == SWITCH {
+                            30
+                        } else {
+                            48
+                        },
+                    ],
+                )?;
             }
             let p = v.pages[1];
             v.label(p, crate::text::language(), [PAD, 13, LABEL_W, 24])?;
@@ -804,7 +830,7 @@ impl View {
             v.select(m.tab);
             v.sync(m, u64::MAX);
             if hidden {
-                for id in LANGUAGE..=DEVICE {
+                for id in SWITCH..=DEVICE {
                     let c = v.controls[&id];
                     let mut r = RECT::default();
                     GetClientRect(c, &mut r);
@@ -949,7 +975,7 @@ impl View {
     ) -> bool {
         unsafe {
             let dropped = self.controls.iter().any(|(&id, &h)| {
-                (LANGUAGE..=DEVICE).contains(&id) && SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0) != 0
+                (SWITCH..=DEVICE).contains(&id) && SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0) != 0
             });
             match shortcut_action(
                 self.win.0,
@@ -1188,7 +1214,7 @@ impl View {
                 }
                 if scale {
                     SendMessageW(h, WM_SETFONT, self.font_for(note, b).0 as _, 1);
-                    if (LANGUAGE..=DEVICE).contains(&(id as u16)) {
+                    if (SWITCH..=DEVICE).contains(&(id as u16)) {
                         SendMessageW(
                             h,
                             CB_SETDROPPEDWIDTH,
@@ -1359,7 +1385,7 @@ impl View {
                 self.controls[&LANGUAGE],
                 if locked { SW_HIDE } else { SW_SHOWNOACTIVATE },
             );
-            for id in LANGUAGE..=DEVICE {
+            for id in SWITCH..=DEVICE {
                 let c = self.controls[&id];
                 if SendMessageW(c, CB_GETDROPPEDSTATE, 0, 0) != 0 {
                     continue;
@@ -1407,8 +1433,7 @@ impl View {
                 if (120..=122).contains(&id) {
                     continue;
                 }
-                let enabled = (id != LANGUAGE
-                    || (!locked && !m.preparing && m.restarting.is_none()))
+                let enabled = (id != LANGUAGE || m.language_block().is_none())
                     && (id != SPACE || !m.values.language.separator().is_empty())
                     && (!m.loading
                         || id == CLOSE
@@ -1506,7 +1531,7 @@ impl View {
             if changed {
                 self.reflow(false);
             }
-            for id in [CAP_HOLD, CAP_TOGGLE] {
+            for id in [CAP_HOLD, CAP_TOGGLE, CAP_SWITCH] {
                 let c = self.controls[&id];
                 let mut text = [0; 80];
                 let n = GetWindowTextW(c, text.as_mut_ptr(), 80);

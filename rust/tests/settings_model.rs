@@ -156,7 +156,7 @@ fn menu_and_overlay() {
             .filter(|(i, _)| *i != 0)
             .map(|(i, _)| *i)
             .collect::<Vec<_>>(),
-        [SETTINGS, DICT, QUIT]
+        [LANG_MENU, SETTINGS, DICT, QUIT]
     );
     m.values.clean = false;
     assert!(initial == Menu::from(&m));
@@ -196,6 +196,10 @@ fn menu_and_overlay() {
         assert_eq!(d.icon(), 0);
     }
     assert_eq!(d.text.matches('😀').count(), 26);
+    d.status("shortcutconflict", "Scroll Lock", 42);
+    assert_eq!(d.until, Some(3042));
+    d.expire(3042);
+    assert!(d.text.is_empty());
     for k in ["capture", "capturebad", "capturesame"] {
         d.status(k, "", 42);
         assert!(d.until.is_none());
@@ -288,4 +292,55 @@ fn delayed_checks_and_updates() {
     assert!(m.update_text().contains("32%"));
     assert_eq!(m.update_buttons(false), [false; 3]);
     assert!(!m.update_buttons(true)[1]);
+}
+
+#[test]
+fn language_menu_and_locks() {
+    use soritype::{config::ModelSize, language::Language};
+    let mut m = SettingsModel::default();
+    for l in Language::all() {
+        m.values.language = l;
+        let menu = Menu::from(&m);
+        let items = menu.languages();
+        let (names, index) = m.combo(LANGUAGE, 0).unwrap();
+        assert_eq!(items.len(), 14);
+        for (i, (id, label, radio)) in items.iter().enumerate() {
+            assert_eq!(label, &names[i]);
+            assert_eq!(*radio, i == index);
+            assert_eq!(
+                Language::all()
+                    .nth((*id - LANG_FIRST) as usize)
+                    .unwrap()
+                    .name(l.korean()),
+                *label
+            );
+        }
+        assert!(!menu.blocked);
+    }
+    for i in 0..5 {
+        let mut m = SettingsModel::default();
+        match i {
+            0 => m.loading = true,
+            1 => m.preparing = true,
+            2 => m.restarting = Some(false),
+            3 => m.selection = Some(ModelSize::Tiny),
+            _ => m.values.model_size = ModelSize::Tiny,
+        }
+        assert!(Menu::from(&m).blocked);
+        assert!(m.change(LANGUAGE, 1, 0).is_none());
+    }
+}
+
+#[test]
+fn tray_notice_keeps_recording_meter() {
+    let mut d = Display::default();
+    d.listen(1., 0.1, None);
+    d.status("languageinfo", "Dictation language: English", 10);
+    d.listen(1.1, 0.2, None);
+    d.expire(110);
+    assert_eq!(d.text, "Dictation language: English");
+    assert!(d.listening && d.bar.is_some());
+    d.listen(3.2, 0.2, None);
+    d.expire(2210);
+    assert_ne!(d.text, "Dictation language: English");
 }

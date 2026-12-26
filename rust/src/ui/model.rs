@@ -12,6 +12,8 @@ fn model_name(size: ModelSize) -> &'static str {
         ModelSize::Tiny => crate::text::tiny(),
     }
 }
+pub const SWITCH: u16 = 98;
+pub const CAP_SWITCH: u16 = 130;
 pub const LANGUAGE: u16 = 99;
 pub const SIZE: u16 = 100;
 pub const HOLD: u16 = 101;
@@ -65,6 +67,7 @@ pub struct SettingsModel {
     pub gpu: bool,
     pub auto: bool,
     pub capture: Option<bool>,
+    pub capture_language: bool,
     pub version: Option<String>,
     pub installed: bool,
     pub update: UpdateState,
@@ -115,6 +118,19 @@ impl SettingsModel {
             original.to_owned()
         };
     }
+    pub fn language_block(&self) -> Option<&'static str> {
+        if self.restarting.is_some() {
+            Some(crate::text::restart_language())
+        } else if self.loading || self.preparing {
+            Some(crate::text::wait_language())
+        } else if self.values.model_size == ModelSize::Tiny
+            || self.selection == Some(ModelSize::Tiny)
+        {
+            Some(crate::text::tiny_language())
+        } else {
+            None
+        }
+    }
     pub fn sizes(&self) -> &'static [ModelSize] {
         use ModelSize::*;
         if self.values.language.korean() {
@@ -136,7 +152,7 @@ impl SettingsModel {
                     .position(|l| l == self.values.language)?,
             ));
         }
-        if id != SIZE && now < *self.picked.get(id.checked_sub(HOLD)? as usize)? {
+        if id != SWITCH && id != SIZE && now < *self.picked.get(id.checked_sub(HOLD)? as usize)? {
             return None;
         }
         let s = &self.values;
@@ -184,6 +200,11 @@ impl SettingsModel {
                 presets().iter().map(|p| p.1.into()).collect(),
                 presets().iter().position(|p| p.0 == s.keys),
                 crate::text::custom(hold_name(s)),
+            ),
+            SWITCH => (
+                vec![crate::text::disabled().into()],
+                s.switch_language.is_empty().then_some(0),
+                crate::text::custom(chord_name(&s.switch_language)),
             ),
             TOGGLE => {
                 let d = Settings::default().toggle;
@@ -260,7 +281,13 @@ impl SettingsModel {
         }
     }
     pub fn caption(&self, id: u16) -> &'static str {
-        if self.capture == Some(id == CAP_TOGGLE) {
+        if self.capture.is_some()
+            && (if self.capture_language {
+                id == CAP_SWITCH
+            } else {
+                id != CAP_SWITCH && self.capture == Some(id == CAP_TOGGLE)
+            })
+        {
             crate::text::press_keys_now()
         } else {
             crate::text::set_shortcut()
@@ -270,17 +297,11 @@ impl SettingsModel {
         let on = i != 0;
         let cmd = |x| Action::Send(Input::Change(x));
         let a = match id {
-            LANGUAGE
-                if !self.preparing
-                    && self.restarting.is_none()
-                    && !self.loading
-                    && self.values.model_size != ModelSize::Tiny
-                    && self.selection != Some(ModelSize::Tiny) =>
-            {
-                cmd(Command::Language(
-                    *crate::language::Language::choices(self.values.language.korean()).get(i)?,
-                ))
-            }
+            SWITCH if i == 0 => cmd(Command::DisableLanguage),
+            CAP_SWITCH => cmd(Command::CaptureLanguage),
+            LANGUAGE if self.language_block().is_none() => cmd(Command::Language(
+                *crate::language::Language::choices(self.values.language.korean()).get(i)?,
+            )),
             HOLD => cmd(Command::Keys(presets().get(i)?.0.to_vec())),
             TOGGLE if i <= 1 => cmd(Command::Chord(if on {
                 vec![]
@@ -491,6 +512,7 @@ pub struct Display {
     pub(super) bar_width_text: String,
     listening_seconds: f64,
     toggle_active: bool,
+    language_notice: Option<(String, u64)>,
     pub color: u32,
     pub until: Option<u64>,
 }
@@ -533,6 +555,15 @@ impl Display {
         }
     }
     pub fn expire(&mut self, now: u64) {
+        // Keep the recording meter and icon active during a tray change.
+        if let Some((text, until)) = &self.language_notice {
+            if self.listening && now < *until {
+                self.text.clone_from(text);
+                self.bar_width_text.clone_from(text);
+            } else {
+                self.language_notice = None;
+            }
+        }
         if self.until.is_some_and(|t| t <= now) {
             self.status("cancel", "", now)
         }
@@ -563,6 +594,9 @@ impl Display {
             self.listening = false
         }
         if self.listening {
+            if kind == "languageinfo" {
+                self.language_notice = Some((info.into(), now + 2000));
+            }
             return;
         }
         self.bar = None;
@@ -596,6 +630,8 @@ impl Display {
                     0x4d48e5,
                     4000,
                 ),
+                "languageinfo" => (info.into(), GREEN, 2000),
+                "nohistory" => (crate::text::no_history().into(), GOLD, 2200),
                 "capture" => (
                     if info == "toggle" {
                         crate::text::press_one_or_two_keys_to()
@@ -607,6 +643,7 @@ impl Display {
                     0,
                 ),
                 "capturebad" => (crate::text::types_text_choose_another_key(info), GOLD, 0),
+                "shortcutconflict" => (crate::text::is_in_use_choose_another_key(info), GOLD, 3000),
                 "capturesame" => (crate::text::is_in_use_choose_another_key(info), GOLD, 0),
                 "capturecancel" => (crate::text::shortcut_change_canceled().into(), GRAY, 1200),
                 "keyset" => (crate::text::hold_to_talk(info), GREEN, 2500),

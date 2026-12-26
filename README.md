@@ -77,7 +77,7 @@ A small indicator appears at the bottom center of the screen.
 
 | Tab | Settings |
 |---|---|
-| **Shortcuts** | **Hold-to-talk** key: Right Ctrl, Right Alt, Right Shift, Scroll Lock or Pause; or choose **Set shortcut…** and press the key you want<br>**Toggle** key: Right Ctrl + Win (default), your own key (one key or a two-key combination), or off<br>**Keyboard type**: matters only when you use the Korean Han/Yeong (한/영) or Hanja (한자) key as a shortcut. Usually, leave it on automatic. |
+| **Shortcuts** | **Hold-to-talk** key: Right Ctrl, Right Alt, Right Shift, Scroll Lock or Pause; or choose **Set shortcut…** and press the key you want<br>**Toggle** key: Right Ctrl + Win (default), your own key (one key or a two-key combination), or off<br>**Switch language** (off by default) lets you assign one key or a pair of keys to switch between your last two languages.<br>**Keyboard type**: matters only when you use the Korean Han/Yeong (한/영) or Hanja (한자) key as a shortcut. Usually, leave it on automatic. |
 | **Dictation** | Language, remove fillers and repeats, add a space at the end, insertion method (paste or type), open the replacement list |
 | **Mic and startup** | Microphone to use, start with Windows, copy diagnostic information |
 | **Updates** | New version notifications (checked once a day; can be turned off), check now, update |
@@ -100,7 +100,9 @@ Each line turns what was recognized (left) into what you want (right). Leaving t
 
 ## Languages
 
-SoriType supports **14 dictation languages**. Choose the language you speak in **Settings → Dictation → Language**. SoriType does not detect it automatically.
+SoriType supports **14 dictation languages**. It does not detect the language automatically. Choose the language you speak in **Settings → Dictation → Language**. You can also right-click the microphone icon and choose **Dictation language**.
+
+After you choose another language, you can use **Switch language** in **Settings → Shortcuts** to go back and forth.
 
 - **First language:** A new installation follows Windows. It starts in Korean if your language list, keyboard layouts or regional format include Korean. Otherwise it uses your Windows display language, or English if that language is not supported. Upgrades from 1.9.x or earlier stay in Korean.
 - **Interface language:** The interface is in Korean for Korean dictation and in English for all other languages. It switches right away.

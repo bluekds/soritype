@@ -458,6 +458,17 @@ impl App {
                 }
                 return Ok(());
             }
+            id if (tray::LANG_FIRST..tray::LANG_FIRST + 14).contains(&id) => {
+                let l = crate::language::Language::all()
+                    .nth((id - tray::LANG_FIRST) as usize)
+                    .unwrap();
+                if self.model.language_block().is_none() {
+                    self.send(Input::Change(crate::control::Command::QuickLanguage(Some(
+                        l,
+                    ))))?;
+                }
+                return Ok(());
+            }
             tray::SETTINGS => return self.show(None),
             tray::UPDATE => return self.show(Some(3)),
             tray::QUIT => {
@@ -806,18 +817,63 @@ impl App {
                     self.send(Input::Quit)?;
                 }
                 UiEvent::Listen(t, v, c) => self.display.listen(t, v, c),
+                UiEvent::Status("switchrequest", _) => {
+                    if let Some(reason) = self.model.language_block() {
+                        self.display.status("languageinfo", reason, now);
+                    } else {
+                        self.send(Input::Change(crate::control::Command::QuickLanguage(None)))?;
+                    }
+                }
+                UiEvent::Status("switched", _) => {
+                    let l = self.model.values.language;
+                    self.display.status(
+                        "languageinfo",
+                        &format!(
+                            "{}: {}",
+                            crate::text::dictation_language(),
+                            l.localized_name(l.korean())
+                        ),
+                        now,
+                    );
+                }
+                UiEvent::Status("capturelanguage", _) => {
+                    self.model.capture_language = true;
+                    self.model.capture = Some(true);
+                    self.display.status("capture", "toggle", now);
+                }
+                UiEvent::Status("switchset", _) => {
+                    self.model.capture = None;
+                    self.model.capture_language = false;
+                    self.display.status(
+                        "languageinfo",
+                        &format!(
+                            "{}: {}",
+                            crate::text::switch_label(),
+                            crate::config::chord_name(&self.model.values.switch_language)
+                        ),
+                        now,
+                    );
+                }
                 UiEvent::Status(k, info) => {
                     if matches!(k, "capturecancel" | "cancel") {
                         self.escape_cancel = Some(unsafe { GetMessageTime() } as u32);
                     }
                     match k {
-                        "capture" => self.model.capture = Some(info == "toggle"),
+                        "capture" => {
+                            self.model.capture_language = false;
+                            self.model.capture = Some(info == "toggle");
+                        }
                         "capturecancel" | "keyset" | "chordset" | "error" => {
                             self.model.capture = None
                         }
                         _ => {}
                     }
-                    self.display.status(k, &info, now)
+                    let kind = if k == "capturesame" && self.model.capture.is_none() {
+                        "shortcutconflict"
+                    } else {
+                        k
+                    };
+                    self.display.status(kind, &info, now)
                 }
                 UiEvent::Warning(msg) => {
                     if self.tray.registered {
@@ -853,7 +909,7 @@ impl App {
                     if id == IDCANCEL as u16 || id == IDOK as u16 {
                         // Escape belongs to shortcut capture, even if capturecancel arrived first.
                         return Ok(Some(0));
-                    } else if (LANGUAGE..=DEVICE).contains(&id) {
+                    } else if (SWITCH..=DEVICE).contains(&id) {
                         if w >> 16 == CBN_SELCHANGE as usize {
                             self.action(id, SendMessageW(l as HWND, CB_GETCURSEL, 0, 0) as usize)?;
                         }
