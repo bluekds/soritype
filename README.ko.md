@@ -6,11 +6,9 @@
 
 **말하면, 커서 자리에 글이 들어갑니다.**
 
-Windows 용 한국어 받아쓰기 앱 · 인터넷 없이 내 PC 안에서만 동작 · 무료 · 오픈 소스
+Windows 용 받아쓰기 앱 · 인터넷 없이 내 PC 안에서만 동작 · 무료 · 오픈 소스
 
 **[받아쓰기 언어 14개](#지원-언어)**<br>한국어 · 영어 · 일본어 · 중국어 · 스페인어 · 프랑스어 · 독일어<br>이탈리아어 · 포르투갈어 · 네덜란드어 · 폴란드어 · 그리스어 · 베트남어 · 아랍어
-
-<sub>Offline push-to-talk dictation for Windows in Korean and 13 other languages: hold a key, speak, release, and the text appears at your cursor.</sub>
 
 [English](README.md) · **한국어**
 
@@ -42,11 +40,11 @@ Windows 용 한국어 받아쓰기 앱 · 인터넷 없이 내 PC 안에서만 �
 
 Windows 10/11 (x64·ARM64)과 마이크가 필요합니다. GPU 가 없어도 됩니다([사양과 성능](#필요한-사양과-성능)).
 
-**1. 내려받기**: [**soritype-setup.exe**](https://github.com/bluekds/soritype/releases/latest/download/soritype-setup.exe)(약 20 MB, 최신 버전)를 받습니다. [Releases](https://github.com/bluekds/soritype/releases/latest) 페이지의 `soritype-setup-<버전>.exe` 와 같은 파일입니다. `update` 파일은 이미 설치한 PC 용입니다.
+**1. 내려받기**: [**soritype-setup.exe**](https://github.com/bluekds/soritype/releases/latest/download/soritype-setup.exe)(약 22 MB, 최신 버전)를 받습니다. [Releases](https://github.com/bluekds/soritype/releases/latest) 페이지의 `soritype-setup-<버전>.exe` 와 같은 파일입니다. `update` 파일은 이미 설치한 PC 용입니다.
 
 **2. 설치**: 받은 파일을 실행합니다. 관리자 권한은 필요 없습니다.
 - "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요. 서명하지 않은 프로그램이라 뜨는 창입니다.
-- 설치할 때 음성 인식 모델과 필요한 구성 요소를 내려받습니다. 처음에는 몇 분 걸리고, CPU 는 약 560 MB, NVIDIA GPU 는 최대 1,448 MB 를 받습니다. ARM64 는 CPU 로 돌립니다. Snapdragon PC 에서 실기 확인 중입니다. 문제가 있으면 알려 주세요.
+- 설치할 때 음성 인식 모델과 필요한 구성 요소를 내려받습니다. 처음에는 몇 분 걸리고, CPU 는 약 560 MB, NVIDIA GPU 는 최대 1,448 MB 를 받습니다. ARM64 는 CPU 로 돌립니다. Snapdragon PC 에서 실기 확인 중입니다. 문제가 있으면 [Issues](https://github.com/bluekds/soritype/issues)에 알려 주세요.
 
 **3. 사용**: 설치가 끝나면 기본으로 앱이 실행되고, 화면 아래에 "받아쓰기 준비됨"이 뜹니다. 작업 표시줄 오른쪽에 마이크 아이콘이 생깁니다(안 보이면 **^** 를 눌러 보세요). 다음부터는 시작 메뉴의 **soritype 받아쓰기**로 켭니다. 기본으로 Windows 시작 시 자동으로 켜집니다.
 
@@ -100,7 +98,7 @@ Windows 10/11 (x64·ARM64)과 마이크가 필요합니다. GPU 가 없어도 �
 
 ## 지원 언어
 
-1.10.0 부터 **14개 언어**를 받아씁니다. **설정 → 받아쓴 글 → 받아쓰기 언어**에서 말할 언어를 고르세요. 언어를 자동으로 알아내지는 않습니다.
+**14개 언어**를 받아씁니다. **설정 → 받아쓴 글 → 받아쓰기 언어**에서 말할 언어를 고르세요. 언어를 자동으로 알아내지는 않습니다.
 
 - **처음 언어:** 새로 설치하면 Windows 에 맞춰 정합니다. 언어 목록, 키보드, 지역 형식 중 하나라도 한국어면 한국어로, 아니면 Windows 표시 언어로 시작합니다(지원하지 않는 언어면 영어). 1.9.x 이하에서 업데이트하면 한국어 그대로입니다.
 - **화면 언어:** 한국어를 고르면 한국어 화면, 다른 언어를 고르면 영어 화면으로 바로 바뀝니다. 영어 화면에서는 **Settings → Dictation → Language** 에서 되돌릴 수 있습니다.
@@ -133,7 +131,7 @@ Windows 10/11 (x64·ARM64)과 마이크가 필요합니다. x64 에서는 지원
 
 보통은 **표준**을 그대로 쓰세요. 메모리나 저장 공간이 넉넉하지 않으면 **경량**(정확도는 표준과 같고 조금 느림), 그래도 부담되면 **초경량**(가장 가볍지만 오류가 약 두 배)을 고르세요.
 
-| 모델 크기 | 디스크 | 메모리 (대기 / 받아쓸 때 최대) | 글자 오류율 | 5초 음성 처리 시간 | 특징 |
+| 모델 크기 | 디스크 | 메모리 (대기 / 받아쓸 때 최대) | 글자 오류율 (한국어) | 5초 음성 처리 시간 | 특징 |
 |---|---:|---:|---:|---:|---|
 | 표준 (기본) | 898 MB | 약 1.0 / 1.2 GB | 4.38% | 96 ms | Cohere, NVIDIA GPU 도 지원 |
 | 경량 | 453 MB | 약 0.6 / 0.8 GB | 4.39% | 161 ms | 메모리를 덜 쓰지만 조금 느립니다. |
@@ -176,7 +174,7 @@ Windows 10/11 (x64·ARM64)과 마이크가 필요합니다. x64 에서는 지원
 <details>
 <summary><b>Windows 음성 입력(Win+H)과 무엇이 다른가요?</b></summary>
 
-Windows 음성 입력은 Microsoft 의 온라인 음성 인식(Azure)을 써서 인터넷 연결이 필요하고, 음성을 Microsoft 로 보냅니다([Microsoft 안내](https://support.microsoft.com/ko-kr/accessibility/windows/use-voice-typing-to-talk-instead-of-type-on-your-pc)). soritype 은 인터넷 없이 PC 안에서만 인식합니다. 키를 누르고 있는 동안만 듣는 방식, 군말·반복 지우기, 바꾸기 사전도 다릅니다. 정확도는 말하는 내용에 따라 다르니 직접 비교해 보세요.
+Windows 음성 입력은 Microsoft 의 온라인 음성 인식(Azure)을 써서 인터넷 연결이 필요하고, 음성을 Microsoft 로 보냅니다([Microsoft 안내](https://support.microsoft.com/ko-kr/accessibility/windows/use-voice-typing-to-talk-instead-of-type-on-your-pc)). soritype 은 인터넷 없이 PC 안에서만 인식합니다. Copilot+ PC 에서는 Windows 음성 입력의 Fluid 받아쓰기 기능도 군말을 고칩니다. 키를 누르고 있는 동안만 듣는 방식, 반복 지우기, 바꾸기 사전은 다릅니다. 정확도는 말하는 내용에 따라 다르니 직접 비교해 보세요.
 </details>
 
 <details>
@@ -223,7 +221,7 @@ soritype 은 단축키를 받으려고 키보드 입력을 지켜보고, 받아�
 <summary><b>업데이트와 제거는 어떻게 하나요?</b></summary>
 
 - **업데이트**: 새 버전이 나오면 알림이 뜹니다. 설정 창의 **업데이트** 탭에서 **업데이트**를 누르면 업데이트 파일을 받아 GitHub 에 올라온 파일과 같은지 확인한 뒤 설치하고, soritype 을 다시 켭니다. 설정, 바꾸기 사전, 음성 인식 모델은 그대로 둡니다.
-  - 직접 하려면 Releases 에서 `soritype-update-<버전>.exe`(약 20 MB)를 받아 실행합니다. 1.4.0 이하에는 업데이트 탭이 없으니 이 방법으로 한 번 업데이트하세요.
+  - 직접 하려면 Releases 에서 `soritype-update-<버전>.exe`(약 22 MB)를 받아 실행합니다. 1.4.0 이하에는 업데이트 탭이 없으니 이 방법으로 한 번 업데이트하세요.
 - **제거**: 설정 → 앱 → 설치된 앱(Windows 10 은 앱 및 기능) → "soritype 받아쓰기" → 제거. 개인 모델, 설정과 바꾸기 사전도 함께 지워지니, 필요한 파일을 남기려면 먼저 다른 곳에 복사해 두세요.
 </details>
 
@@ -234,7 +232,7 @@ soritype 은 단축키를 받으려고 키보드 입력을 지켜보고, 받아�
 ## 더 알아보기
 
 - [고급 안내](docs/ADVANCED.md): 저장소에서 설치, 파일·마이크 받아쓰기 스크립트(14개 언어, `.txt`·`.srt` 자막 만들기), 명령줄 옵션, 로그와 진단, 설치 프로그램 만들기
-- [내 목소리로 미세조정하기](finetune/README.md): 내 녹음과 자막으로 모델을 더 학습시키는 방법(14개 언어, NVIDIA GPU 필요). 한국어 강의 녹음 약 1시간으로 미세조정했을 때, 같은 강의들에서 떼어 둔 평가 구간의 오류율이 9.9% → 2.8% 로 줄었습니다(일반 한국어는 4.5% → 4.7%). 학습에 쓰지 않은 다른 강의에서는 아직 뚜렷한 개선을 확인하지 못했습니다.
+- [내 목소리로 미세조정하기](finetune/README.md): 내 녹음과 자막으로 모델을 더 학습시키는 방법(14개 언어, NVIDIA GPU 필요). 한국어 강의 녹음 약 1시간으로 미세조정했을 때, 같은 강의들에서 떼어 둔 평가 구간의 오류율이 9.9% → 2.8% 로 줄었습니다(일반 한국어는 4.5% → 4.7%). 학습에 쓰지 않은 다른 강의에서는 아직 뚜렷한 개선을 확인하지 못했습니다. 영어 시험에서도 학습에 쓰지 않은 녹음이 좋아졌다는 근거는 찾지 못했습니다.
 
 ## 만든 재료와 라이선스
 

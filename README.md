@@ -34,7 +34,7 @@ Dictation in 14 languages for Windows · Runs entirely on your PC, no internet n
 | | |
 |---|---|
 | 🔒 **Stays on your PC** | Your voice is never sent over the internet. All recognition happens on your PC; the internet is used only to download the model and required components, and to check for and install updates. |
-| ⌨️ **Works in any app** | Notepad, KakaoTalk, your browser, Word: the text goes wherever the cursor is. |
+| ⌨️ **Works in any app** | Notepad, your browser, Word, chat apps: the text goes wherever the cursor is. |
 | ⚡ **Fast** | Recognizes 5 seconds of speech in 0.04 seconds on an RTX 4090, and in about 0.1 seconds on a CPU (i7-13700KF). No GPU required. |
 | 🧹 **Clean output** | Removes fillers and stuttered repeats, and fixes words it often gets wrong with a replacement list. Outside Korean, the model does the cleanup and results vary by language. |
 
@@ -42,13 +42,13 @@ Dictation in 14 languages for Windows · Runs entirely on your PC, no internet n
 
 Requires Windows 10/11 (x64 or ARM64) and a microphone. No GPU required ([requirements and performance](#requirements-and-performance)).
 
-**1. Download**: Get [**soritype-setup.exe**](https://github.com/bluekds/soritype/releases/latest/download/soritype-setup.exe) (about 20 MB, latest version). It is the same file as `soritype-setup-<version>.exe` on the [Releases](https://github.com/bluekds/soritype/releases/latest) page. The `update` file is for PCs that already have SoriType installed.
+**1. Download**: Get [**soritype-setup.exe**](https://github.com/bluekds/soritype/releases/latest/download/soritype-setup.exe) (about 22 MB, latest version). It is the same file as `soritype-setup-<version>.exe` on the [Releases](https://github.com/bluekds/soritype/releases/latest) page. The `update` file is for PCs that already have SoriType installed.
 
 **2. Install**: Run the downloaded file. Administrator rights are not needed.
 - If a "Windows protected your PC" window appears, click **More info → Run anyway**. It appears because the program is not signed.
 - The installer downloads the speech recognition model and required components. The first install takes a few minutes and downloads about 560 MB for the CPU, or up to 1,448 MB for an NVIDIA GPU. ARM64 PCs run on the CPU. Testing on a real Snapdragon PC is still in progress; if you run into a problem, please report it in [Issues](https://github.com/bluekds/soritype/issues).
 
-**3. Use**: When installation finishes, the app starts by default and "Ready" appears at the bottom of the screen. A microphone icon appears at the right end of the taskbar (if you do not see it, click **^**). After that, start it from **soritype 받아쓰기** in the Start menu. By default, it starts automatically with Windows.
+**3. Use**: When installation finishes, the app starts by default and "Ready" appears at the bottom of the screen. A microphone icon appears at the right end of the taskbar (if you do not see it, click **^**). After that, start it from **soritype 받아쓰기** in the Start menu (받아쓰기 means "dictation"; the shortcut has this name in every language). By default, it starts automatically with Windows.
 
 ## How to use
 
@@ -100,7 +100,7 @@ Each line turns what was recognized (left) into what you want (right). Leaving t
 
 ## Languages
 
-Since version 1.10.0, SoriType supports **14 dictation languages**. Choose the language you speak in **Settings → Dictation → Language**. SoriType does not detect it automatically.
+SoriType supports **14 dictation languages**. Choose the language you speak in **Settings → Dictation → Language**. SoriType does not detect it automatically.
 
 - **First language:** A new installation follows Windows. It starts in Korean if your language list, keyboard layouts or regional format include Korean. Otherwise it uses your Windows display language, or English if that language is not supported. Upgrades from 1.9.x or earlier stay in Korean.
 - **Interface language:** The interface is in Korean for Korean dictation and in English for all other languages. It switches right away.
@@ -110,8 +110,8 @@ The table shows error rates on 300 sentences per language, read aloud, from the 
 
 | Language | Metric | Standard CPU | Standard GPU | Light |
 |---|---|---:|---:|---:|
-| Korean (ko) | CER | 4.43% | 4.48% | 4.43% |
 | English (en) | WER | 4.70% | 4.70% | 4.65% |
+| Korean (ko) | CER | 4.43% | 4.48% | 4.43% |
 | French (fr) | WER | 5.28% | 5.23% | 5.50% |
 | German (de) | WER | 4.04% | 4.00% | 4.04% |
 | Italian (it) | WER | 2.22% | 2.22% | 2.39% |
@@ -133,7 +133,7 @@ Requires Windows 10/11 (x64 or ARM64) and a microphone. On x64, it runs on a sup
 
 Most people should keep **Standard**. If memory or storage is tight, choose **Light** (about the same accuracy as Standard, but a little slower). If that is still too heavy, choose **Tiny** (the lightest, but with about twice as many errors).
 
-| Model size | Disk | Memory (idle / peak while transcribing) | Character error rate | Time for 5 s of speech | Notes |
+| Model size | Disk | Memory (idle / peak while transcribing) | Character error rate (Korean) | Time for 5 s of speech | Notes |
 |---|---:|---:|---:|---:|---|
 | Standard (default) | 898 MB | about 1.0 / 1.2 GB | 4.38% | 96 ms | Cohere; also runs on NVIDIA GPUs |
 | Light | 453 MB | about 0.6 / 0.8 GB | 4.39% | 161 ms | Uses less memory but is a little slower. |
@@ -176,7 +176,7 @@ No. Without a GPU, or with a GPU that is not NVIDIA, SoriType runs on the CPU. O
 <details>
 <summary><b>How is it different from Windows voice typing (Win+H)?</b></summary>
 
-Windows voice typing uses Microsoft's online speech recognition (Azure), so it needs an internet connection and sends your voice to Microsoft ([Microsoft support](https://support.microsoft.com/en-us/accessibility/windows/use-voice-typing-to-talk-instead-of-type-on-your-pc)). SoriType recognizes speech on your PC without the internet. The hold-to-talk method, filler and repeat removal, and the replacement list are also different. Accuracy depends on what you say, so please try both and compare.
+Windows voice typing uses Microsoft's online speech recognition (Azure), so it needs an internet connection and sends your voice to Microsoft ([Microsoft support](https://support.microsoft.com/en-us/accessibility/windows/use-voice-typing-to-talk-instead-of-type-on-your-pc)). SoriType recognizes speech on your PC without the internet. On Copilot+ PCs, its Fluid dictation feature also corrects filler words. The hold-to-talk method, repeat removal and the replacement list are different. Accuracy depends on what you say, so please try both and compare.
 </details>
 
 <details>
@@ -216,14 +216,16 @@ The shortcut works. However, SoriType records with **a microphone available on t
 <details>
 <summary><b>How accurate is it?</b></summary>
 
-On recordings of people reading Korean aloud (FLEURS), the Standard model has a character error rate of about 4.4% (GPU 4.46%, CPU 4.38%), or about 4 to 5 errors per 100 characters. Tiny is about 8.6%. Technical terms are sometimes written in Korean script; you can fix them with the replacement list.
+On 300 English sentences read aloud (FLEURS), the Standard model has a word error rate of 4.7%, or about 5 errors per 100 words. See [Languages](#languages) for the other languages. Expect more errors in casual conversation and with names and technical terms. You can fix words it often gets wrong with the replacement list.
+
+In Korean, the character error rate is about 4.4% for Standard and about 8.6% for Tiny. Technical terms are sometimes written in Korean script.
 </details>
 
 <details>
 <summary><b>How do I update or uninstall it?</b></summary>
 
 - **Update**: When a new version is out, you get a notification. Click **Update** in the **Updates** tab of the settings window; SoriType downloads the update file, checks that it matches the file on GitHub, installs it and starts again. Your settings, replacement list and speech recognition models are kept.
-  - To update manually, download `soritype-update-<version>.exe` (about 20 MB) from Releases and run it. Versions 1.4.0 and earlier have no Update tab, so update them once this way.
+  - To update manually, download `soritype-update-<version>.exe` (about 22 MB) from Releases and run it. Versions 1.4.0 and earlier have no Update tab, so update them once this way.
 - **Uninstall**: Windows Settings → Apps → Installed apps (Windows 10: Apps & features) → "soritype 받아쓰기" → Uninstall. Your own models, settings and replacement list are deleted as well, so copy any files you want to keep to another place first.
 </details>
 
@@ -234,7 +236,7 @@ Please report bugs and suggestions in [Issues](https://github.com/bluekds/sority
 ## Learn more
 
 - [Advanced guide](docs/ADVANCED.en.md): installing from the repository, scripts that transcribe files or the microphone (14 languages, `.txt` and `.srt` subtitle output), command-line options, logs and diagnostics, building the installer
-- [Fine-tuning on your own voice](finetune/README.en.md): how to train the model further on your own recordings and subtitles in any of the 14 languages (NVIDIA GPU required). After fine-tuning on about 1 hour of Korean lecture recordings, the error rate on held-out segments of the same lectures fell from 9.9% to 2.8% (general Korean: 4.5% to 4.7%). A clear improvement has not yet been confirmed on other lectures that were not used for training.
+- [Fine-tuning on your own voice](finetune/README.en.md): how to train the model further on your own recordings and subtitles in any of the 14 languages (NVIDIA GPU required). After fine-tuning on about 1 hour of Korean lecture recordings, the error rate on held-out segments of the same lectures fell from 9.9% to 2.8% (general Korean: 4.5% to 4.7%). A clear improvement has not yet been confirmed on other lectures that were not used for training. In our English test, we found no evidence of improvement on recordings kept out of training.
 
 ## Credits and licenses
 
