@@ -46,9 +46,20 @@ Requires Windows 10/11 (x64 or ARM64) and a microphone. No GPU required ([requir
 
 **2. Install**: Run the downloaded file. Administrator rights are not needed.
 - If a "Windows protected your PC" window appears, click **More info → Run anyway**. It appears because the program is not signed.
-- The installer downloads the speech recognition model and required components. The first install takes a few minutes and downloads about 560 MB for the CPU, or up to 1,448 MB for an NVIDIA GPU. ARM64 PCs run on the CPU. Testing on a real Snapdragon PC is still in progress; if you run into a problem, please report it in [Issues](https://github.com/bluekds/soritype/issues).
+- If Windows Security blocks `soritype.exe` and setup cannot finish, see [Use it without installing](#use-it-without-installing-portable) below.
+- The installer downloads the speech recognition model and required components. The first install takes a few minutes and downloads about 560 MB for the CPU, or up to 1,448 MB for an NVIDIA GPU. ARM64 PCs such as Snapdragon laptops use the same installer and run on the CPU. If you run into a problem, please report it in [Issues](https://github.com/bluekds/soritype/issues).
 
 **3. Use**: When installation finishes, the app starts by default and "Ready" appears at the bottom of the screen. A microphone icon appears at the right end of the taskbar (if you do not see it, click **^**). After that, start it from **SoriType** in the Start menu. Korean installations use **soritype 받아쓰기**. By default, it starts automatically with Windows.
+
+### Use it without installing (portable)
+
+Use this if Windows Security blocks the installer, or if you prefer not to install.
+
+1. Download `soritype-portable-<version>-x64.zip` from [Releases](https://github.com/bluekds/soritype/releases/latest). For ARM64 PCs such as Snapdragon laptops, download `soritype-portable-<version>-arm64.zip`.
+2. Extract everything into a new folder and run `soritype.exe`. If a "Windows protected your PC" window appears, click **More info → Run anyway**.
+3. The speech recognition model is not included. Right-click the microphone icon on the taskbar, open **Settings → Models** and click the button that shows the model size (about 560 MB for the CPU).
+
+The portable version does not add a Start menu entry and cannot update itself. To update, close the app and extract the new ZIP over the same folder. Your settings and models are kept.
 
 ## How to use
 
@@ -96,7 +107,7 @@ Each line turns what was recognized (left) into what you want (right). Leaving t
 - Because the program is not signed, Windows shows a protection window the first time you run it, and some antivirus software may warn about it ([FAQ](#faq)).
 - It cannot type into windows running as administrator. In that case, the text is placed on the clipboard.
 - Each recording can last up to 2 minutes.
-- ARM64 (Snapdragon and others) is still being tested on real devices.
+- On ARM64 (Snapdragon and others), the portable version has been confirmed to run. The installer is still being tested.
 
 ## Languages
 
@@ -191,6 +202,15 @@ SoriType downloads the model and components it needs when you install it or chan
 <summary><b>My antivirus blocks it or shows a warning.</b></summary>
 
 SoriType watches keyboard input to catch its shortcut, and it sends key input to insert the transcribed text. Because of this, some antivirus software may mistake it for a keylogger. It does not record key input or send it anywhere. All the code is public in this repository (`rust/src/`).
+</details>
+
+<details>
+<summary><b>Windows Security blocks soritype.exe and setup fails.</b></summary>
+
+When **Smart App Control** is on, Windows 11 may block programs that are not signed. SoriType is not signed yet. In this case, the installer for 1.12.0 and earlier says "Cannot initialize DLL or device."
+
+- First try [the portable version](#use-it-without-installing-portable). On an ARM64 PC where the installer was blocked, the portable version ran. It may still be blocked on other PCs.
+- If the portable version is blocked too, the only way is to turn off Smart App Control. Windows cannot allow a single app, and turning it off also lowers protection against other programs. Please read the [Microsoft FAQ](https://support.microsoft.com/en-us/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003) before you decide.
 </details>
 
 <details>
