@@ -44,9 +44,20 @@ Windows 10/11 (x64·ARM64)과 마이크가 필요합니다. GPU 가 없어도 �
 
 **2. 설치**: 받은 파일을 실행합니다. 관리자 권한은 필요 없습니다.
 - "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요. 서명하지 않은 프로그램이라 뜨는 창입니다.
-- 설치할 때 음성 인식 모델과 필요한 구성 요소를 내려받습니다. 처음에는 몇 분 걸리고, CPU 는 약 560 MB, NVIDIA GPU 는 최대 1,448 MB 를 받습니다. ARM64 는 CPU 로 돌립니다. Snapdragon PC 에서 실기 확인 중입니다. 문제가 있으면 [Issues](https://github.com/bluekds/soritype/issues)에 알려 주세요.
+- Windows 보안이 `soritype.exe` 를 막아 설치가 끝나지 않으면 아래 [설치하지 않고 쓰기](#설치하지-않고-쓰기-portable)를 보세요.
+- 설치할 때 음성 인식 모델과 필요한 구성 요소를 내려받습니다. 처음에는 몇 분 걸리고, CPU 는 약 560 MB, NVIDIA GPU 는 최대 1,448 MB 를 받습니다. Snapdragon 같은 ARM64 PC 도 같은 설치 파일을 쓰며, CPU 로 돌립니다. 문제가 있으면 [Issues](https://github.com/bluekds/soritype/issues)에 알려 주세요.
 
 **3. 사용**: 설치가 끝나면 기본으로 앱이 실행되고, 화면 아래에 "받아쓰기 준비됨"이 뜹니다. 작업 표시줄 오른쪽에 마이크 아이콘이 생깁니다(안 보이면 **^** 를 눌러 보세요). 다음부터는 시작 메뉴의 **soritype 받아쓰기**로 켭니다. 한국어가 아닌 Windows 에 새로 설치하면 이름이 **SoriType** 입니다. 기본으로 Windows 시작 시 자동으로 켜집니다.
+
+### 설치하지 않고 쓰기 (portable)
+
+설치 프로그램이 Windows 보안에 막히거나, 설치하지 않고 쓰고 싶을 때의 방법입니다.
+
+1. [Releases](https://github.com/bluekds/soritype/releases/latest)에서 `soritype-portable-<버전>-x64.zip` 을 받습니다. Snapdragon 같은 ARM64 PC 는 `soritype-portable-<버전>-arm64.zip` 을 받습니다.
+2. 새 폴더에 압축을 모두 풀고 `soritype.exe` 를 실행합니다. "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요.
+3. 처음에는 음성 인식 모델이 없습니다. 작업 표시줄의 마이크 아이콘을 오른쪽 클릭해 **설정 → 모델**을 열고, 용량이 적힌 **받기** 단추를 누르세요(CPU 는 약 560 MB).
+
+시작 메뉴 등록과 앱 안 업데이트는 없습니다. 업데이트하려면 앱을 끄고 새 zip 을 같은 폴더에 덮어써서 푸세요. 설정과 모델은 그대로 남습니다.
 
 ## 쓰는 법
 
@@ -94,7 +105,7 @@ Windows 10/11 (x64·ARM64)과 마이크가 필요합니다. GPU 가 없어도 �
 - 서명하지 않은 프로그램이라 처음 실행할 때 Windows 보호 창이 뜨고, 일부 백신이 경고할 수 있습니다([자주 묻는 질문](#자주-묻는-질문)).
 - 관리자 권한으로 실행된 창에는 입력할 수 없습니다. 이때는 클립보드에 넣어 둡니다.
 - 한 번에 최대 2분까지 녹음합니다.
-- ARM64(Snapdragon 등)는 아직 실제 기기에서 확인하는 중입니다.
+- ARM64(Snapdragon 등)에서는 portable 판이 실행되는 것을 확인했습니다. 설치 프로그램은 아직 확인하는 중입니다.
 
 ## 지원 언어
 
@@ -191,6 +202,15 @@ Windows 음성 입력은 Microsoft 의 온라인 음성 인식(Azure)을 써서 
 <summary><b>백신이 막거나 경고해요.</b></summary>
 
 soritype 은 단축키를 받으려고 키보드 입력을 지켜보고, 받아쓴 글을 넣으려고 키 입력을 보냅니다. 이 동작 때문에 일부 백신이 키로거로 오인할 수 있습니다. 키 입력을 기록하거나 어딘가로 보내지 않습니다. 코드는 이 저장소에 모두 공개돼 있습니다(`rust/src/`).
+</details>
+
+<details>
+<summary><b>Windows 보안이 soritype.exe 를 막아 설치가 안 돼요.</b></summary>
+
+Windows 11 의 **스마트 앱 컨트롤**이 켜져 있으면 서명하지 않은 프로그램을 막을 수 있습니다. soritype 은 아직 서명하지 않았습니다. 1.12.0 이하의 설치 프로그램은 이때 "DLL 또는 실행 장치를 초기화하지 못했습니다"라고 나옵니다.
+
+- 먼저 [설치하지 않고 쓰기](#설치하지-않고-쓰기-portable)를 해 보세요. 설치가 막힌 ARM64 PC 에서 portable 판은 실행됐습니다. 다른 PC 에서는 막힐 수도 있습니다.
+- portable 판도 막히면 스마트 앱 컨트롤을 끄는 방법밖에 없습니다. 앱 하나만 허용할 수 없고, 끄면 다른 프로그램에 대한 보호도 약해집니다. [Microsoft 안내](https://support.microsoft.com/ko-kr/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003)를 읽고 결정하세요.
 </details>
 
 <details>

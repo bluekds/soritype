@@ -176,7 +176,7 @@ try {
         $p.UseShellExecute=$false
         $p.CreateNoWindow=$true
         $p.EnvironmentVariables.Remove('HF_TOKEN')
-        $child=[Diagnostics.Process]::Start($p)
+        try {$child=[Diagnostics.Process]::Start($p)} catch {exit (Get-SoriStartFailure $_.Exception)}
         try {
             if (!$child.WaitForExit(120000)) {$child.Kill();$child.WaitForExit();exit 5}
             exit $child.ExitCode

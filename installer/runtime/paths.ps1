@@ -179,6 +179,14 @@ public static class SoriCleanup {
     if ($path.StartsWith('\\')) {$path='UNC\'+$path.Substring(2)}
     Invoke-SoriIO { [SoriCleanup]::Remove('\\?\'+$path) }
 }
+# 15: Windows policy such as Smart App Control. 16: any other start failure.
+# Keep the list in step with StartFailure in soritype.iss.
+function Get-SoriStartFailure($Exception) {
+    while ($Exception -and $Exception -isnot [ComponentModel.Win32Exception]) {$Exception=$Exception.InnerException}
+    $code=if ($Exception) {$Exception.NativeErrorCode} else {0}
+    if ($code -eq 1260 -or ($code -ge 4550 -and $code -le 4559) -or ($code -ge 4580 -and $code -le 4583)) {return 15}
+    return 16
+}
 function Test-SoriArm64([string]$Exe) {
     if ($Exe -and [IO.File]::Exists($Exe)) {
         try {

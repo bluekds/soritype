@@ -14,15 +14,15 @@ $env:TEMP=$env:TMP=$t
 $env:CARGO_TARGET_DIR="$t\soritype-target"
 Set-Location "$w\.wt\soritype1120"
 powershell -NoProfile -ExecutionPolicy Bypass -File installer\test-logic.ps1
-foreach($id in 'a18','b18'){
+foreach($id in 'a19','b19'){
   $dir="$t\armbuild\$id"
   powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1 -Arch both -Out $dir
   if($LASTEXITCODE){throw 'build'}
-  & "$env:ProgramFiles\Git\bin\bash.exe" "$w/scripts/run.sh" "$PWD/installer/check-packages.py" $dir 1.12.0
+  & "$env:ProgramFiles\Git\bin\bash.exe" "$w/scripts/run.sh" "$PWD/installer/check-packages.py" $dir 1.12.1
   if($LASTEXITCODE){throw 'package check'}
   Get-FileHash "$dir\soritype-*"
 }
-powershell -NoProfile -ExecutionPolicy Bypass -File rust\tests\snap-kit.ps1 -Packages "$t\armbuild\a18"
+powershell -NoProfile -ExecutionPolicy Bypass -File rust\tests\snap-kit.ps1 -Packages "$t\armbuild\a19"
 ```
 
 release 시험이 일반 빌드 경로의 exe를 바꿀 수 있으므로 cargo test --release 뒤에는 build-release.ps1을 다시 거쳐 smoke를 실행한다. 두 타깃 모두 정적 CRT·경로 치환·/Brepro·PDB 파일명 처리와 금지 문자열 검사, dumpbin /headers 검사를 적용한다. 패키징 중 모든 exe·DLL의 PE machine을 직접 검사한다. check-packages.py는 portable의 바이트를 다시 검사하고 Inno 내부의 임시 이름·설치 경로·크기·SHA-256 레코드를 payload-아키텍처.json과 대조한다. IsArm64 조건에 연결된 파일과 자체 시험용 임시 파일의 데이터 인덱스까지 비교한다. x64 ZIP에 ARM64 PortAudio를 넣은 오류 주입 시험은 machine 검사에서 거부됐다.
@@ -50,6 +50,8 @@ ORT 코어와 shared의 dumpbin /dependents에 따라 ARM64 VC143.CRT에서 msvc
 
 ## Snapdragon 확인
 
+2026-12-28에 실제 ARM64 PC에서 1.12.0을 확인했다. 설치기는 스마트 앱 컨트롤이 서명 없는 soritype.exe의 실행을 거부해 준비 단계에서 멈췄고, portable은 실행됐다. 같은 exe인데 결과가 다른 이유는 확인하지 못했다. 설치기의 설치·업데이트·제거와 아래 측정은 아직 실기에서 확인하지 못했다.
+
 작업 폴더 .cache/tmp/arm64-check/arm64-check.zip을 쓰기 가능한 로컬 폴더에 완전히 풀고 run.cmd를 두 번 클릭한다. 인터넷 연결과 모델 다운로드·압축 해제를 위한 여유 공간 2 GB 이상을 권한다. 처음에는 공개 CPU 모델 약 560 MB를 받는다. 제출할 것은 results.txt 하나다. 실패 시 마지막 단계와 종료 코드를 확인한다. 모델과 임시 파일은 묶음 안에 둔다. 확인 후 압축을 푼 폴더를 지우면 된다. 훅·녹음·붙여넣기·설치는 하지 않는다.
 
 - ARM64 portable로 --fetch, --self-test 3회(종료 0, CER ≤ 0.20), 개발용 snapprobe 기본과 8스레드, --list-devices 순이다. 장치 이름은 저장하지 않는다. 기본 인코더 스레드는 논리 코어 절반을 1~8로 제한한다. 12코어이면 6이고 디코더는 최대 4다.
@@ -59,20 +61,20 @@ ORT 코어와 shared의 dumpbin /dependents에 따라 ARM64 VC143.CRT에서 msvc
 
 ## 빌드 결과와 검증 범위
 
-작업 폴더의 .cache/tmp/armbuild/a18과 b18에 1.12.0을 -Arch both로 두 번 빌드했다. 두 빌드 사이에 앱 크레이트의 배포 산출물을 지웠다. 네 파일 모두 바이트 단위로 일치했다(a18=b18). 두 ZIP의 크기와 SHA-256은 installer/portable.json과 일치했다. check-packages.py는 양쪽에서 각각 portable x64 25개, ARM64 24개, setup 36개, update 34개를 확인했다. 파일 수는 1.11.1(a17)과 같다.
+작업 폴더의 .cache/tmp/armbuild/a19와 b19에 1.12.1을 -Arch both로 두 번 빌드했다. 두 빌드 사이에 앱 크레이트의 배포 산출물을 지웠다. 네 파일 모두 바이트 단위로 일치했다(a19=b19). 두 ZIP의 크기와 SHA-256은 installer/portable.json과 일치했다. check-packages.py는 양쪽에서 각각 portable x64 25개, ARM64 24개, setup 36개, update 34개를 확인했다. 파일 수는 1.12.0(a18)과 같다.
 
 | 파일 | 바이트 | SHA-256 |
 |---|---:|---|
-| soritype-portable-1.12.0-arm64.zip | 13022870 | A04067B11CDB801649ECE5A6B5966AAA3E953A7C9FB04B7E318828A1BD9FB3FA |
-| soritype-portable-1.12.0-x64.zip | 13596815 | F2D2C6BF8DC5C454B5969D3FCED1989E5526CDA7384309CEEB7A2F0AFF2E4FF9 |
-| soritype-setup-1.12.0.exe | 22084891 | C6FD183A779C4DA623EACDF51F7775589AAF5BF7386DD9C096370856F8C46DE1 |
-| soritype-update-1.12.0.exe | 22083720 | 45FBA57221E97E4508C4265CA4BBA9E777FFFA393F1A599C7E2A05ED1A11B743 |
+| soritype-portable-1.12.1-arm64.zip | 13023118 | 3DE95F4AFA48C7A504DCC6929C2E6A83F7B0AACE7274419265E80D24F9C58F46 |
+| soritype-portable-1.12.1-x64.zip | 13597024 | CD8C3F05BD4C2414DC713CB4135ABEE541AD49118BE28AFA3197EF3EDCEBB077 |
+| soritype-setup-1.12.1.exe | 22086559 | 6E9A6204A9A449420E948118098D45ECE9E22EA597AE31E86DD46357F8EF3C36 |
+| soritype-update-1.12.1.exe | 22085382 | 62B782CE43E195053C8D5C78AF831D8910A9C1083C0DDB52B165C9F397D7A0F0 |
 
 x64의 ORT는 기존 PyPI onnxruntime_gpu 1.32.0 cp312 win_amd64에서 가져온 CPU용 코어와 shared, PortAudio는 sounddevice 0.5.6 비 ASIO 파일이다. ARM64는 위 두 wheel을 사용했다. VC는 양쪽 모두 VS 2022 Redist 14.44.35112 Microsoft.VC143.CRT의 파일 버전 14.44.35208.0이다. ARM64 VC 파일은 dumpbin에서 AA64 ARM64X로 표시된다.
 
 | 아키텍처 | 파일 | 바이트 | SHA-256 |
 |---|---|---:|---|
-| x64 | soritype.exe | 8582144 | BEE823D372E790C006C881285BF14CF0EBA4DA64B87B83BC6F1ADCECF04275C0 |
+| x64 | soritype.exe | 8582144 | 9069813DA81DA66124F6FA10564D61E6D95BD1DD4FEF74F1A984D6FE9B7F2CD0 |
 | x64 | libportaudio64bit.dll | 307712 | EC080194F01E4095C7FB43DBD7ED05AF922C5B34295056A9FF56782741D65481 |
 | x64 | msvcp140.dll | 557648 | 8F141B4454FA78DB34BC1F28C571B4DA0E00CD2C43F7AD0E282F313036826AAE |
 | x64 | msvcp140_1.dll | 35952 | 4D547DB5EB3AABFB1BBE25604C37FE1C253FBA3BF25FAE654D78D7CD44B7DD3D |
@@ -80,7 +82,7 @@ x64의 ORT는 기존 PyPI onnxruntime_gpu 1.32.0 cp312 win_amd64에서 가져온
 | x64 | onnxruntime_providers_shared.dll | 21816 | 26531E1788DB4652DD47E8C4BF85F47A52C169FADB9C18CA25131F71B455C00B |
 | x64 | vcruntime140.dll | 124496 | 0205071C36C17F1EFBD70178C852CB7D49985C484202752B8704B7AC6B184E60 |
 | x64 | vcruntime140_1.dll | 49744 | 963E45EDD064545962E216C12D68071CED94DC8E11862A18F07F14EB2690A57C |
-| arm64 | soritype.exe | 6980096 | 3A0435C2DE0598D5B50EFCA2109E11AA223D522C1636F9467864815490D1C7F1 |
+| arm64 | soritype.exe | 6980096 | 07F77A418F742B7A49DED4EA027DDDE27A91B272E0A717DE0E7863E89EAAD6F4 |
 | arm64 | libportaudio64bit.dll | 293888 | E39E95E95C0CB262C70CA4E676E440CF34BE5643FE5A31CDFE23E8AB6F1422CB |
 | arm64 | msvcp140.dll | 1372216 | EE918FDE07B3185554DF930E5247C38981476397FACE274A947DBD2F24EB2A52 |
 | arm64 | msvcp140_1.dll | 50760 | 98866E1E7F6FD6C8E5E218BB91610423E0CEA9315212272C78053392F9925C8F |

@@ -53,7 +53,7 @@ Setup keeps the settings, replacement list and models from the Python version. I
 | `-Log FILE` | Append the setup log to the specified file. |
 | `-PythonTools` | Also install a Python 3.12 environment for the file and microphone tools and for fine-tuning preparation. |
 
-For an offline installation, run `.\setup.cmd -PortableZip ".\soritype-portable-1.12.0-x64.zip" -Models ".\int8.zip"`. For ARM64, use `soritype-portable-1.12.0-arm64.zip`. NVIDIA libraries and Python packages may require separate downloads.
+For an offline installation, run `.\setup.cmd -PortableZip ".\soritype-portable-1.12.1-x64.zip" -Models ".\int8.zip"`. For ARM64, use `soritype-portable-1.12.1-arm64.zip`. NVIDIA libraries and Python packages may require separate downloads.
 
 ### Using a model you trained (Hugging Face)
 

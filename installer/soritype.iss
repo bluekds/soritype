@@ -119,6 +119,7 @@ const
   EnglishName = 'SoriType';
 var
   ReusingGPU, Installing, Broken, GpuPlaced, Probed, Supported: Boolean;
+  StartError: Integer;
   Arguments: array[0..5] of String;
   RunArgs, IOFailure: String;
   LegacyKorean: Boolean;
@@ -654,6 +655,17 @@ begin
   Progress.SetProgress(N div 1024,Total div 1024);
 end;
 
+{ Results 15 and 16 mean that Windows did not start the staged app at all.
+  15 is a policy refusal, such as Smart App Control. Keep the list in step
+  with Get-SoriStartFailure in paths.ps1. }
+function StartFailure(Error: Integer): Integer;
+begin
+  StartError := Error;
+  Log('Cannot start soritype.exe: '+IntToStr(Error)+' '+SysErrorMessage(Error));
+  if (Error=1260) or ((Error>=4550) and (Error<=4559)) or ((Error>=4580) and (Error<=4583)) then Result := 15
+  else Result := 16;
+end;
+
 function Fetch(Mode: String): Integer;
 var Args, Models, OldCaption: String; Rc, OldWidth, OldLeft: Integer;
 begin
@@ -684,7 +696,7 @@ begin
       WizardForm.CancelButton.Visible := True;
       EnableMenuItem(GetSystemMenu(WizardForm.Handle,False),$F060,0);
     end;
-    if not ExecAndLogOutput(Work+'\soritype.exe',Args,Work,SW_HIDE,ewWaitUntilTerminated,Rc,@OnOutput) then Rc := 3;
+    if not ExecAndLogOutput(Work+'\soritype.exe',Args,Work,SW_HIDE,ewWaitUntilTerminated,Rc,@OnOutput) then Rc := StartFailure(Rc);
     if Cancelled then Rc := 7;
     Result := Rc;
   finally
@@ -699,6 +711,7 @@ begin
 end;
 
 function Failure(Code: Integer): String;
+var Detail: String;
 begin
   case Code of
     0: Result := '';
@@ -715,6 +728,21 @@ begin
     11: Result := LocalText('SHA-256이 일치하지 않습니다.', 'SHA-256 mismatch.');
     12: Result := LocalText('패키지 구조가 올바르지 않습니다.', 'Invalid package structure.');
     13: Result := LocalText('새 GPU 라이브러리가 필요합니다. 수동으로 업데이트하세요.', 'New GPU libraries required. Update manually.');
+    15: begin
+      Result := LocalText('Windows가 soritype.exe 실행을 막았습니다. 서명하지 않은 앱이라 ''스마트 앱 컨트롤''이 켜진 PC에서는 막힐 수 있습니다.',
+        'Windows blocked soritype.exe. The app is not signed, so Smart App Control may block it.')+#13#10#13#10;
+      if Existing then Result := Result+LocalText('이전 버전은 그대로 남아 있습니다.', 'Your previous version is unchanged.')
+      else Result := Result+LocalText('설치하지 않고 쓰는 portable 판을 써 보세요.', 'Try the portable version, which needs no installation.');
+      Result := Result+#13#10+LocalText('안내: ', 'Help: ')+'github.com/bluekds/soritype';
+    end;
+    16: begin
+      Result := LocalText('soritype.exe를 실행하지 못했습니다.', 'Cannot start soritype.exe.');
+      if StartError<>0 then begin
+        Detail := SysErrorMessage(StartError);
+        StringChangeEx(Detail,'%1','soritype.exe',True);
+        Result := Result+#13#10+Detail;
+      end;
+    end;
     else Result := LocalText('설치 준비 오류 ', 'Setup error ')+IntToStr(Code);
   end;
 end;
@@ -752,6 +780,7 @@ var Rc: Integer; Temp: String;
 begin
   Result := LocalText('설치를 준비하지 못했습니다.', 'Cannot prepare installation.');
   Finished := False;
+  StartError := 0;
   try
     if Existing and (Norm(ExpandConstant('{app}'))<>Norm(Root)) then begin
       Result := LocalText('등록된 설치 폴더가 다릅니다.', 'Registered installation folder differs.'); exit;
@@ -812,7 +841,8 @@ begin
     end else begin
       if not IsArm64 and (DevicePage.SelectedValueIndex=1) then Chosen := 'cuda';
       Rc := Fetch('');
-      if (Chosen='cuda') and (Rc<>0) and (Rc<>7) and not WizardSilent then
+      { The CPU model needs the same soritype.exe. Do not offer it when that cannot start. }
+      if (Chosen='cuda') and (Rc<>0) and (Rc<>7) and (Rc<>15) and (Rc<>16) and not WizardSilent then
         if MsgBox(Failure(Rc)+#13#10+LocalText('대신 CPU 모델을 약 560 MB 받을까요?', 'Download the CPU model instead (about 560 MB)?'),mbConfirmation,MB_YESNO or MB_DEFBUTTON2)=IDYES then begin
           Chosen := 'cpu';
           Rc := Fetch('');

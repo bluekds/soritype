@@ -47,7 +47,7 @@
 | `-Log 파일` | 설치 과정을 지정한 파일에 이어 씁니다. |
 | `-PythonTools` | 파일·마이크 도구와 미세조정 준비에 쓸 Python 3.12 환경도 설치합니다. |
 
-오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.12.0-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.12.0-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
+오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.12.1-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.12.1-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
 
 ### 직접 학습한 모델 쓰기 (Hugging Face)
 

@@ -362,6 +362,22 @@ try {
     Assert-Sori ($iss -match "(?s)Mode='reuse';\s+CheckSpace\(True\).*Fetch\('reuse'\).*Rc=13.*Fetch\('download'\).*CheckSpace\(False\)") 'recheck download and file copy'
     Assert-Sori ($iss.Contains('ConfirmUninstall=') -and !$iss.Contains("SuppressibleMsgBox('개인 모델")) 'single confirmation'
     Assert-Sori ($iss.Contains('if Rc=6 then Rc := 14;') -and $iss.Contains('14: Result :=') -and $iss.Contains('Result := Failure(Rc);') -and $iss.Contains("if (Result<>'') and Stopped then Restore(Relaunch);")) 'wrong result before file copy'
+    foreach ($case in @(1260,15),@(4549,16),@(4550,15),@(4551,15),@(4559,15),@(4560,16),@(4579,16),@(4580,15),@(4583,15),@(4584,16),@(193,16),@(5,16)) {
+        $inner=[ComponentModel.Win32Exception]::new([int]$case[0])
+        Assert-Sori ((Get-SoriStartFailure ([InvalidOperationException]::new('outer',$inner))) -eq $case[1]) "start failure $($case[0])"
+    }
+    Assert-Sori ((Get-SoriStartFailure ([InvalidOperationException]::new('no code'))) -eq 16) 'start failure without a Windows code'
+    # Run the production Test action with a file that Windows cannot start.
+    $stage=[IO.Directory]::CreateDirectory("$base\start").FullName
+    [void][IO.Directory]::CreateDirectory("$stage\runtime")
+    [void][IO.Directory]::CreateDirectory("$stage\models\int8")
+    foreach ($name in 'setup.ps1','paths.ps1') {[IO.File]::Copy("$PSScriptRoot\runtime\$name","$stage\runtime\$name")}
+    [IO.File]::WriteAllText("$stage\models\int8\encoder.onnx",'x')
+    [IO.File]::WriteAllText("$stage\soritype.exe",'not a program')
+    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$stage\runtime\setup.ps1" -InstallRoot $stage -Action Test -Models "$stage\models"
+    Assert-Sori ($LASTEXITCODE -eq 16) "unstartable app: $LASTEXITCODE"
+    Assert-Sori ($iss.Contains('ewWaitUntilTerminated,Rc,@OnOutput) then Rc := StartFailure(Rc);') -and $iss.Contains('(Rc<>15) and (Rc<>16) and not WizardSilent') -and
+        $iss.Contains('if (Error=1260) or ((Error>=4550) and (Error<=4559)) or ((Error>=4580) and (Error<=4583)) then Result := 15')) 'explain a blocked app and do not offer the CPU model'
     'PASS missing Run key/value, Stop/Remove, ownership, link/Run arguments, GPU hard links, locked-file retry, directory/ZIP import and rollback'
 } finally {
     Remove-SoriTree $env:TEMP $base

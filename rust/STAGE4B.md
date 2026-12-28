@@ -586,3 +586,20 @@ clippy 두 구성, fmt --check, ARM64 cargo check, installer/test-logic.ps1을 �
 | soritype-portable-1.12.0-x64.zip | 13596815 | F2D2C6BF8DC5C454B5969D3FCED1989E5526CDA7384309CEEB7A2F0AFF2E4FF9 |
 | soritype-setup-1.12.0.exe | 22084891 | C6FD183A779C4DA623EACDF51F7775589AAF5BF7386DD9C096370856F8C46DE1 |
 | soritype-update-1.12.0.exe | 22083720 | 45FBA57221E97E4508C4265CA4BBA9E777FFFA393F1A599C7E2A05ED1A11B743 |
+
+## 1.12.1 실행 거부 안내
+
+앱 코드는 버전 번호를 빼고 1.12.0과 같다. Windows가 준비 단계의 soritype.exe를 시작하지 않으면 설치기는 종료 코드 3으로 바꿔 "DLL 또는 실행 장치를 초기화하지 못했습니다"라고 잘못 안내했다. 이제 CreateProcess 오류를 그대로 받아 정책 거부(1260, 4550~4559, 4580~4583)는 15, 그 밖의 시작 실패는 16으로 나눈다. 15는 스마트 앱 컨트롤과 portable을 안내하고, 기존 설치에서는 이전 버전이 남아 있다고 알린다. 16은 Windows 오류 문구를 보인다. 두 경우 모두 같은 exe가 필요한 CPU 모델 받기를 권하지 않는다. 기존 설치의 시험은 setup.ps1이 같은 코드로 끝낸다. 전에는 1로 끝나 "설치 준비 오류 1"이 나왔다.
+
+installer/test-logic.ps1은 오류 번호 경계와, 실행할 수 없는 파일로 실제 Test 동작이 16을 돌려주는지 확인한다. soritype.iss의 함수를 그대로 옮긴 시험용 설치기로 ExecAndLogOutput이 실패할 때 Windows 오류 번호가 넘어오는 것과 두 언어의 화면을 확인했다. 실제 스마트 앱 컨트롤에서는 시험하지 않았다.
+
+cargo test --locked에서 145개 통과, 23개 기본 제외. catalog 12개, settings_win32, clippy 두 구성, fmt --check, ARM64 cargo check, installer/test-logic.ps1을 통과했다. installer/test-portable.ps1은 a19에서 5회 연속 통과했다.
+
+작업 폴더의 .cache/tmp/armbuild/a19와 b19에 1.12.1을 -Arch both로 두 번 빌드했다. 두 빌드 사이에 앱 크레이트의 배포 산출물을 지웠다. 네 파일 모두 바이트 단위로 일치했다(a19=b19). 두 ZIP의 크기와 SHA-256은 installer/portable.json과 일치했다. check-packages.py는 양쪽에서 각각 portable x64 25개, ARM64 24개, setup 36개, update 34개를 확인했다. 파일 수는 1.12.0(a18)과 같다.
+
+| 파일 | 바이트 | SHA-256 |
+|---|---:|---|
+| soritype-portable-1.12.1-arm64.zip | 13023118 | 3DE95F4AFA48C7A504DCC6929C2E6A83F7B0AACE7274419265E80D24F9C58F46 |
+| soritype-portable-1.12.1-x64.zip | 13597024 | CD8C3F05BD4C2414DC713CB4135ABEE541AD49118BE28AFA3197EF3EDCEBB077 |
+| soritype-setup-1.12.1.exe | 22086559 | 6E9A6204A9A449420E948118098D45ECE9E22EA597AE31E86DD46357F8EF3C36 |
+| soritype-update-1.12.1.exe | 22085382 | 62B782CE43E195053C8D5C78AF831D8910A9C1083C0DDB52B165C9F397D7A0F0 |
