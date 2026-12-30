@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="SoriType(소리타이프) — 오른쪽 Ctrl(설정에서 변경 가능)을 누른 채 말하면 커서 자리에 글이 입력되는 Windows용 무료 받아쓰기 앱. 음성은 PC 안에서만 인식합니다." />
+    <link rel="icon" href="data:," />
+    <title>SoriType 소리타이프 — 말하면 입력됩니다</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+    <style>
+      :root{
+        --bg:#f4f6f8; --surface:#ffffff; --ink:#10161f; --muted:#5b6675;
+        --line:#dde3ea; --accent:#2456e6; --accent-ink:#ffffff; --accent-soft:#e7edfd;
+        --wave:#ff5a3c; --key:#10161f; --key-ink:#f4f6f8;
+        --demo-bg:#10161f; --demo-surface:#18202c; --demo-line:#2a3546;
+        --demo-ink:#eef2f8; --demo-muted:#93a2b8;
+        --radius:18px;
+      }
+      @media (prefers-color-scheme: dark){
+        :root{
+          --bg:#0c1118; --surface:#141b26; --ink:#eef2f8; --muted:#9aa8bc;
+          --line:#263143; --accent:#5b83f2; --accent-soft:#1b2740;
+          --key:#eef2f8; --key-ink:#10161f;
+          --demo-bg:#080d14; --demo-surface:#111927; --demo-line:#243146;
+        }
+      }
+      *{box-sizing:border-box}
+      html{scroll-behavior:smooth}
+      body{
+        margin:0; background:var(--bg); color:var(--ink);
+        font-family:"Pretendard Variable",Pretendard,-apple-system,"Malgun Gothic",sans-serif;
+        line-height:1.6; -webkit-font-smoothing:antialiased;
+        padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+      }
+      a{color:inherit}
+      .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+
+      header.nav{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+      .nav-inner{display:flex;align-items:center;gap:28px;height:60px}
+      .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;text-decoration:none;letter-spacing:-.02em}
+      .brand .bars{display:flex;align-items:center;gap:2.5px;height:20px}
+      .brand .bars i{display:block;width:3.5px;border-radius:2px;background:var(--wave)}
+      .brand .bars i:nth-child(1){height:8px}.brand .bars i:nth-child(2){height:16px}
+      .brand .bars i:nth-child(3){height:20px}.brand .bars i:nth-child(4){height:12px}
+      .brand small{font-weight:600;color:var(--muted);font-size:13px}
+      nav.links{display:flex;gap:22px;margin-left:auto}
+      nav.links a{text-decoration:none;color:var(--muted);font-weight:600;font-size:15px;padding:8px 2px}
+      nav.links a:hover{color:var(--ink)}
+      .btn{
+        display:inline-flex;align-items:center;justify-content:center;gap:8px;
+        min-height:44px;padding:10px 22px;border-radius:12px;border:1px solid transparent;
+        font-weight:700;font-size:16px;text-decoration:none;cursor:pointer;
+        transition:transform .12s ease, background .12s ease;
+      }
+      .btn:active{transform:translateY(1px)}
+      .btn-primary{background:var(--accent);color:var(--accent-ink)}
+      .btn-primary:hover{background:color-mix(in srgb,var(--accent) 88%,black)}
+      .btn-ghost{background:var(--surface);border-color:var(--line);color:var(--ink)}
+      .btn-ghost:hover{border-color:var(--muted)}
+      .btn-nav{min-height:38px;padding:7px 16px;font-size:14.5px;border-radius:10px}
+
+      .hero{padding-top:64px;padding-bottom:56px}
+      .hero-grid{display:grid;grid-template-columns:1.02fr .98fr;gap:52px;align-items:center}
+      h1{font-size:clamp(36px,5.4vw,56px);line-height:1.16;letter-spacing:-.03em;margin:0 0 20px;font-weight:850}
+      h1 .hl{color:var(--accent)}
+      .lede{font-size:18px;color:var(--muted);margin:0 0 30px;max-width:30em}
+      .lede b{color:var(--ink)}
+      .cta-row{display:flex;gap:12px;flex-wrap:wrap}
+      .meta-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+      .chip{
+        font-size:13.5px;font-weight:650;color:var(--muted);
+        border:1px solid var(--line);background:var(--surface);
+        padding:5px 12px;border-radius:999px;
+      }
+      .chip b{color:var(--ink)}
+
+      /* interactive demo */
+      .demo{
+        background:var(--demo-bg);border:1px solid var(--demo-line);
+        border-radius:22px;padding:18px;color:var(--demo-ink);
+        box-shadow:0 24px 60px -24px rgba(10,18,36,.45);
+      }
+      .demo-head{
+        display:flex;align-items:center;gap:10px;height:44px;
+        margin:-18px -18px 16px;padding:0 0 0 16px;
+        background:color-mix(in srgb,var(--demo-surface) 72%,var(--demo-bg));
+        border-bottom:1px solid var(--demo-line);
+        border-radius:22px 22px 0 0;
+      }
+      .win-icon{
+        flex:none;width:20px;height:20px;border-radius:5px;
+        background:#2f6fed;display:flex;align-items:center;justify-content:center;
+      }
+      .win-icon svg{width:13px;height:13px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round}
+      .demo-head .title{font-size:13.5px;color:var(--demo-ink);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .demo-head .badge{margin-left:auto;font-size:12px;font-weight:700;color:#7ee2a8;border:1px solid #24513a;background:#12291c;padding:3px 10px;border-radius:999px;white-space:nowrap}
+      .win-controls{display:flex;align-self:stretch;margin-left:6px}
+      .win-controls span{
+        width:46px;display:flex;align-items:center;justify-content:center;
+        color:var(--demo-muted);font-size:13px;line-height:1;
+      }
+      .win-controls .win-close{border-radius:0 22px 0 0}
+      .win-controls .win-close:hover{background:#e81123;color:#fff}
+      .win-controls span:not(.win-close):hover{background:color-mix(in srgb,var(--demo-ink) 10%,transparent);color:var(--demo-ink)}
+      @media (max-width:560px){
+        .demo-head .badge{display:none}
+        .win-controls{margin-left:auto}
+        .win-controls span{width:40px}
+      }
+      .editor{
+        background:var(--demo-surface);border:1px solid var(--demo-line);
+        border-radius:14px;min-height:148px;padding:18px 18px 14px;
+        font-size:17.5px;line-height:1.65;
+      }
+      .editor .placeholder{color:var(--demo-muted)}
+      .editor .spoken{color:var(--demo-muted)}
+      .editor .spoken s{text-decoration-color:var(--wave);text-decoration-thickness:2px}
+      .caret{display:inline-block;width:2px;height:1.05em;background:var(--wave);vertical-align:-.16em;margin-left:2px;animation:blink 1.1s steps(1) infinite}
+      @keyframes blink{50%{opacity:0}}
+      .demo-status{display:flex;align-items:center;gap:14px;padding:16px 4px 4px;min-height:64px}
+      .wave{display:flex;align-items:center;gap:3px;height:34px;flex:1}
+      .wave i{display:block;width:4px;height:6px;border-radius:2px;background:#3a4a63;transition:height .18s ease,background .18s ease}
+      .demo.listening .wave i{background:var(--wave);animation:pulse .55s ease-in-out infinite alternate}
+      .demo.listening .wave i:nth-child(3n){animation-delay:.12s}
+      .demo.listening .wave i:nth-child(4n){animation-delay:.24s}
+      .demo.listening .wave i:nth-child(5n){animation-delay:.06s}
+      @keyframes pulse{from{height:7px}to{height:30px}}
+      .status-text{font-size:13.5px;color:var(--demo-muted);font-weight:600;white-space:nowrap}
+      .demo.listening .status-text{color:var(--demo-ink)}
+      .hold-key{
+        display:flex;align-items:center;justify-content:center;gap:10px;width:100%;
+        margin-top:12px;min-height:58px;border-radius:14px;cursor:pointer;
+        background:var(--key);color:var(--key-ink);border:none;
+        font:inherit;font-weight:750;font-size:16.5px;user-select:none;-webkit-user-select:none;
+        touch-action:none;transition:transform .1s ease, box-shadow .1s ease;
+        box-shadow:0 5px 0 color-mix(in srgb,var(--key) 55%,transparent);
+      }
+      .hold-key .keycap{
+        border:1.5px solid currentColor;border-radius:7px;padding:2px 10px;
+        font-size:14px;font-weight:800;letter-spacing:.02em;
+      }
+      .hold-key.pressed{transform:translateY(4px);box-shadow:0 1px 0 color-mix(in srgb,var(--key) 55%,transparent)}
+      .demo-note{font-size:12.5px;color:var(--demo-muted);text-align:center;margin:12px 0 2px}
+
+      .stats{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--surface)}
+      .stats-grid{display:grid;grid-template-columns:repeat(4,1fr)}
+      .stat{padding:26px 22px}
+      .stat + .stat{border-left:1px solid var(--line)}
+      .stat .num{font-size:30px;font-weight:850;letter-spacing:-.02em;line-height:1.15}
+      .stat .num span{color:var(--wave)}
+      .stat .cap{color:var(--muted);font-size:14px;margin-top:4px}
+
+      section{padding-top:72px;padding-bottom:8px}
+      h2{font-size:clamp(27px,3.6vw,36px);letter-spacing:-.025em;line-height:1.25;margin:0 0 12px;font-weight:830}
+      .section-lede{color:var(--muted);font-size:17px;margin:0 0 36px;max-width:36em}
+
+      .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+      .step{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:26px 24px}
+      .step .no{font-size:13px;font-weight:800;color:var(--wave);letter-spacing:.06em;margin-bottom:14px}
+      .step h3{margin:0 0 8px;font-size:19px;letter-spacing:-.01em}
+      .step p{margin:0;color:var(--muted);font-size:15.5px}
+      .keycap-inline{
+        display:inline-block;border:1.5px solid var(--muted);border-bottom-width:3px;
+        border-radius:7px;padding:0 9px;font-weight:800;font-size:.92em;color:var(--ink);
+        background:var(--bg);line-height:1.5;
+      }
+
+      .features{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+      .feature{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:28px 26px}
+      .feature .icon{width:44px;height:44px;border-radius:12px;background:var(--accent-soft);display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+      .feature .icon svg{width:23px;height:23px;stroke:var(--accent);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+      .feature h3{margin:0 0 8px;font-size:19.5px;letter-spacing:-.01em}
+      .feature p{margin:0;color:var(--muted);font-size:15.5px}
+      .feature p b{color:var(--ink)}
+      .filler-demo{margin-top:16px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:13px 16px;font-size:15px}
+      .filler-demo .before{color:var(--muted)}
+      .filler-demo s{text-decoration-color:var(--wave);text-decoration-thickness:2px}
+      .filler-demo .arrow{color:var(--wave);font-weight:800;margin:0 6px}
+
+      .lang-chips{display:flex;flex-wrap:wrap;gap:9px;margin-bottom:18px}
+      .lang-chip{
+        font:inherit;font-size:15px;font-weight:650;cursor:pointer;min-height:40px;
+        padding:8px 17px;border-radius:999px;border:1px solid var(--line);
+        background:var(--surface);color:var(--ink);transition:all .12s ease;
+      }
+      .lang-chip:hover{border-color:var(--muted)}
+      .lang-chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+      .lang-note{
+        background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+        padding:20px 24px;color:var(--muted);font-size:15.5px;
+      }
+      .lang-note b{color:var(--ink)}
+
+      .faq{border-top:1px solid var(--line)}
+      .faq details{border-bottom:1px solid var(--line)}
+      .faq summary{
+        cursor:pointer;list-style:none;display:flex;align-items:center;gap:14px;
+        padding:20px 4px;font-weight:730;font-size:17px;min-height:44px;
+      }
+      .faq summary::-webkit-details-marker{display:none}
+      .faq summary::after{content:"+";margin-left:auto;font-size:22px;font-weight:600;color:var(--muted);transition:transform .15s ease}
+      .faq details[open] summary::after{transform:rotate(45deg)}
+      .faq .answer{padding:0 4px 22px;color:var(--muted);font-size:15.5px;max-width:44em}
+      .faq .answer b{color:var(--ink)}
+
+      .cta{
+        margin:76px 0 0;background:var(--demo-bg);color:var(--demo-ink);
+        border-radius:26px;padding:56px 40px;text-align:center;
+      }
+      .cta h2{color:var(--demo-ink)}
+      .cta p{color:var(--demo-muted);margin:0 auto 30px;max-width:32em;font-size:16.5px}
+      .cta .cta-row{justify-content:center}
+      .cta .btn-ghost{background:transparent;border-color:var(--demo-line);color:var(--demo-ink)}
+
+      footer{padding:44px 0 52px;color:var(--muted);font-size:14px}
+      .footer-inner{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+      footer a{color:var(--ink);font-weight:650;text-decoration:none;padding:6px 0}
+      footer a:hover{text-decoration:underline}
+      footer .spacer{flex:1}
+
+      @media (max-width:860px){
+        nav.links{display:none}
+        .hero{padding-top:42px;padding-bottom:44px}
+        .hero-grid{grid-template-columns:1fr;gap:38px}
+        .stats-grid{grid-template-columns:repeat(2,1fr)}
+        .stat:nth-child(3){border-left:none}
+        .stat:nth-child(n+3){border-top:1px solid var(--line)}
+        .steps,.features{grid-template-columns:1fr}
+        section{padding-top:54px;padding-bottom:4px}
+        .cta{padding:44px 24px}
+        .demo-status{flex-wrap:wrap}
+        .status-text{white-space:normal}
+      }
+      @media (prefers-reduced-motion:reduce){
+        html{scroll-behavior:auto}
+        .caret,.demo.listening .wave i{animation:none}
+        .demo.listening .wave i{height:22px}
+      }
+    </style>
+  </head>
+  <body>
+    <header class="nav">
+      <div class="wrap nav-inner">
+        <a class="brand" href="#top" aria-label="SoriType 홈">
+          <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          SoriType <small>소리타이프</small>
+        </a>
+        <nav class="links" aria-label="페이지 목차">
+          <a href="#how">사용법</a>
+          <a href="#features">특징</a>
+          <a href="#languages">언어</a>
+          <a href="#faq">자주 묻는 질문</a>
+        </nav>
+        <a class="btn btn-primary btn-nav" href="https://github.com/bluekds/soritype">무료 다운로드</a>
+      </div>
+    </header>
+
+    <main id="top">
+      <div class="wrap hero">
+        <div class="hero-grid">
+          <div>
+            <h1>타이핑하기 귀찮을 때,<br /><span class="hl">그냥 말하세요.</span></h1>
+            <p class="lede">
+              오른쪽 <b>Ctrl</b> 키를 누른 채 말하고 떼면, 커서가 있는 자리에 글이 입력됩니다.
+              키는 <b>설정에서 다른 키로 바꿀 수 있어</b>, 오른쪽 Ctrl이 없는 키보드에서도 쓸 수 있어요.
+              메모장이든 카카오톡이든 브라우저든 상관없어요.
+              음성은 인터넷으로 보내지 않고 <b>내 PC 안에서만</b> 인식합니다.
+            </p>
+            <div class="cta-row">
+              <a class="btn btn-primary" href="https://github.com/bluekds/soritype">Windows용 무료 다운로드</a>
+              <a class="btn btn-ghost" href="https://github.com/bluekds/soritype">GitHub에서 보기</a>
+            </div>
+            <div class="meta-row">
+              <span class="chip"><b>무료</b></span>
+              <span class="chip">Windows</span>
+              <span class="chip">오프라인 인식</span>
+              <span class="chip">GPU 불필요</span>
+              <span class="chip">14개 언어</span>
+              <span class="chip">키 변경 가능</span>
+            </div>
+          </div>
+
+          <div class="demo" id="demo">
+            <div class="demo-head">
+              <span class="win-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14M5 9h14M5 14h9M5 19h11"/></svg></span>
+              <span class="title">메모장 — 제목 없음</span>
+              <span class="badge">PC 안에서 인식 중</span>
+              <span class="win-controls" aria-hidden="true">
+                <span title="최소화">─</span>
+                <span title="최대화">□</span>
+                <span class="win-close" title="닫기">✕</span>
+              </span>
+            </div>
+            <div class="editor" id="editor" aria-live="polite">
+              <span class="placeholder" id="editorText">여기에 글이 입력됩니다.</span><span class="caret" aria-hidden="true"></span>
+            </div>
+            <div class="demo-status">
+              <div class="wave" id="wave" aria-hidden="true"></div>
+              <span class="status-text" id="statusText">버튼을 누르고 있는 동안 말해 보세요</span>
+            </div>
+            <button class="hold-key" id="holdKey" type="button" aria-label="누르고 있는 동안 말하기 체험">
+              <span class="keycap">오른쪽 Ctrl</span> 누른 채 말하기
+            </button>
+            <p class="demo-note">실제 앱에서는 기본값인 오른쪽 Ctrl 키를 씁니다. 설정에서 다른 키로 바꿀 수도 있어요. 이 화면에서도 그 키를 눌러 볼 수 있어요.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="wrap stats-grid">
+          <div class="stat"><div class="num">약 0.1<span>초</span></div><div class="cap">5초 발화를 받아쓰는 시간 (데스크톱 CPU 기준)</div></div>
+          <div class="stat"><div class="num">GPU <span>없이</span></div><div class="cap">그래픽카드 없이 CPU만으로 동작</div></div>
+          <div class="stat"><div class="num">14<span>개 언어</span></div><div class="cap">한국어·영어·일본어 등 설정에서 선택</div></div>
+          <div class="stat"><div class="num">0<span>원</span></div><div class="cap">무료, GitHub에 공개</div></div>
+        </div>
+      </div>
+
+      <section id="how" class="wrap">
+        <h2>사용법은 세 단계뿐이에요</h2>
+        <p class="section-lede">새 앱을 배울 필요가 없습니다. 쓰던 프로그램에서 커서만 올려 두세요.</p>
+        <div class="steps">
+          <div class="step">
+            <div class="no">STEP 1</div>
+            <h3>커서를 올려 두기</h3>
+            <p>메모장, 카카오톡, 브라우저 등 글이 들어갈 자리를 클릭해 둡니다.</p>
+          </div>
+          <div class="step">
+            <div class="no">STEP 2</div>
+            <h3><span class="keycap-inline">오른쪽 Ctrl</span> 누른 채 말하기</h3>
+            <p>키를 누르고 있는 동안 편하게 말하세요. “어어”, “음음” 같은 군말이 섞여도 괜찮습니다. 오른쪽 Ctrl이 없는 키보드라면 설정에서 다른 키로 바꿔 쓰세요.</p>
+          </div>
+          <div class="step">
+            <div class="no">STEP 3</div>
+            <h3>키를 떼면 입력 완료</h3>
+            <p>손을 떼는 순간 받아쓴 글이 커서 자리에 들어갑니다. 군말은 알아서 지워져 있어요.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="features" class="wrap">
+        <h2>왜 SoriType인가요</h2>
+        <p class="section-lede">받아쓰기가 번거로워지는 이유들을 하나씩 없앴습니다.</p>
+        <div class="features">
+          <div class="feature">
+            <div class="icon"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+            <h3>음성은 PC 밖으로 나가지 않아요</h3>
+            <p>인식은 전부 <b>내 컴퓨터 안에서</b> 이뤄집니다. 인터넷 연결이 없어도 되고, 내 목소리가 서버로 전송될 일도 없습니다.</p>
+          </div>
+          <div class="feature">
+            <div class="icon"><svg viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg></div>
+            <h3>GPU 없이도 빠릅니다</h3>
+            <p>데스크톱 CPU에서 <b>5초 발화를 약 0.1초</b>에 받아씁니다. 키를 떼자마자 글이 들어가는 느낌이에요.</p>
+          </div>
+          <div class="feature">
+            <div class="icon"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h13"/><path d="m17 15 4 4m0-4-4 4"/></svg></div>
+            <h3>군말은 지워서 입력해요</h3>
+            <p>말버릇까지 그대로 적히면 결국 다시 고쳐야 하죠. SoriType은 군말을 걷어낸 문장만 남깁니다.</p>
+            <div class="filler-demo">
+              <span class="before">“<s>어어</s> 오늘 회의는 <s>음음</s> 세 시에 시작합니다”</span>
+              <span class="arrow">→</span>
+              <span>오늘 회의는 세 시에 시작합니다.</span>
+            </div>
+          </div>
+          <div class="feature">
+            <div class="icon"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h4M13 12h4M7 16h10"/></svg></div>
+            <h3>어디서든 커서 자리에</h3>
+            <p>전용 편집기가 따로 없습니다. <b>메모장, 카카오톡, 브라우저</b>처럼 평소 쓰는 프로그램에 바로 입력돼요.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="languages" class="wrap">
+        <h2>14개 언어로 받아씁니다</h2>
+        <p class="section-lede">설정에서 받아쓸 언어를 골라 두면 그 언어로 인식합니다. 자동 감지는 하지 않으니, 언어를 바꿀 때는 설정에서 바꿔 주세요.</p>
+        <div class="lang-chips" id="langChips" role="group" aria-label="지원 언어"></div>
+        <div class="lang-note" id="langNote"></div>
+      </section>
+
+      <section id="faq" class="wrap">
+        <h2>자주 묻는 질문</h2>
+        <p class="section-lede">설치 전에 궁금하실 만한 것들을 모았어요.</p>
+        <div class="faq">
+          <details>
+            <summary>정말 무료인가요?</summary>
+            <p class="answer">네, <b>무료</b>입니다. GitHub에 공개되어 있어 누구나 내려받아 쓸 수 있어요.</p>
+          </details>
+          <details>
+            <summary>인터넷 연결이 필요한가요?</summary>
+            <p class="answer">아니요. 음성 인식이 <b>PC 안에서만</b> 이뤄지기 때문에 오프라인에서도 동작하고, 목소리가 외부 서버로 전송되지 않습니다.</p>
+          </details>
+          <details>
+            <summary>그래픽카드(GPU)가 있어야 하나요?</summary>
+            <p class="answer">필요 없습니다. CPU만으로 동작하며, 데스크톱 CPU 기준으로 5초 발화를 약 0.1초에 받아씁니다.</p>
+          </details>
+          <details>
+            <summary>어떤 프로그램에서 쓸 수 있나요?</summary>
+            <p class="answer">커서가 있는 자리라면 어디든 입력됩니다. 메모장, 카카오톡, 브라우저 같은 평소 쓰는 프로그램에서 그대로 쓰시면 돼요.</p>
+          </details>
+          <details>
+            <summary>다른 언어로도 되나요?</summary>
+            <p class="answer">네, <b>14개 언어</b>를 지원합니다. 설정에서 받아쓰기 언어를 직접 골라야 하며 자동 감지는 하지 않습니다. 단, 초경량 모델은 한국어만 지원해요.</p>
+          </details>
+          <details>
+            <summary>오른쪽 Ctrl이 없는 키보드인데요?</summary>
+            <p class="answer">괜찮습니다. 기본값은 오른쪽 Ctrl이지만, <b>설정에서 다른 키로 바꿀 수 있어요.</b> 노트북처럼 오른쪽 Ctrl이 없는 환경에서도 편한 키를 골라 쓰시면 됩니다.</p>
+          </details>
+          <details>
+            <summary>맥(macOS)에서도 되나요?</summary>
+            <p class="answer">현재는 <b>Windows용</b>입니다.</p>
+          </details>
+          <details>
+            <summary>어디서 다운로드하나요?</summary>
+            <p class="answer">GitHub 저장소 <a href="https://github.com/bluekds/soritype">github.com/bluekds/soritype</a>에서 내려받을 수 있습니다.</p>
+          </details>
+        </div>
+
+        <div class="cta">
+          <h2>이제 타이핑 대신 말해 보세요</h2>
+          <p>오른쪽 Ctrl 하나면 됩니다. 그 키가 없어도 설정에서 바꿀 수 있어요. 무료로 내려받아 바로 써 보세요.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/bluekds/soritype">Windows용 무료 다운로드</a>
+            <a class="btn btn-ghost" href="https://github.com/bluekds/soritype">GitHub 저장소</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap footer-inner">
+        <span><b style="color:var(--ink)">SoriType</b> 소리타이프 — Windows용 무료 받아쓰기 앱</span>
+        <span class="spacer"></span>
+        <a href="https://github.com/bluekds/soritype">GitHub</a>
+      </div>
+    </footer>
+
+    <script>
+      (function(){
+        /* ---- waveform bars ---- */
+        var wave = document.getElementById('wave');
+        for (var i = 0; i < 28; i++) wave.appendChild(document.createElement('i'));
+
+        /* ---- hold-to-talk demo ---- */
+        var demo = document.getElementById('demo');
+        var holdKey = document.getElementById('holdKey');
+        var editorText = document.getElementById('editorText');
+        var statusText = document.getElementById('statusText');
+
+        var examples = [
+          { spoken: '어어 오늘 회의는 음음 세 시에 시작합니다', fillers: ['어어', '음음'],
+            result: '오늘 회의는 세 시에 시작합니다.' },
+          { spoken: '음 그 자료는 어어 내일 오전까지 보내 드릴게요', fillers: ['음', '어어'],
+            result: '그 자료는 내일 오전까지 보내 드릴게요.' },
+          { spoken: '어어 타이핑하기 귀찮을 땐 음음 그냥 말하면 됩니다', fillers: ['어어', '음음'],
+            result: '타이핑하기 귀찮을 땐 그냥 말하면 됩니다.' }
+        ];
+        var exIndex = 0, listening = false, typingTimer = null, listenStart = 0;
+
+        function escapeHtml(s){
+          return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        }
+        function spokenHtml(ex){
+          var html = escapeHtml(ex.spoken);
+          ex.fillers.forEach(function(f){
+            html = html.replace(f, '<s>' + f + '</s>');
+          });
+          return html;
+        }
+
+        function startListening(){
+          if (listening) return;
+          listening = true;
+          listenStart = Date.now();
+          clearInterval(typingTimer);
+          demo.classList.add('listening');
+          holdKey.classList.add('pressed');
+          editorText.className = 'spoken';
+          editorText.innerHTML = spokenHtml(examples[exIndex]);
+          statusText.textContent = '듣고 있어요… 키를 떼면 입력됩니다';
+        }
+
+        function stopListening(){
+          if (!listening) return;
+          listening = false;
+          demo.classList.remove('listening');
+          holdKey.classList.remove('pressed');
+          var ex = examples[exIndex];
+          exIndex = (exIndex + 1) % examples.length;
+          statusText.textContent = '받아쓰는 중…';
+          editorText.className = '';
+          editorText.textContent = '';
+          var chars = ex.result.split(''), pos = 0;
+          clearInterval(typingTimer);
+          typingTimer = setInterval(function(){
+            editorText.textContent += chars[pos++];
+            if (pos >= chars.length){
+              clearInterval(typingTimer);
+              statusText.textContent = '입력 완료 — 군말은 지웠어요. 다시 눌러 보세요';
+            }
+          }, 34);
+        }
+
+        holdKey.addEventListener('pointerdown', function(e){ e.preventDefault(); holdKey.setPointerCapture(e.pointerId); startListening(); });
+        holdKey.addEventListener('pointerup', stopListening);
+        holdKey.addEventListener('pointercancel', stopListening);
+        holdKey.addEventListener('keydown', function(e){
+          if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat){ e.preventDefault(); startListening(); }
+        });
+        holdKey.addEventListener('keyup', function(e){
+          if (e.code === 'Space' || e.code === 'Enter') stopListening();
+        });
+
+        /* the real right-Ctrl key works too */
+        document.addEventListener('keydown', function(e){
+          if (e.code === 'ControlRight' && !e.repeat) startListening();
+        });
+        document.addEventListener('keyup', function(e){
+          if (e.code === 'ControlRight') stopListening();
+        });
+
+        /* ---- language chips ---- */
+        var languages = ['한국어','영어','일본어','중국어','스페인어','프랑스어','독일어',
+          '이탈리아어','포르투갈어','네덜란드어','폴란드어','그리스어','베트남어','아랍어'];
+        var chipsBox = document.getElementById('langChips');
+        var langNote = document.getElementById('langNote');
+
+        function selectLanguage(name, btn){
+          var all = chipsBox.querySelectorAll('.lang-chip');
+          all.forEach(function(c){ c.setAttribute('aria-pressed', c === btn ? 'true' : 'false'); });
+          if (name === '한국어'){
+            langNote.innerHTML = '설정에서 <b>한국어</b>를 골라 두면 한국어로 받아씁니다. ' +
+              '초경량 모델을 포함해 모든 모델에서 쓸 수 있어요.';
+          } else {
+            var particle = (name === '베트남어' || name === '아랍어') ? '으로' : '로';
+            langNote.innerHTML = '설정에서 <b>' + name + '</b>를 골라 두면 ' + name + particle + ' 받아씁니다. ' +
+              '표준·라이트 모델에서 지원하며, 초경량 모델은 한국어만 됩니다.';
+          }
+        }
+        languages.forEach(function(name, idx){
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'lang-chip';
+          btn.textContent = name;
+          btn.setAttribute('aria-pressed', idx === 0 ? 'true' : 'false');
+          btn.addEventListener('click', function(){ selectLanguage(name, btn); });
+          chipsBox.appendChild(btn);
+          if (idx === 0) selectLanguage(name, btn);
+        });
+      })();
+    </script>
+  </body>
+</html>
