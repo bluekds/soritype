@@ -27,7 +27,7 @@ struct Rig {
 impl Rig {
     fn new() -> Self {
         Self {
-            c: Control::new(Settings::default(), 0.3, true),
+            c: Control::new(Settings::right_ctrl(), 0.3, true),
             h: Classifier::default(),
             w: World {
                 focus: (1, 1),
@@ -285,7 +285,7 @@ fn hold_toggle_capture() {
     );
     r.cmd(Command::Capture(true));
     r.chord(163, 91, 0);
-    id!(15, r.c.settings.toggle == Settings::default().toggle);
+    id!(15, r.c.settings.toggle == Settings::right_ctrl().toggle);
     r.cmd(Command::Chord(vec![vec![19]]));
     r.cmd(Command::Capture(false));
     r.log.clear();
@@ -544,7 +544,7 @@ fn delayed() {
 #[test]
 fn settings() {
     let path = std::env::temp_dir().join(format!("replay-{}.json", std::process::id()));
-    let d = Settings::default();
+    let d = Settings::right_ctrl();
     d.save(&path).unwrap();
     id!(53, Settings::load(&path) == d);
     std::fs::remove_file(path).unwrap();
@@ -924,7 +924,7 @@ fn keyboard_modes_on_same_hook() {
     r.cmd(Command::Keys(vec![165, 21, 21]));
     r.cmd(Command::Chord(vec![vec![163, 25, 163], vec![92, 91]]));
     assert_eq!(r.c.settings.keys, group(21));
-    assert_eq!(r.c.settings.toggle, Settings::default().toggle);
+    assert_eq!(r.c.settings.toggle, Settings::right_ctrl().toggle);
     for (i, mode) in [Keyboard::NoUp, Keyboard::Auto, Keyboard::Normal]
         .into_iter()
         .enumerate()
@@ -959,4 +959,174 @@ fn deferred_first_uses_current_physical_key() {
     r.wait(0.1);
     assert_eq!(r.log.iter().filter(|e| **e == Start).count(), 1);
     assert!(!r.has(Stop));
+}
+
+/// The default since 1.13.0: Left Ctrl to hold, Left Ctrl + Win to toggle.
+fn left() -> Rig {
+    let mut r = Rig::new();
+    r.c.settings = Settings::default();
+    r
+}
+fn starts(r: &Rig) -> usize {
+    r.log.iter().filter(|e| **e == Start).count()
+}
+#[test]
+fn left_ctrl_dictates() {
+    let mut r = left();
+    r.dn(162);
+    r.wait(0.14);
+    assert_eq!((r.state(), starts(&r)), (Pending, 0));
+    r.wait(0.02);
+    assert_eq!((r.state(), starts(&r)), (Pending, 1));
+    for _ in 0..20 {
+        r.wait(0.03);
+        r.dn(162)
+    }
+    assert_eq!(r.state(), Recording);
+    r.up(162);
+    assert_eq!((r.state(), starts(&r), r.count()), (Idle, 1, 1));
+    // Another key cancels, and Right Ctrl is an ordinary key now.
+    for k in [160, 163, 67] {
+        r.dn(162);
+        r.wait(0.5);
+        r.dn(k);
+        assert_eq!(r.state(), Combo);
+        r.up(k);
+        r.up(162);
+        r.wait(0.3);
+        assert_eq!((r.state(), r.count()), (Idle, 1));
+    }
+    r.tap(163, 0.6);
+    assert_eq!((starts(&r), r.count()), (4, 1));
+}
+#[test]
+fn left_ctrl_shortcuts_leave_the_microphone_alone() {
+    let mut r = left();
+    for gap in [0., 0.05, 0.14] {
+        r.dn(162);
+        r.wait(gap);
+        r.tap(67, 0.05);
+        // Held for the next shortcut, with auto-repeat.
+        r.wait(0.5);
+        r.dn(162);
+        r.tap(86, 0.05);
+        r.up(162);
+        r.wait(0.3);
+        assert_eq!(r.state(), Idle);
+    }
+    r.tap(162, 0.1);
+    assert_eq!((starts(&r), r.count()), (0, 0));
+    assert!(!r.has(Status("cancel")));
+}
+#[test]
+fn left_ctrl_gives_way_to_the_mouse() {
+    let mut r = left();
+    for (before, opened) in [(0.05, 0), (0.2, 1), (0.6, 2)] {
+        r.dn(162);
+        r.wait(before);
+        r.dn(MOUSE);
+        assert_eq!(r.state(), Combo);
+        r.wait(0.6);
+        r.dn(162);
+        assert_eq!((r.state(), starts(&r)), (Combo, opened));
+        r.up(162);
+        r.wait(0.3);
+        assert_eq!((r.state(), r.count()), (Idle, 0));
+    }
+    // The other hold keys keep working while the mouse is used.
+    let mut other = Rig::new();
+    other.dn(163);
+    other.wait(0.5);
+    other.dn(MOUSE);
+    other.up(163);
+    assert_eq!(other.count(), 1);
+    // A click never ends a toggled recording or a shortcut capture.
+    r.chord(162, 91, 0);
+    r.dn(MOUSE);
+    assert_eq!(r.state(), Toggled);
+    r.tap(27, 0.);
+    r.cmd(Command::Capture(false));
+    r.log.clear();
+    r.dn(MOUSE);
+    assert!(r.state() == Capture && r.log.is_empty());
+}
+#[test]
+fn left_ctrl_win_toggles_but_not_with_an_arrow() {
+    let mut r = left();
+    for (first, second) in [(162, 91), (91, 162)] {
+        let (opened, done) = (starts(&r), r.count());
+        r.chord(first, second, 3);
+        assert_eq!((r.state(), starts(&r)), (Toggled, opened + 1));
+        r.wait(1.);
+        r.tap(65, 0.);
+        assert_eq!(r.state(), Toggled);
+        r.chord(first, second, 0);
+        r.wait(0.4);
+        assert_eq!((r.state(), r.count()), (Idle, done + 1));
+    }
+    // Ctrl+Win+Right switches the virtual desktop.
+    for (a, b) in [(162, 91), (91, 162)] {
+        let done = r.count();
+        r.log.retain(|e| matches!(e, Submit(..)));
+        r.dn(a);
+        r.wait(0.05);
+        r.dn(b);
+        r.wait(0.05);
+        r.tap(39, 0.05);
+        assert_eq!(r.state(), Combo);
+        r.tap(39, 0.05);
+        r.up(b);
+        r.up(a);
+        r.wait(0.3);
+        assert_eq!((r.state(), r.count()), (Idle, done));
+        assert!(r.has(Stop));
+    }
+    // Typing right after a single-key toggle is not such a shortcut.
+    r.cmd(Command::Chord(vec![vec![19]]));
+    r.dn(19);
+    r.tap(65, 0.);
+    assert_eq!(r.state(), Toggled);
+}
+#[test]
+fn left_ctrl_late_queue_and_lost_release() {
+    // The control thread was busy: the key-up is already waiting.
+    let mut r = left();
+    r.enqueue(162, true, 0);
+    r.w.now = 0.5;
+    r.enqueue(162, false, 0);
+    r.replay();
+    assert_eq!((r.state(), starts(&r), r.count()), (Idle, 0, 0));
+    // More events keep the queue busy past the hold time.
+    r.dn(162);
+    r.w.queued = true;
+    r.wait(0.5);
+    assert_eq!((r.state(), starts(&r)), (Pending, 0));
+    r.w.queued = false;
+    r.tick();
+    assert_eq!((r.state(), starts(&r)), (Recording, 1));
+    r.up(162);
+    assert_eq!(r.count(), 1);
+    // The release never arrives (screen lock).
+    r.dn(162);
+    r.w.pressed.clear();
+    r.wait(0.2);
+    assert_eq!((r.state(), starts(&r)), (Pending, 1));
+    assert!(r.c.deadline(r.w.now).unwrap() > r.w.now);
+    r.wait(0.2);
+    assert_eq!((r.state(), r.count()), (Idle, 1));
+}
+#[test]
+fn left_ctrl_deadlines_and_zero_hold() {
+    let mut r = left();
+    r.dn(162);
+    assert_eq!(r.c.deadline(0.), Some(0.1));
+    r.w.now = 0.1;
+    assert_eq!(r.c.deadline(0.1), Some(0.15));
+    r.w.now = 0.15;
+    r.tick();
+    assert_eq!((r.c.deadline(0.15), starts(&r)), (Some(0.25), 1));
+    let mut r = left();
+    r.c.hold = 0.;
+    r.dn(162);
+    assert_eq!((r.state(), starts(&r)), (Recording, 1));
 }

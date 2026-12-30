@@ -47,7 +47,7 @@
 | `-Log 파일` | 설치 과정을 지정한 파일에 이어 씁니다. |
 | `-PythonTools` | 파일·마이크 도구와 미세조정 준비에 쓸 Python 3.12 환경도 설치합니다. |
 
-오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.12.1-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.12.1-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
+오프라인으로 설치하려면 `.\setup.cmd -PortableZip ".\soritype-portable-1.13.0-x64.zip" -Models ".\int8.zip"` 처럼 실행하세요. ARM64 는 `soritype-portable-1.13.0-arm64.zip` 을 씁니다. NVIDIA 라이브러리나 Python 패키지는 별도 다운로드가 필요할 수 있습니다.
 
 ### 직접 학습한 모델 쓰기 (Hugging Face)
 
@@ -103,8 +103,8 @@ x64 에서 표준 모델에 `--model` 만 지정하면 준비된 GPU 라이브�
 
 | 옵션 | 뜻 |
 |---|---|
-| `--key A5` | 길게 누르기 키. 가상 키 코드 16진수(A5 = 오른쪽 Alt). 기본 `A3,19`(오른쪽 Ctrl, 한자 키) |
-| `--toggle A3,19+5B,5C` | 켜고 끄기 키 조합(`+` 로 키 묶음 구분). `off` 는 끄기 |
+| `--key A5` | 길게 누르기 키. 가상 키 코드 16진수(A5 = 오른쪽 Alt). 기본 `A2`(왼쪽 Ctrl). 오른쪽 Ctrl 과 한자 키는 `A3,19` |
+| `--toggle A2+5B,5C` | 켜고 끄기 키 조합(`+` 로 키 묶음 구분). 기본은 왼쪽 Ctrl + Win. `off` 는 끄기 |
 | `--hold 0.4` | 듣기 시작까지 눌러야 하는 시간(초). 기본 0.3 |
 | `--mic N` | 마이크 선택. 번호는 `--list-devices` 로 확인 |
 | `--type` | 붙여넣기 대신 글자 입력(클립보드를 쓰지 않음) |

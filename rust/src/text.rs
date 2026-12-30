@@ -434,7 +434,7 @@ mod fixtures {
         offline => "미연결", "Offline";
         retry => "재시도", "Retry";
         downloading_gpu_int_cancel => "gpu_int8 받는 중 42% · 취소", "Downloading gpu_int8 42% · Cancel";
-        right_ctrl_win => "오른쪽 Ctrl + Win", "Right Ctrl + Win";
+        left_ctrl_win => "왼쪽 Ctrl + Win", "Left Ctrl + Win";
     }
 }
 #[cfg(feature = "measure")]

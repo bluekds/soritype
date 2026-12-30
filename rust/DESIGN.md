@@ -118,10 +118,11 @@ CER은 common.cer_counts처럼 NFKC·소문자·기호/문장부호/제어/공�
 | 규칙 | 구현 | 검증 |
 |---|---|---|
 | 훅 통과 | WH_KEYBOARD_LL의 일반·SYS down/up에서 LLKHF_INJECTED와 OWN_INPUT=0x534F5249가 모두 있는 것만 자체 입력으로 무시한다. VK 0x15/0x19이면서 현재 hold_keys에 속하는 반복만(일반 모드 첫 반복부터, noup는 첫 후보 다음의 확정 반복부터) 차단하고 나머지는 CallNextHookEx로 넘긴다. | F24 자체 신호 무시, F23 원격 신호 수신, 일반 Ctrl·토글 전용 반복 통과, 콜백 실패 시 통과 |
-| 길게 누르기 | 기본 A3/19. idle에서 다른 수정키가 없으면 즉시 마이크를 열고 pending. 0.3초 또는 --hold 후 recording. up 시각으로도 기준 이상이면 tick 전에 제출한다. | 299/300/301 ms, 오른쪽 Ctrl·한자 각각, 첫 음절 보존 |
+| 길게 누르기 | 기본 A2(1.12.1까지 A3/19). idle에서 다른 수정키가 없으면 pending이 되고 즉시 마이크를 연다. 왼쪽 Ctrl·Shift·Alt는 평소 단축키에 늘 쓰이므로 0.15초 뒤에 연다. Ctrl+C마다 마이크가 열리면 블루투스 헤드셋이 통화 모드로 바뀌고, 마이크가 없는 PC에서는 오류가 뜬다. 마이크를 열기 전에 뗀 신호가 처리되면 누른 시간과 관계없이 제출하지 않는다. 0.3초 또는 --hold 후 recording. up 시각으로도 기준 이상이면 tick 전에 제출한다. | 299/300/301 ms, 오른쪽 Ctrl·한자 각각, 첫 음절 보존 |
+| 왼쪽 수정키와 마우스 | hold가 왼쪽 Ctrl·Shift·Alt이면 누르고 있는 동안만 WH_MOUSE_LL을 건다. 버튼 누름과 휠을 VK 1 하나로 한 번 알리고 바로 푼다. 그 키를 떼면 설정이 바뀌었어도 풀고, 뗀 신호를 놓쳤으면 다음 마우스 움직임에서 푼다. pending/recording이면 취소 후 combo, 다른 상태에서는 무시한다. 누를 때 이미 버튼이 눌려 있으면 바로 알린다. 위치는 읽지 않는다. AltGr가 함께 보내는 가짜 왼쪽 Ctrl(scan 0x21D)은 버린다. | Ctrl+클릭·드래그·휠, 켜고 끄기 중 클릭, 직접 지정 중 클릭, 실제 훅의 설치와 해제 |
 | 원래 단축키 | 기존 다른 수정키면 combo. pending/recording 중 토글 외 다른 키 down은 취소 후 combo. 반복으로 다시 시작하지 않는다. | Ctrl+C, Shift 먼저, 왼쪽 Ctrl로 취소, 짧은 탭에는 listen 없음 |
-| 켜고 끄기 | 기본 A3,19+5B,5C. 마지막으로 들어온 fresh down이 모든 그룹을 만족할 때 순서 무관. 시작 때 그룹·hold 밖 수정키가 없어야 한다. pending/recording에서 전환하면 기존 오디오 유지. | 양쪽 Win, 역순, auto-repeat, Shift 추가, 한 번에 시작·종료 중복 없음 |
-| toggled | 다른 키와 손을 떼는 동작을 무시한다. 재조합하면 제출 후 combo, Esc는 취소 후 idle. off는 빈 그룹 목록이다. | Pause 단독, Shift+F9, Esc, off 후 hold 정상 |
+| 켜고 끄기 | 기본 A2+5B,5C(1.12.1까지 A3,19+5B,5C). 마지막으로 들어온 fresh down이 모든 그룹을 만족할 때 순서 무관. 시작 때 그룹·hold 밖 수정키가 없어야 한다. pending/recording에서 전환하면 기존 오디오 유지. | 양쪽 Win, 역순, auto-repeat, Shift 추가, 한 번에 시작·종료 중복 없음 |
+| toggled | 다른 키와 손을 떼는 동작을 무시한다. 다만 두 개 조합의 수정키를 아직 모두 누른 채 일반 키를 누르면 Ctrl+Win+화살표 같은 Windows 단축키로 보고 취소 후 combo. 조합이 완성될 때 이미 마이크를 열었으므로 잠깐 열렸다 닫힌다. 녹음 중에 Ctrl+Win+화살표를 누르면 조합이 먼저 완성돼 녹음이 끝난다. 이를 막으려면 끝낼 때마다 키를 뗄 때까지 기다려야 해서 그대로 둔다. 재조합하면 제출 후 combo, Esc는 취소 후 idle. off는 빈 그룹 목록이다. | Pause 단독, Shift+F9, Esc, off 후 hold 정상 |
 | 메뉴와 IME | hold 확정 시 Alt/Win은 0xE8 tap, 일반 한/영은 0x15 한 번 되돌림. 토글 시작·종료 때 현재 조합에서 눌린 메뉴 키와 한/영도 마스킹한다. 실패해도 제어 유지. | 오른쪽 Alt·Win 메뉴 없음, 짧은 한/영 그대로, 합성 입력 재진입 없음 |
 | up 없는 키 판별 | VK 15/19만 처리. auto는 scan F2/F1이며 (vk,scan)별 up 관측 전까지, normal은 해제 신호 사용, noup는 강제 반복 판정. 새 누름에 SPI 반복 설정 재조회. | 한 VK에 서로 다른 scan, 모드별 전환, stuck 한자 뒤 Ctrl 해제 |
 | 반복 시간 | SPI 실패 기본 delay=1, speed=31, 각 상한 3·31 적용 후 D=0.25×(delay+1), R=1/(2.5+speed×27.5/31)초. 첫 대기 1.2D+0.15, gap=clamp(3R,0.08,0.15). 첫 후보는 간격 ≥0.6D. first/repeat 뒤 gap 이내 반복으로 확정. | 0.5초 뒤 31ms 반복, 10Hz, 4Hz와 38개 탭 재생. 약 7Hz 미만은 탭 우선 |
@@ -130,7 +131,7 @@ CER은 common.cer_counts처럼 NFKC·소문자·기호/문장부호/제어/공�
 | 일반 해제 누락 | 큐가 비고 실제 키가 올라갔으면 pending/recording 취소. 한/영·한자는 자체 기록을 쓴다. 일반 stale down은 0.5초 후 확인, combo/maxed는 250ms 감시. | 잠금·UAC 모의, up 대기 중 오취소 없음, 다음 chord 성공 |
 | 상한 | 100ms마다 샘플 수/rate 검사. ≥120초에서 한 번 제출, hold는 maxed에서 해제까지 대기, 토글은 idle. | 119.9/120초, 반복 폭주 중 tick, 이후 중복 Job 0개 |
 | 직접 지정 | capture/setkeys/setchord는 녹음 취소·pend_first 초기화. 10초 제한, 첫 키 전 Esc 취소. hold는 단일 VK, 토글은 최대 두 개의 서로 다른 VK를 첫 해제에 그룹화·중복 제거. up 없으면 50ms 감시. 캡처 중 메뉴 키는 원본대로 toggle에서만 0xE8로 마스킹하고 hold는 통과시킨다. | 시간 만료, 단일 토글과 hold 충돌 시 재시도, 한/영→오른쪽 Alt 그룹, 저장 횟수 확인 |
-| 허용 키 | hotkey_ok와 동일하게 01,02,04–06,08,09,0D,1B,20,25–28,2E,30–5A,60–6F,BA~E2 제외(16진). 프리셋은 오른쪽 Ctrl/한자, Alt/한영, Shift, Scroll Lock, Pause. | VK 1–255 전수, 문자 거부, F1–24·미상 키 이름, 사용자 지정 표시 |
+| 허용 키 | hotkey_ok와 동일하게 01,02,04–06,08,09,0D,1B,20,25–28,2E,30–5A,60–6F,BA~E2 제외(16진). 프리셋은 왼쪽 Ctrl, 오른쪽 Ctrl/한자, Alt/한영, Shift, Scroll Lock, Pause. | VK 1–255 전수, 문자 거부, F1–24·미상 키 이름, 사용자 지정 표시 |
 
 ### 녹음·정리·지연 시간
 

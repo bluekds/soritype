@@ -1,6 +1,6 @@
 # soritype README demo
 
-`demo.gif` shows Korean dictation with Right Ctrl (hold) and Right Ctrl + Win
+`demo.gif` shows Korean dictation with Left Ctrl (hold) and Left Ctrl + Win
 (toggle). It loops every 14.4 seconds at 800×450 and 15 fps. `poster.png`
 shows both pasted lines at 10.2 seconds, before GIF color reduction.
 

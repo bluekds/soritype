@@ -96,7 +96,7 @@ def editor():
 
 def controls(t, mode):
     a = Layer()
-    title = (("Hold to talk: Right Ctrl", "Toggle on and off: Right Ctrl + Win") if EN else ("길게 누르고 말하기: 오른쪽 Ctrl", "한 번 눌러 켜고 끄기: 오른쪽 Ctrl + Win"))[mode]
+    title = (("Hold to talk: Left Ctrl", "Toggle on and off: Left Ctrl + Win") if EN else ("길게 누르고 말하기: 왼쪽 Ctrl", "한 번 눌러 켜고 끄기: 왼쪽 Ctrl + Win"))[mode]
     x = CENTER - (font(20, True, EN).getlength(title)/S+38)/2
     a.box((x, 27, x+26, 53), 13, BLUE)
     a.label(x+13, 39.5, str(mode+1), 16, WHITE, True, True)
@@ -115,7 +115,7 @@ def controls(t, mode):
             face.box((x, y, x+w, y+50), 10, BLUE if pressed else WHITE,
                      BLUE if pressed else "#BAC8DE")
             if ctrl:
-                face.label(x+36, y+25, ("Right" if EN else "오른쪽"), 16, WHITE if pressed else GRAY, True, True)
+                face.label(x+36, y+25, ("Left" if EN else "왼쪽"), 16, WHITE if pressed else GRAY, True, True)
             face.label(x+w-33, y+24, "Ctrl" if ctrl else "Win", 19,
                        WHITE if pressed else INK, True, True)
             if pressed:
@@ -165,11 +165,11 @@ def status(a, i, mode):
     if EN:
         busy, done = "Transcribing…", "Text inserted"
         msg = f"Listening  {dt:4.1f}s"
-        hint = "  · Press Right Ctrl + Win to stop" if mode else ""
+        hint = "  · Press Left Ctrl + Win to stop" if mode else ""
     else:
         busy, done = "받아쓰는 중…", "입력했습니다"
         msg = f"듣는 중  {dt:.1f}s"
-        hint = "  · 오른쪽 Ctrl + Win 다시 누르면 끝" if mode else ""
+        hint = "  · 왼쪽 Ctrl + Win 다시 누르면 끝" if mode else ""
     # Retract the meter and shortcut as the speech fades. Keep the timer
     # readable until the compact pill is ready for the transcription label.
     shrink = ease(i, stop, transcribe)

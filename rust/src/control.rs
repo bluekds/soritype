@@ -9,6 +9,15 @@ fn menu(v: u8) -> bool {
 fn special(v: u8) -> bool {
     matches!(v, 21 | 25)
 }
+/// Any mouse button or wheel while a left modifier is the hold key (VK_LBUTTON).
+pub const MOUSE: u8 = 1;
+/// Everyday shortcuts and Ctrl+click start with these keys, so holding one to talk
+/// must not open the microphone at once and must give way to the mouse.
+pub fn everyday(k: u8) -> bool {
+    matches!(k, 160 | 162 | 164)
+}
+/// Longer than the gap in a normal Ctrl+C, shorter than the hold time.
+const OPEN: f64 = 0.15;
 #[derive(Clone, Copy, Debug)]
 pub struct Repeat {
     pub delay: f64,
@@ -178,6 +187,8 @@ pub struct Control {
     pub hold: f64,
     pub start: f64,
     pub gpu: bool,
+    /// The microphone is not open yet although a hold key is down.
+    waiting: bool,
     down: BTreeMap<u8, f64>,
     nu: BTreeSet<u8>,
     train: BTreeSet<u8>,
@@ -446,6 +457,13 @@ impl Control {
             noup,
             repeat,
         } = key;
+        if k == MOUSE {
+            if matches!(self.state, Pending | Recording) && everyday(self.active) {
+                self.cancel(out);
+                self.state = Combo;
+            }
+            return;
+        }
         self.repeat = repeat;
         let down = kind != Kind::Up;
         if down {
@@ -561,7 +579,7 @@ impl Control {
             && (self.state == Toggled
                 || (matches!(self.state, Idle | Pending | Recording) && !self.other_mod(w, true)))
         {
-            if self.state == Idle {
+            if self.state == Idle || (self.state == Pending && self.waiting) {
                 out.push(Start)
             }
             let held = chord
@@ -590,9 +608,18 @@ impl Control {
             return;
         }
         if self.state == Toggled {
-            if fresh && k == 27 {
+            // Ctrl+Win+arrow and the like: the chord began a Windows shortcut.
+            let shortcut = fresh
+                && !MODS.contains(&k)
+                && !special(k)
+                && chord.len() > 1
+                && chord.iter().all(|g| {
+                    g.iter()
+                        .any(|x| MODS.contains(x) && self.down.contains_key(x))
+                });
+            if shortcut || (fresh && k == 27) {
                 self.cancel(out);
-                self.state = Idle
+                self.state = if shortcut { Combo } else { Idle }
             }
         } else if self.settings.keys.contains(&k) {
             if down {
@@ -615,11 +642,15 @@ impl Control {
                         }
                         self.candidate = None;
                         self.state = Pending;
-                        out.push(Start)
+                        self.waiting = everyday(k);
+                        if !self.waiting {
+                            out.push(Start)
+                        }
                     }
                 }
             } else {
-                if self.state == Recording || (self.state == Pending && t - self.start >= self.hold)
+                if self.state == Recording
+                    || (self.state == Pending && !self.waiting && t - self.start >= self.hold)
                 {
                     self.submit(t, w.focus, out)
                 } else if self.state == Pending {
@@ -644,6 +675,8 @@ impl Control {
                             && self.start + self.hold <= now
                         {
                             self.start + self.repeat.wait() + 0.005
+                        } else if self.waiting && now < self.start + OPEN {
+                            self.start + OPEN.min(self.hold)
                         } else {
                             self.start + self.hold
                         }
@@ -747,14 +780,23 @@ impl Control {
             if !w.queued && self.candidate.is_some_and(|t| now > t + self.repeat.gap()) {
                 self.resolve(w, &mut out)
             }
+            if self.waiting
+                && !w.queued
+                && !self.unseen(w)
+                && now >= self.start + OPEN.min(self.hold)
+            {
+                self.waiting = false;
+                out.push(Start)
+            }
             if now >= self.start + self.hold
                 && (!w.queued || self.settings.switch_language.is_empty())
             {
                 if self.unseen(w) {
                     self.cancel(&mut out);
                     self.state = Idle
-                } else if !self.nu.contains(&self.active)
-                    || (self.train.contains(&self.active) && self.candidate.is_none())
+                } else if !self.waiting
+                    && (!self.nu.contains(&self.active)
+                        || (self.train.contains(&self.active) && self.candidate.is_none()))
                 {
                     self.state = Recording;
                     self.next = now;
@@ -841,7 +883,7 @@ mod language_tests {
         Control::new(
             Settings {
                 switch_language: keys.iter().map(|&k| group(k)).collect(),
-                ..Default::default()
+                ..Settings::right_ctrl()
             },
             0.3,
             false,

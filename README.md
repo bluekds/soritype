@@ -18,7 +18,7 @@ Dictation in 14 languages for Windows · Runs entirely on your PC, no internet n
 
 </div>
 
-<p align="center"><img src="assets/demo/demo-en.gif" width="800" alt="In a notes window, the speaker holds Right Ctrl, dictates a meeting update in English and releases the key, and the sentence appears at the cursor. The speaker then turns dictation on and off with Right Ctrl + Win to add a second sentence."></p>
+<p align="center"><img src="assets/demo/demo-en.gif" width="800" alt="In a notes window, the speaker holds Left Ctrl, dictates a meeting update in English and releases the key, and the sentence appears at the cursor. The speaker then turns dictation on and off with Left Ctrl + Win to add a second sentence."></p>
 
 > Choose your language in **Settings → Dictation → Language**. Korean dictation switches the interface to Korean. To switch back, open **설정 → 받아쓴 글 → 받아쓰기 언어** and select **영어 (English)**.
 
@@ -67,10 +67,10 @@ Click where you want the text so that the cursor is there, then use whichever me
 
 | | Short dictation: **hold** | Long dictation: **toggle** |
 |---|---|---|
-| Start | Hold **Right Ctrl** | Press **Right Ctrl + Win** once |
+| Start | Hold **Left Ctrl** | Press **Left Ctrl + Win** once |
 | Speak | Speak while holding the key | Release the keys and speak |
-| Finish | Release the key to insert the text | Press **Right Ctrl + Win** again |
-| Cancel | While holding, also press **Left Ctrl** | **Esc** |
+| Finish | Release the key to insert the text | Press **Left Ctrl + Win** again |
+| Cancel | While holding, also press **Shift** | **Esc** |
 
 A small indicator appears at the bottom center of the screen.
 
@@ -80,7 +80,7 @@ A small indicator appears at the bottom center of the screen.
 | 🟠 Transcribing… | Converting speech to text |
 | 🟢 Text inserted | Done |
 
-> 💡 Right Ctrl works as a normal Ctrl key when you tap it briefly or use it with another key, as in Ctrl+C. On keyboards that have a **Hanja (한자)** key in place of Right Ctrl, you can use that key instead. Each recording can last up to 2 minutes; after 2 minutes, SoriType transcribes what you have said so far.
+> 💡 Left Ctrl works as a normal Ctrl key when you tap it briefly or use it with another key or the mouse, as in Ctrl+C or Ctrl+click. If you updated from 1.12.1 or earlier, your current key stays (it was Right Ctrl by default). You can change it in **Settings → Shortcuts**. Each recording can last up to 2 minutes; after 2 minutes, SoriType transcribes what you have said so far.
 
 ## Settings
 
@@ -88,7 +88,7 @@ A small indicator appears at the bottom center of the screen.
 
 | Tab | Settings |
 |---|---|
-| **Shortcuts** | **Hold-to-talk** key: Right Ctrl, Right Alt, Right Shift, Scroll Lock or Pause; or choose **Set shortcut…** and press the key you want<br>**Toggle** key: Right Ctrl + Win (default), your own key (one key or a two-key combination), or off<br>**Switch language** (off by default) lets you assign one key or a pair of keys to switch between your last two languages.<br>**Keyboard type**: matters only when you use the Korean Han/Yeong (한/영) or Hanja (한자) key as a shortcut. Usually, leave it on automatic. |
+| **Shortcuts** | **Hold-to-talk** key: Left Ctrl (default), Right Ctrl (or the Hanja key), Right Alt (or the Han/Yeong key), Right Shift, Scroll Lock or Pause; or choose **Set shortcut…** and press the key you want<br>**Toggle** key: Left Ctrl + Win (default), Right Ctrl + Win, your own key (one key or a two-key combination), or off<br>**Switch language** (off by default) lets you assign one key or a pair of keys to switch between your last two languages.<br>**Keyboard type**: matters only when you use the Korean Han/Yeong (한/영) or Hanja (한자) key as a shortcut. Usually, leave it on automatic. |
 | **Dictation** | Language, remove fillers and repeats, add a space at the end, insertion method (paste or type), open the replacement list |
 | **Mic and startup** | Microphone to use, start with Windows, copy diagnostic information |
 | **Updates** | New version notifications (checked once a day; can be turned off), check now, update |
@@ -203,7 +203,7 @@ SoriType downloads the model and components it needs when you install it or chan
 <details>
 <summary><b>My antivirus blocks it or shows a warning.</b></summary>
 
-SoriType watches keyboard input to catch its shortcut, and it sends key input to insert the transcribed text. Because of this, some antivirus software may mistake it for a keylogger. It does not record key input or send it anywhere. All the code is public in this repository (`rust/src/`).
+SoriType watches keyboard input to catch its shortcut, and it sends key input to insert the transcribed text. Because of this, some antivirus software may mistake it for a keylogger. If your hold-to-talk key is Left Ctrl, Left Shift or Left Alt, it also checks for mouse clicks and scrolling while you hold that key, so that Ctrl+click does not start dictation. It does not record key or mouse input or send it anywhere. All the code is public in this repository (`rust/src/`).
 </details>
 
 <details>

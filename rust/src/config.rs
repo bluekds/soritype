@@ -141,10 +141,10 @@ impl Default for Settings {
             language: Default::default(),
             model_size: ModelSize::Standard,
             custom_model: None,
-            keys: group(163),
+            keys: group(162),
             previous_language: None,
             switch_language: vec![],
-            toggle: vec![group(163), group(91)],
+            toggle: vec![group(162), group(91)],
             keyboard: Keyboard::Auto,
             typing: false,
             clean: true,
@@ -257,6 +257,15 @@ pub enum Field {
     Updates,
 }
 impl Settings {
+    /// Defaults through 1.12.1. Files from those versions can omit the shortcuts,
+    /// so a missing value must keep the key that person already uses.
+    pub fn right_ctrl() -> Self {
+        Self {
+            keys: group(163),
+            toggle: vec![group(163), group(91)],
+            ..Self::default()
+        }
+    }
     /// Commit only an explicitly edited field. CLI overrides stay session-local.
     pub fn edit(&mut self, field: Field, current: &Self) {
         match field {
@@ -288,10 +297,11 @@ impl Settings {
             .unwrap_or_default()
     }
     pub fn parse(s: &str) -> Self {
-        let mut st = Self::default();
+        // A damaged file does not tell which key was used. Every keyboard has Left Ctrl.
         let Some(v) = parse_json(s.trim_start_matches('\u{feff}')) else {
-            return st;
+            return Self::default();
         };
+        let mut st = Self::right_ctrl();
         if let Some(keys) = vks(&v["keys"]).filter(|g| !g.is_empty()) {
             st.keys = keys;
         }
@@ -372,9 +382,10 @@ impl Settings {
     pub fn save_check(path: &Path, checked: f64, notified: &str) -> Result<()> {
         let mut pending = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         if !pending.contains_key(path) && !path.try_exists()? {
+            let Self { keys, toggle, .. } = Self::default();
             return Self::write_json(
                 path,
-                json!({"update_checked":checked,"update_notified":notified}),
+                json!({"keys":keys,"toggle":toggle,"update_checked":checked,"update_notified":notified}),
             );
         }
         let mut current = Self::latest(path, pending.get(path).copied())?;
@@ -452,7 +463,7 @@ impl Settings {
 }
 pub const HELP: &str =
     "soritype [--console | --show-settings] [--device cpu|cuda|dml] [--lang ar|de|el|en|es|fr|it|ja|ko|nl|pl|pt|vi|zh] [--model DIR] [--model-size standard|light|tiny] [--threads N] [--mic N]
-  [--hold 0.3] [--key A3,19] [--toggle A3,19+5B,5C|off] [--type] [--no-clean]
+  [--hold 0.3] [--key A2] [--toggle A2+5B,5C|off] [--type] [--no-clean]
   [--no-space] [--restore-delay 0.45] [--replacements FILE] [--log FILE]
   [--verbose] [--settings FILE] [--runtime DIR] [--models DIR]
   --autostart on|off | --list-devices | --help | --version
@@ -609,7 +620,13 @@ impl Cli {
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    selected = windows(marker.exists())
+                    let upgraded = marker.exists();
+                    selected = windows(upgraded);
+                    // An update from 1.9 or earlier that never saved any setting.
+                    // An empty object counts as an old file and keeps Right Ctrl.
+                    if upgraded && self.settings == base.join("settings.json") {
+                        Settings::write_json(&self.settings, json!({}))?;
+                    }
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -830,6 +847,41 @@ mod migration_tests {
             fs::remove_file(&file).unwrap();
         }
         fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn old_installs_keep_right_ctrl() {
+        let dir = dir("old-shortcut");
+        let file = dir.join("settings.json");
+        let start = || {
+            Cli::parse([], &dir)
+                .unwrap()
+                .initialize_language(&dir, Default::default())
+                .unwrap();
+            let s = Settings::load(&file);
+            fs::remove_file(&file).unwrap();
+            (s.keys, s.toggle)
+        };
+        let old = Settings::right_ctrl();
+        let new = Settings::default();
+        assert_eq!(
+            (&new.keys, &new.toggle),
+            (&vec![162], &vec![vec![162], vec![91, 92]])
+        );
+        assert_eq!(start(), (new.keys.clone(), new.toggle.clone()));
+        // Updated from 1.9 or earlier with no settings file at all.
+        fs::write(dir.join("legacy-ko"), []).unwrap();
+        assert_eq!(start(), (old.keys.clone(), old.toggle.clone()));
+        assert!(!dir.join("legacy-ko").exists());
+        // The updater of 1.6 to 1.9 wrote only its own fields.
+        fs::write(&file, r#"{"update_checked":12,"update_notified":""}"#).unwrap();
+        assert_eq!(start(), (old.keys.clone(), old.toggle.clone()));
+        // Today's updater can run before the first save and must not look old.
+        Settings::save_check(&file, 12., "").unwrap();
+        assert_eq!(start(), (new.keys, new.toggle));
+        // A saved choice always wins.
+        fs::write(&file, r#"{"keys":[145],"toggle":[]}"#).unwrap();
+        assert_eq!(start(), (vec![145], vec![]));
+        fs::remove_dir_all(dir).unwrap()
     }
     #[test]
     fn legacy_tiny() {

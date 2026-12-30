@@ -32,14 +32,19 @@ pub const AUTO: u16 = 113;
 pub const UPDATES: u16 = 114;
 pub const CLOSE: u16 = 115;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-fn presets() -> [(&'static [u8], &'static str); 5] {
+fn presets() -> [(&'static [u8], &'static str); 6] {
     [
+        (&[162], crate::text::left_ctrl()),
         (&[25, 163], crate::text::right_ctrl_including_hanja()),
         (&[21, 165], crate::text::right_alt_including_hangul()),
         (&[161], crate::text::right_shift()),
         (&[145], "Scroll Lock"),
         (&[19], "Pause"),
     ]
+}
+/// The current default, then the default through 1.12.1.
+fn toggles() -> [crate::config::Chord; 2] {
+    [Settings::default().toggle, Settings::right_ctrl().toggle]
 }
 const MODES: [Keyboard; 3] = [Keyboard::Auto, Keyboard::Normal, Keyboard::NoUp];
 pub fn hold_name(s: &Settings) -> String {
@@ -207,15 +212,15 @@ impl SettingsModel {
                 crate::text::custom(chord_name(&s.switch_language)),
             ),
             TOGGLE => {
-                let d = Settings::default().toggle;
+                let choices = toggles();
+                let mut names: Vec<_> = choices.iter().map(chord_name).collect();
+                names.push(crate::text::disabled().into());
                 (
-                    vec![chord_name(&d), crate::text::disabled().into()],
-                    if s.toggle == d {
-                        Some(0)
-                    } else if s.toggle.is_empty() {
-                        Some(1)
+                    names,
+                    if s.toggle.is_empty() {
+                        Some(choices.len())
                     } else {
-                        None
+                        choices.iter().position(|c| *c == s.toggle)
                     },
                     crate::text::custom(chord_name(&s.toggle)),
                 )
@@ -303,11 +308,9 @@ impl SettingsModel {
                 *crate::language::Language::choices(self.values.language.korean()).get(i)?,
             )),
             HOLD => cmd(Command::Keys(presets().get(i)?.0.to_vec())),
-            TOGGLE if i <= 1 => cmd(Command::Chord(if on {
-                vec![]
-            } else {
-                Settings::default().toggle
-            })),
+            TOGGLE if i <= toggles().len() => cmd(Command::Chord(
+                toggles().into_iter().nth(i).unwrap_or_default(),
+            )),
             KEYBOARD => cmd(Command::Keyboard(*MODES.get(i)?)),
             MIC => {
                 let c = if i == 0 {

@@ -619,14 +619,14 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         }
         let mut overlay = overlay::Overlay::new()?;
         let mut d = Display::default();
-        d.listen(1., 0.04, Some(crate::text::right_ctrl_win().into()));
+        d.listen(1., 0.04, Some(crate::text::left_ctrl_win().into()));
         overlay.draw(&d, true)?;
         let steady = handles();
         for i in 0..10 {
             d.listen(
                 1. + i as f64 / 10.,
                 0.04,
-                Some(crate::text::right_ctrl_win().into()),
+                Some(crate::text::left_ctrl_win().into()),
             );
             overlay.draw(&d, true)?;
         }

@@ -71,7 +71,10 @@ fn controls() {
         assert_eq!(m.combo(id, 0).unwrap().1, 0);
     }
     for (id, i) in [
-        (HOLD, 2),
+        (HOLD, 1),
+        (HOLD, 0),
+        (HOLD, 3),
+        (TOGGLE, 2),
         (TOGGLE, 1),
         (TOGGLE, 0),
         (KEYBOARD, 2),
@@ -115,6 +118,23 @@ fn controls() {
         m.capture = None;
         assert_eq!(m.caption(id), "누르는 키로 지정…");
     }
+    // Someone who updates keeps Right Ctrl, shown as a normal choice.
+    m.values.keys = Settings::right_ctrl().keys;
+    m.values.toggle = Settings::right_ctrl().toggle;
+    let (list, i) = m.combo(HOLD, 999).unwrap();
+    assert!(i == 1 && list.len() == 6 && list[0] == "왼쪽 Ctrl");
+    let (list, i) = m.combo(TOGGLE, 999).unwrap();
+    assert_eq!(
+        (list, i),
+        (
+            vec![
+                "왼쪽 Ctrl + Win".into(),
+                "오른쪽 Ctrl + Win".into(),
+                "쓰지 않음".into()
+            ],
+            1
+        )
+    );
     m.values.keys = vec![124];
     m.values.toggle = vec![vec![125]];
     m.values.mic = Some("USB".into());

@@ -603,3 +603,20 @@ cargo test --locked에서 145개 통과, 23개 기본 제외. catalog 12개, set
 | soritype-portable-1.12.1-x64.zip | 13597024 | CD8C3F05BD4C2414DC713CB4135ABEE541AD49118BE28AFA3197EF3EDCEBB077 |
 | soritype-setup-1.12.1.exe | 22086559 | 6E9A6204A9A449420E948118098D45ECE9E22EA597AE31E86DD46357F8EF3C36 |
 | soritype-update-1.12.1.exe | 22085382 | 62B782CE43E195053C8D5C78AF831D8910A9C1083C0DDB52B165C9F397D7A0F0 |
+
+## 1.13.0 기본 키를 왼쪽 Ctrl로
+
+오른쪽 Ctrl이 없는 노트북이 많아 새 설치의 기본값을 왼쪽 Ctrl(길게 누르기)과 왼쪽 Ctrl + Win(켜고 끄기)으로 바꿨다. 기존 사용자의 키는 바꾸지 않는다. 1.10부터는 첫 실행에서 키를 저장하고, 1.6~1.9의 업데이트 확인은 키 없이 저장한다. 그래서 설정 파일에 키가 없으면 오른쪽 Ctrl로 읽고, 설정 파일 없이 legacy-ko 표식만 있어도 오른쪽 Ctrl을 유지한다. 새 버전의 업데이트 확인이 먼저 파일을 만들 때는 새 기본값을 함께 적는다.
+
+왼쪽 Ctrl은 평소에 늘 쓰는 키라서 네 가지를 함께 바꿨다. 마이크는 0.15초 뒤에 연다. 누르고 있는 동안 마우스를 쓰면 취소한다. 조합 키를 누른 채 다른 키를 누르면 켜고 끄기를 취소한다. AltGr가 보내는 가짜 왼쪽 Ctrl은 무시한다. 자세한 규칙은 DESIGN.md의 "키와 상태"에 있다.
+
+cargo test --locked에서 153개 통과, 24개 기본 제외. catalog 12개, settings_win32, clippy 두 구성, fmt --check, ARM64 cargo check, installer/test-logic.ps1을 통과했다. installer/test-portable.ps1은 a20에서 5회 연속 통과했다. 마우스 훅은 실제 데스크톱에서 설치, 한 번 알림, 반복 입력, 키 해제, 누르는 동안의 설정 변경을 확인했다(기본 제외 시험 mouse_hook_lives_only_while_a_left_modifier_is_held). 사람이 실제 키보드와 마이크로 받아쓰는 시험과 AltGr 자판 시험은 하지 않았다.
+
+작업 폴더의 .cache/tmp/armbuild/a20과 b20에 1.13.0을 -Arch both로 두 번 빌드했다. 두 빌드 사이에 앱 크레이트의 배포 산출물을 지웠다. 네 파일 모두 바이트 단위로 일치했다(a20=b20). 두 ZIP의 크기와 SHA-256은 installer/portable.json과 일치했고 check-packages.py는 양쪽에서 통과했다.
+
+| 파일 | 바이트 | SHA-256 |
+|---|---:|---|
+| soritype-portable-1.13.0-arm64.zip | 13026865 | E21244B751AC18ADF0A0CC9CBC60AEC6CE4DA395A83CB8BEE208FB3073386AD5 |
+| soritype-portable-1.13.0-x64.zip | 13601471 | 6B91F615DBD707BC33868390798F1F4D7936B353B33E94E2784375D22A14DF26 |
+| soritype-setup-1.13.0.exe | 22094976 | 0092151B50AF8DE781C217B958BFB55E4B8241B759F84D025FF866445021B55A |
+| soritype-update-1.13.0.exe | 22093770 | 87A019C8C02282AD43F5139A04B8C2853FF8396C5D3846BF1C414061653FC575 |

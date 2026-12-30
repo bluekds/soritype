@@ -113,7 +113,10 @@ fn settings_merge() -> anyhow::Result<()> {
     let path = tmp.0.join("settings.json");
     Settings::save_check(&path, 10.0, "")?;
     let initial: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
-    assert_eq!(initial, json!({"update_checked":10.0,"update_notified":""}));
+    assert_eq!(
+        initial,
+        json!({"keys":[162],"toggle":[[162],[91,92]],"update_checked":10.0,"update_notified":""})
+    );
     std::fs::write(&path, r#"{"update_check":false,"typing":true}"#)?;
     Settings::save_check(&path, 123., "1.2.3")?;
     let s = Settings::load(&path);

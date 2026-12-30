@@ -12,7 +12,7 @@ fn temporary_overrides() {
     let e = c.effective(&saved);
     assert!(e.typing && !e.clean && !e.space && c.attach());
     assert_eq!(e.keys, group(165));
-    assert_eq!(e.toggle, Settings::default().toggle);
+    assert_eq!(e.toggle, Settings::right_ctrl().toggle);
     assert_eq!(saved.keys, [19, 163]);
     assert_eq!(saved.toggle, [vec![91, 92]]);
     assert!(saved.clean);
@@ -65,7 +65,7 @@ fn malformed_fields() {
         r#"{"keys":[163,null],"toggle":[[163],null],"mic":"NaN","space":false,"update_checked":Infinity}"#,
     );
     assert_eq!(s.keys, group(163));
-    assert_eq!(s.toggle, Settings::default().toggle);
+    assert_eq!(s.toggle, Settings::right_ctrl().toggle);
     assert_eq!(s.mic.as_deref(), Some("NaN"));
     assert!(!s.space);
     let s = Settings::parse(
