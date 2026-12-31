@@ -163,6 +163,9 @@ fn init() -> Result<()> {
 }
 
 pub(crate) enum UiEvent {
+    ListenTranslate(f64, f32, Option<crate::language::Language>),
+    TranslationStatus(&'static str, crate::language::Language, String),
+    Translation(Translation),
     Ready(Sender<Input>, Settings, Vec<(i32, String)>, bool),
     Edit(crate::config::Field, Settings),
     Mic(Option<String>),
@@ -201,7 +204,20 @@ const REQUEST: &str = r"Local\soritype_show_settings";
 const READY: &str = r"Local\soritype_ready";
 
 const MENU: u32 = WM_APP + 5;
+struct TranslationTask(
+    crate::update::http::Cancel,
+    Option<std::thread::JoinHandle<()>>,
+);
+impl Drop for TranslationTask {
+    fn drop(&mut self) {
+        self.0.stop();
+        if let Some(t) = self.1.take() {
+            let _ = t.join();
+        }
+    }
+}
 struct App {
+    mt: Option<TranslationTask>,
     resume: Sender<Option<(Device, ModelSize)>>,
     stop: crate::update::http::Cancel,
     plan: provision::Plan,
@@ -256,11 +272,10 @@ pub fn error(s: &str) {
         );
     }
 }
-fn dictionary(path: &Path) -> Result<()> {
+fn dictionary(path: &Path, sample: &str) -> Result<()> {
     use std::{io::Write, os::windows::ffi::OsStrExt};
     if !path.exists() {
-        std::fs::File::create_new(path)?
-            .write_all(crate::text::original_replacement_n().as_bytes())?;
+        std::fs::File::create_new(path)?.write_all(sample.as_bytes())?;
     }
     let name: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
     let r = unsafe {
@@ -281,6 +296,14 @@ impl App {
         self.epoch.elapsed().as_millis() as _
     }
     fn show(&mut self, tab: Option<usize>) -> Result<()> {
+        // Keep the reason for a failure until the next attempt.
+        if !self.model.open
+            && self.mt.is_none()
+            && !matches!(self.model.translation, Translation::Failed(_))
+            && cfg!(target_arch = "x86_64")
+        {
+            self.translation(0)?
+        }
         self.model.show(if self.tx.is_none() && !self.queued {
             Some(4)
         } else {
@@ -328,7 +351,99 @@ impl App {
         self.plan
             .begin(self.base.clone(), self.bus.clone(), device, button);
     }
+    fn translation(&mut self, id: u16) -> Result<()> {
+        if let Some(task) = &self.mt {
+            if id == CANCEL_MT {
+                task.0.stop()
+            }
+            return Ok(());
+        }
+        if id == CANCEL_MT
+            || (id != 0
+                && (self.model.preparing
+                    || self.model.restarting.is_some()
+                    || matches!(
+                        self.model.update,
+                        UpdateState::Downloading(_) | UpdateState::Installing
+                    )))
+        {
+            return Ok(());
+        }
+        if !cfg!(target_arch = "x86_64") {
+            return Ok(());
+        }
+        let root = self.base.join("translator");
+        let gpu = self.model.gpu;
+        let bus = self.bus.clone();
+        let cancel = crate::update::http::Cancel::default();
+        let token = cancel.clone();
+        let wait = if id == DELETE_MT {
+            let (tx, rx) = unbounded();
+            self.send(Input::StopTranslator(tx))?;
+            Some(rx)
+        } else {
+            None
+        };
+        self.model.translation = if id == DOWNLOAD_MT {
+            Translation::Downloading(0)
+        } else {
+            Translation::Checking
+        };
+        let handle = std::thread::spawn(move || {
+            use crate::update::translator;
+            let result = (|| -> Result<Translation> {
+                if let Some(wait) = wait {
+                    wait.recv()?;
+                    translator::remove(&root)?;
+                    return Ok(Translation::Missing);
+                }
+                if id == DOWNLOAD_MT {
+                    let mut last = 0;
+                    translator::install(&root, &token, gpu, |n| {
+                        if n != last {
+                            last = n;
+                            bus.post(UiEvent::Translation(if n == 100 {
+                                Translation::Checking
+                            } else {
+                                Translation::Downloading(n)
+                            }))
+                        }
+                    })?;
+                    return Ok(Translation::Ready);
+                }
+                Ok(if translator::ready(&root) {
+                    Translation::Ready
+                } else if translator::leftovers(&root) {
+                    Translation::Failed(crate::text::mt_verify().into())
+                } else {
+                    Translation::Missing
+                })
+            })();
+            bus.post(UiEvent::Translation(result.unwrap_or_else(|e| {
+                Translation::Failed(if token.check().is_err() {
+                    crate::text::mt_missing().into()
+                } else {
+                    format!("{e:#}")
+                })
+            })));
+        });
+        self.mt = Some(TranslationTask(cancel, Some(handle)));
+        Ok(())
+    }
     fn action(&mut self, id: u16, i: usize) -> Result<()> {
+        if matches!(id, DOWNLOAD_MT | CANCEL_MT | DELETE_MT) {
+            return self.translation(id);
+        }
+        if id == TERMS {
+            return dictionary(
+                &self.base.join("translations.txt"),
+                "# 풀 리퀘스트 => pull request\r\n",
+            );
+        }
+
+        if self.model.translation.busy() && matches!(id, 121 | 123..=127 | SIZE | DEVICE) {
+            return Ok(());
+        }
         if id == DEVICE && self.model.fixed_device.is_some() {
             return Ok(());
         }
@@ -487,7 +602,9 @@ impl App {
                     self.model.auto = startup::autostart(None).unwrap_or(false);
                     result?;
                 }
-                Action::Dictionary => dictionary(&self.dict)?,
+                Action::Dictionary => {
+                    dictionary(&self.dict, crate::text::original_replacement_n())?
+                }
                 Action::Close => self.close(),
                 Action::ModelLocked => {
                     if let Some(v) = self.view.as_mut() {
@@ -514,6 +631,9 @@ impl App {
     }
     fn send(&self, e: Input) -> Result<()> {
         if matches!(e, Input::Quit) {
+            if let Some(task) = &self.mt {
+                task.0.stop()
+            }
             self.stop.stop();
             if let Some(token) = &self.plan.cancel {
                 token.stop();
@@ -574,6 +694,34 @@ impl App {
         while let Ok(event) = self.rx.try_recv() {
             let now = self.now();
             match event {
+                UiEvent::Translation(state) => {
+                    if !state.busy() {
+                        self.mt = None
+                    }
+                    self.model.translation = state;
+                    // The key was turned off at startup because the files did not match.
+                    let saved = Settings::load(&self.settings).translate;
+                    if self.model.translation == Translation::Ready
+                        && self.model.values.translate.is_empty()
+                        && !saved.is_empty()
+                        && !self.model.values.translation_conflict(&saved)
+                        && self.tx.is_some()
+                    {
+                        self.send(Input::RestoreTranslation(saved))?
+                    }
+                    if let Some(v) = &mut self.view {
+                        v.sync(&self.model, now)
+                    }
+                }
+                UiEvent::ListenTranslate(t, v, target) => {
+                    self.display.listen_translate(t, v, target)
+                }
+                UiEvent::TranslationStatus(kind, target, info) => self.display.status_for(
+                    kind,
+                    &info,
+                    now,
+                    target.localized_name(crate::text::ko()),
+                ),
                 UiEvent::Planned(plan) => {
                     self.model.fixed_device =
                         if plan.driver.as_ref().is_some_and(|d| d.check().is_err()) {
@@ -836,7 +984,14 @@ impl App {
                         now,
                     );
                 }
+                UiEvent::Status("capturetranslate", _) => {
+                    self.model.capture_translation = true;
+                    self.model.capture_language = false;
+                    self.model.capture = Some(false);
+                    self.display.status("capture", "hold", now);
+                }
                 UiEvent::Status("capturelanguage", _) => {
+                    self.model.capture_translation = false;
                     self.model.capture_language = true;
                     self.model.capture = Some(true);
                     self.display.status("capture", "toggle", now);
@@ -860,10 +1015,11 @@ impl App {
                     }
                     match k {
                         "capture" => {
+                            self.model.capture_translation = false;
                             self.model.capture_language = false;
                             self.model.capture = Some(info == "toggle");
                         }
-                        "capturecancel" | "keyset" | "chordset" | "error" => {
+                        "capturecancel" | "translatekeyset" | "keyset" | "chordset" | "error" => {
                             self.model.capture = None
                         }
                         _ => {}
@@ -909,7 +1065,7 @@ impl App {
                     if id == IDCANCEL as u16 || id == IDOK as u16 {
                         // Escape belongs to shortcut capture, even if capturecancel arrived first.
                         return Ok(Some(0));
-                    } else if (SWITCH..=DEVICE).contains(&id) {
+                    } else if (MT_TO..=DEVICE).contains(&id) {
                         if w >> 16 == CBN_SELCHANGE as usize {
                             self.action(id, SendMessageW(l as HWND, CB_GETCURSEL, 0, 0) as usize)?;
                         }
@@ -1073,6 +1229,7 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
     c.resolve_size();
     let library = c.models.clone();
     let mut state = App {
+        mt: None,
         resume,
         stop: stop.clone(),
         plan: Default::default(),

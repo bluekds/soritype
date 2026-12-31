@@ -74,6 +74,8 @@ fn irregular_callback_sizes() -> Result<()> {
         let (audio, probs) = rec.finish(&ring, Some(&mut live));
         assert_eq!(probs.as_deref(), Some(offline.as_slice()));
         let mut job = Job {
+            translate: None,
+            translate_skip: false,
             audio,
             probs,
             released: 0.,

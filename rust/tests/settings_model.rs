@@ -364,3 +364,73 @@ fn tray_notice_keeps_recording_meter() {
     d.expire(2210);
     assert_ne!(d.text, "Dictation language: English");
 }
+
+#[test]
+fn translation_controls() {
+    let mut m = SettingsModel::default();
+    m.show(Some(5));
+    assert_eq!(m.tab, 5);
+    assert!(m.change(MT, 1, 0).is_none());
+    m.translation = Translation::Ready;
+    assert_eq!(m.combo(MT, 0).unwrap().0.len(), 7);
+    assert!(
+        matches!(m.change(MT,0,0),Some(Action::Send(Input::Change(Command::TranslateKeys(v)))) if v.is_empty())
+    );
+    assert!(matches!(
+        m.change(CAP_MT, 0, 0),
+        Some(Action::Send(Input::Change(Command::CaptureTranslate)))
+    ));
+    m.values.translate = vec![113];
+    assert_eq!(m.combo(MT, 1).unwrap().1, 7);
+    let mut d = Display::default();
+    for kind in ["translated", "translatefail", "translateskip"] {
+        d.listen_translate(3.2, 0.5, Some(m.values.translate_to));
+        assert!(d.text.contains("3.2"));
+        d.status("busy", "", 0);
+        d.status("translating", "", 1);
+        assert_eq!(d.busy, 1);
+        d.status(kind, &"x".repeat(41), 5);
+        assert_eq!(d.busy, 0);
+        assert_eq!(d.until, Some(4005));
+        if kind == "translated" {
+            assert!(d.text.ends_with('…'))
+        }
+    }
+}
+
+#[test]
+fn translation_languages() {
+    use soritype::language::Language;
+    let mut m = SettingsModel::default();
+    assert!(m.change(MT_TO, 1, 0).is_none());
+    m.translation = Translation::Ready;
+    for code in ["ko", "en"] {
+        m.values.language = Language::parse(code).unwrap();
+        let names = m.combo(LANGUAGE, 0).unwrap().0;
+        assert_eq!(names.len(), 14);
+        for (i, lang) in Language::choices(m.values.language.korean())
+            .into_iter()
+            .enumerate()
+        {
+            m.values.translate_to = lang;
+            let (items, selected) = m.combo(MT_TO, 0).unwrap();
+            assert_eq!(items, names);
+            assert_eq!(selected, i);
+            assert!(
+                matches!(m.change(MT_TO,i,0),Some(Action::Send(Input::Change(Command::TranslateTo(l)))) if l==lang)
+            );
+        }
+    }
+    for lang in Language::all() {
+        let name = lang.localized_name(true);
+        assert!(name.ends_with('어'));
+        let mut d = Display::default();
+        d.listen_translate(3.2, 0.2, Some(lang));
+        assert_eq!(d.text, format!("{name}로 번역 · 듣는 중 3.2s"));
+        d.status("busy", "", 0);
+        d.status_for("translating", "", 1, name);
+        assert_eq!(d.text, format!("{name}로 번역하는 중…"));
+        d.status_for("translated", "원문", 2, name);
+        assert_eq!(d.text, format!("{name}로 번역했습니다 · 원문"));
+    }
+}

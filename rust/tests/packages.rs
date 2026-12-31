@@ -499,3 +499,16 @@ fn small_fetch_options() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn translator_pins() {
+    let p = soritype::update::translator::package();
+    assert_eq!(p.server.members.len(), 24);
+    assert_eq!(p.server.file.size, 30696248);
+    assert_eq!(p.files[0].size, 1348432160);
+    assert_eq!(p.files[1].size, 9673);
+    for m in p.server.members {
+        assert!(!m.to.contains("rpc") && (!m.to.ends_with(".exe") || m.to == "llama-server.exe"));
+        assert_eq!(m.sha.len(), 64);
+    }
+}

@@ -1,13 +1,14 @@
 use super::*;
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
-fn tabs() -> [&'static str; 5] {
+fn tabs() -> [&'static str; 6] {
     [
         crate::text::shortcuts(),
         crate::text::dictation(),
         crate::text::mic_startup(),
         crate::text::updates(),
         crate::text::models(),
+        crate::text::mt_title(),
     ]
 }
 const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
@@ -49,6 +50,7 @@ impl Flow {
     fn cards(self, page: usize) -> [(i32, i32); 3] {
         let shift = self.mic;
         match page {
+            5 => [(0, 150), (158, 270), (278, 376)],
             0 => [(0, 260), (268, 376), (0, 0)],
             1 => [(0, 176), (184, 282), (290, 392)],
             2 => [
@@ -345,6 +347,7 @@ pub(super) struct View {
     layout: Vec<(HWND, [i32; 4], bool)>,
     footer: HWND,
     last_footer: String,
+    mt_status: HWND,
     status: HWND,
     hint: HWND,
     last: String,
@@ -515,6 +518,7 @@ impl View {
                 layout: vec![],
                 footer: null_mut(),
                 last_footer: m.footer(),
+                mt_status: null_mut(),
                 status: null_mut(),
                 hint: null_mut(),
                 last: String::new(),
@@ -530,10 +534,10 @@ impl View {
                 [MARGIN, 12, PAGE_W, 42],
             )?;
             SendMessageW(v.tabs, TCM_SETPADDING, 0, (px(14) | (px(7) << 16)) as _);
-            SendMessageW(v.tabs, TCM_SETITEMSIZE, 0, (px(134) | (px(34) << 16)) as _);
+            SendMessageW(v.tabs, TCM_SETITEMSIZE, 0, (px(116) | (px(34) << 16)) as _);
             for (i, title) in tabs().iter().enumerate() {
-                let label = extent(v.tabs, &v.font, title, px(134), false);
-                if label.right > px(142) || label.bottom > px(31) {
+                let label = extent(v.tabs, &v.font, title, px(116), false);
+                if label.right > px(112) || label.bottom > px(31) {
                     v.clipped.push(title.to_string())
                 }
                 let mut text = wide(title);
@@ -823,6 +827,45 @@ impl View {
             ] {
                 v.button(p, title, id, 0, [x, 282, w, 34])?;
             }
+            let p = v.pages[5];
+            use crate::text as t;
+            v.label(p, t::mt_intro(), [PAD, 9, LINE, 24])?;
+            v.label(p, t::mt_to(), [PAD, 41, LABEL_W, 24])?;
+            v.combo(p, MT_TO, [FIELD, 37, 320, 340])?;
+            v.label(p, t::mt_hint(), [FIELD, 70, VALUE_W, 24])?;
+            v.label(p, t::mt_key(), [PAD, 108, LABEL_W, 24])?;
+            v.combo(p, MT, [FIELD, 104, 320, 240])?;
+            v.button(p, t::set_shortcut(), CAP_MT, 0, [FIELD + 328, 102, 188, 32])?;
+            v.label(p, t::mt_model(), [PAD, 169, LABEL_W, 24])?;
+            v.mt_status = v.child(
+                p,
+                "STATIC",
+                "",
+                SS_NOPREFIX | 0x4000,
+                0,
+                [FIELD, 169, VALUE_W, 24],
+            )?;
+            let mb = crate::update::translator::package()
+                .bytes()
+                .div_ceil(1_000_000);
+            let size = if mb >= 1000 {
+                format!("{},{:03}", mb / 1000, mb % 1000)
+            } else {
+                mb.to_string()
+            };
+            v.button(
+                p,
+                &t::mt_download(&size),
+                DOWNLOAD_MT,
+                0,
+                [FIELD, 197, 206, 32],
+            )?;
+            v.button(p, t::mt_cancel(), CANCEL_MT, 0, [FIELD + 214, 197, 120, 32])?;
+            v.button(p, t::mt_delete(), DELETE_MT, 0, [FIELD + 342, 197, 120, 32])?;
+            v.label(p, t::mt_memory(), [PAD, 237, LINE, 26])?;
+            v.label(p, t::mt_terms(), [PAD, 298, LABEL_W, 24])?;
+            v.button(p, t::mt_open(), TERMS, 0, [FIELD, 292, 206, 32])?;
+            v.label(p, t::mt_sample(), [PAD, 338, LINE, 28])?;
             v.label(hwnd, &m.footer(), [24, 464, 576, 32])?;
             v.footer = v.layout.last().unwrap().0;
             v.button(hwnd, crate::text::close(), CLOSE, 0, [616, 456, 112, 32])?;
@@ -830,7 +873,7 @@ impl View {
             v.select(m.tab);
             v.sync(m, u64::MAX);
             if hidden {
-                for id in SWITCH..=DEVICE {
+                for id in MT_TO..=DEVICE {
                     let c = v.controls[&id];
                     let mut r = RECT::default();
                     GetClientRect(c, &mut r);
@@ -975,7 +1018,7 @@ impl View {
     ) -> bool {
         unsafe {
             let dropped = self.controls.iter().any(|(&id, &h)| {
-                (SWITCH..=DEVICE).contains(&id) && SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0) != 0
+                (MT_TO..=DEVICE).contains(&id) && SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0) != 0
             });
             match shortcut_action(
                 self.win.0,
@@ -987,7 +1030,7 @@ impl View {
                 escape,
             ) {
                 KeyAction::Switch => {
-                    m.tab = (m.tab + if shift { 4 } else { 1 }) % tabs().len();
+                    m.tab = (m.tab + if shift { 5 } else { 1 }) % tabs().len();
                     self.select(m.tab);
                     if !self.hidden {
                         SetFocus(self.tabs);
@@ -1214,7 +1257,7 @@ impl View {
                 }
                 if scale {
                     SendMessageW(h, WM_SETFONT, self.font_for(note, b).0 as _, 1);
-                    if (SWITCH..=DEVICE).contains(&(id as u16)) {
+                    if (MT_TO..=DEVICE).contains(&(id as u16)) {
                         SendMessageW(
                             h,
                             CB_SETDROPPEDWIDTH,
@@ -1250,7 +1293,7 @@ impl View {
                     self.tabs,
                     TCM_SETITEMSIZE,
                     0,
-                    (px(134) | (px(34) << 16)) as _,
+                    (px(116) | (px(34) << 16)) as _,
                 );
                 RedrawWindow(
                     self.win.0,
@@ -1385,7 +1428,7 @@ impl View {
                 self.controls[&LANGUAGE],
                 if locked { SW_HIDE } else { SW_SHOWNOACTIVATE },
             );
-            for id in SWITCH..=DEVICE {
+            for id in MT_TO..=DEVICE {
                 let c = self.controls[&id];
                 if SendMessageW(c, CB_GETDROPPEDSTATE, 0, 0) != 0 {
                     continue;
@@ -1433,7 +1476,29 @@ impl View {
                 if (120..=122).contains(&id) {
                     continue;
                 }
-                let enabled = (id != LANGUAGE || m.language_block().is_none())
+                let mt_allowed = !m.preparing
+                    && m.restarting.is_none()
+                    && !matches!(
+                        m.update,
+                        UpdateState::Downloading(_) | UpdateState::Installing
+                    );
+                let enabled = match id {
+                    SIZE | DEVICE | 123..=127 if m.translation.busy() => false,
+                    DELETE_MT | DOWNLOAD_MT if !mt_allowed => false,
+                    MT_TO | MT | CAP_MT => m.translation == Translation::Ready,
+                    DOWNLOAD_MT => {
+                        cfg!(target_arch = "x86_64")
+                            && matches!(
+                                m.translation,
+                                Translation::Missing | Translation::Failed(_)
+                            )
+                    }
+                    CANCEL_MT => matches!(m.translation, Translation::Downloading(_)),
+                    DELETE_MT => {
+                        matches!(m.translation, Translation::Ready | Translation::Failed(_))
+                    }
+                    _ => true,
+                } && (id != LANGUAGE || m.language_block().is_none())
                     && (id != SPACE || !m.values.language.separator().is_empty())
                     && (!m.loading
                         || id == CLOSE
@@ -1531,7 +1596,8 @@ impl View {
             if changed {
                 self.reflow(false);
             }
-            for id in [CAP_HOLD, CAP_TOGGLE, CAP_SWITCH] {
+            SetWindowTextW(self.mt_status, wide(&m.translation.label()).as_ptr());
+            for id in [CAP_HOLD, CAP_TOGGLE, CAP_SWITCH, CAP_MT] {
                 let c = self.controls[&id];
                 let mut text = [0; 80];
                 let n = GetWindowTextW(c, text.as_mut_ptr(), 80);

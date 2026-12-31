@@ -228,3 +228,69 @@ fn small_cpu_folders_ignore_cuda() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn translation_keys() -> anyhow::Result<()> {
+    for json in [
+        r#"{"keys":[162]}"#,
+        r#"{"translate_keys":[163]}"#,
+        r#"{"translate_keys":[145],"toggle":[[145]]}"#,
+        r#"{"translate_keys":[145],"switch_language":[[145]]}"#,
+        r#"{"translate_keys":[145,256]}"#,
+        r#"{"translate_keys":[65]}"#,
+        r#"{"translate_keys":"bad"}"#,
+    ] {
+        assert!(Settings::parse(json).translate.is_empty(), "{json}")
+    }
+    let s = Settings::parse(r#"{"translate_keys":[145]}"#);
+    assert_eq!(s.translate, [145]);
+    for args in ["--console", "--key 91", "--toggle 91"] {
+        assert!(parse(args)?.effective(&s).translate.is_empty())
+    }
+    let tmp = soritype::update::archive::Stage::new(&std::env::temp_dir())?;
+    let path = tmp.0.join("settings.json");
+    s.save(&path)?;
+    assert_eq!(Settings::load(&path).translate, [145]);
+    Ok(())
+}
+
+#[test]
+fn translation_destination() -> anyhow::Result<()> {
+    use soritype::language::Language;
+    let en = Language::parse("en").unwrap();
+    let ko = Language::parse("ko").unwrap();
+    let ja = Language::parse("ja").unwrap();
+    for json in [
+        "{}",
+        r#"{"translate_to":"invalid"}"#,
+        r#"{"translate_to":42}"#,
+    ] {
+        let s = Settings::parse(json);
+        assert_eq!(s.translate_to, en);
+        assert_eq!(s.translate_target(), Some(en));
+    }
+    let mut s = Settings::parse(r#"{"language":"en","translate_to":"en"}"#);
+    assert_eq!(s.translate_target(), None);
+    s.previous_language = Some(en);
+    assert_eq!(s.translate_target(), None);
+    s.previous_language = Some(ko);
+    assert_eq!(s.translate_target(), Some(ko));
+    s.translate_to = ja;
+    assert_eq!(s.translate_target(), Some(ja));
+    assert_eq!(
+        parse("--lang ja")?.effective(&s).translate_target(),
+        Some(ko)
+    );
+    let tmp = soritype::update::archive::Stage::new(&std::env::temp_dir())?;
+    let path = tmp.0.join("config.json");
+    s.save(&path)?;
+    assert_eq!(Settings::load(&path).translate_to, ja);
+    s.translate_to = ko;
+    s.save_edit(&path, Field::TranslateTo)?;
+    assert_eq!(Settings::load(&path).translate_target(), Some(ko));
+    assert_eq!(
+        parse("--lang ko")?.effective(&s).translate_target(),
+        Some(en)
+    );
+    Ok(())
+}

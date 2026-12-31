@@ -17,6 +17,8 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::*,
 };
 pub enum Input {
+    StopTranslator(Sender<()>),
+    RestoreTranslation(Vec<u8>),
     Key(Key),
     Change(crate::control::Command),
     Mic(crate::audio::Choice),
@@ -100,6 +102,14 @@ fn mouse_action(message: u32) -> bool {
 fn alt_gr(k: u8, scan: u32) -> bool {
     k == 162 && scan == 0x21d
 }
+static ALT_GR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The key state also shows the left Ctrl that Windows adds to AltGr.
+pub fn without_alt_gr(mut keys: std::collections::BTreeSet<u8>) -> std::collections::BTreeSet<u8> {
+    if keys.contains(&165) && ALT_GR.load(std::sync::atomic::Ordering::Relaxed) {
+        keys.remove(&162);
+    }
+    keys
+}
 unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         let _ = std::panic::catch_unwind(|| {
@@ -144,9 +154,18 @@ unsafe extern "system" fn callback(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         if own(p.flags, p.dwExtraInfo) {
             return false;
         }
-        let Some(k) = valid_key(p.vkCode).filter(|&k| !alt_gr(k, p.scanCode)) else {
+        let Some(k) = valid_key(p.vkCode) else {
             return false;
         };
+        if k == 162 {
+            // A real left Ctrl also clears a flag whose release was lost to a lock screen.
+            let fake = alt_gr(k, p.scanCode);
+            let down = matches!(w as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+            ALT_GR.store(fake && down, std::sync::atomic::Ordering::Relaxed);
+            if fake {
+                return false;
+            }
+        }
         LOCAL.with(|cell| {
             let mut slot = cell.borrow_mut();
             let Some(h) = slot.as_mut() else { return false };
@@ -164,7 +183,7 @@ unsafe extern "system" fn callback(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 if k == h.mouse.owner {
                     h.mouse.stop()
                 }
-            } else if everyday(k) && h.settings.keys.contains(&k) && !pressed(k) {
+            } else if everyday(k) && h.settings.hold_key(k) && !pressed(k) {
                 // The async key state is still up on the first press, not on repeats.
                 if [1, 2, 4].into_iter().any(pressed) {
                     h.clicked()
@@ -243,6 +262,16 @@ impl Drop for Hook {
 #[test]
 fn mouse_and_alt_gr() {
     assert!(alt_gr(162, 0x21d) && !alt_gr(162, 0x1d) && !alt_gr(165, 0x21d));
+    let flag = |v| ALT_GR.store(v, std::sync::atomic::Ordering::Relaxed);
+    for (fake, keys, left) in [
+        (false, [162, 165], [162, 165].into()),
+        (true, [162, 165], [165].into()),
+        (true, [162, 160], [160, 162].into()),
+    ] {
+        flag(fake);
+        assert_eq!(without_alt_gr(keys.into()), left);
+    }
+    flag(false);
     for m in [
         WM_LBUTTONDOWN,
         WM_RBUTTONDOWN,

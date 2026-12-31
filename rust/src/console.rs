@@ -190,9 +190,27 @@ impl<S: Capture> Mic<'_, S> {
                         self.stop()?;
                     }
                 }
-                Effect::Submit(released, target) => {
+                Effect::Preload => self.tx.send(Work::Preload)?,
+                Effect::ListenTranslate => {
+                    if let Some((s, rec)) = &self.active {
+                        self.log.emit(Ui::ListenTranslate(
+                            s.ring().seconds(),
+                            rec.level,
+                            settings.translate_target(),
+                        ))
+                    }
+                }
+                Effect::Submit(released, target) | Effect::Translate(released, target) => {
                     let (audio, probs) = self.stop()?;
+                    let requested = matches!(effect, Effect::Translate(..));
+                    let translate = if requested {
+                        settings.translate_target()
+                    } else {
+                        None
+                    };
                     self.tx.send(Work::Submit(Job {
+                        translate,
+                        translate_skip: requested && translate.is_none(),
                         audio,
                         probs,
                         released,
@@ -219,6 +237,13 @@ impl<S: Capture> Mic<'_, S> {
                 Effect::Status(s) => {
                     let info = match s {
                         "capture" if self.capture_toggle => "toggle".into(),
+                        "translatekeyset" => {
+                            if settings.translate.is_empty() {
+                                crate::text::mt_off().into()
+                            } else {
+                                crate::config::chord_name(&vec![settings.translate.clone()])
+                            }
+                        }
                         "keyset" => crate::ui::model::hold_name(settings),
                         "chordset" => crate::config::chord_name(&settings.toggle),
                         _ => String::new(),
@@ -419,7 +444,13 @@ pub(crate) fn drive(
     }
     let start = Instant::now();
     let saved = Settings::load(&c.settings);
-    let settings = c.effective(&saved);
+    let mut settings = c.effective(&saved);
+    if !settings.translate.is_empty() && !crate::update::translator::ready(&base.join("translator"))
+    {
+        settings.translate.clear();
+        log.emit(Ui::Warning(crate::text::mt_off_warning().into()));
+        status!(log, "{}", crate::text::mt_off_warning())
+    }
     let ((engine, vad), pa) = std::thread::scope(|scope| -> Result<_> {
         let engine = scope.spawn(|| prepare(&c, &dir, &log));
         let audio = prepared.map_or_else(|| PortAudio::load(&dir), Ok);
@@ -488,9 +519,11 @@ pub(crate) fn drive(
     let mut ctrl = Control::new(settings.clone(), c.hold, gpu);
 
     let opts = c.clone();
+    let halt = crate::update::http::Cancel::default();
+    let token = halt.clone();
     let worker = std::thread::Builder::new()
         .name("asr-output".into())
-        .spawn(move || job::worker(feedback, engine, vad, opts, start, rx, listening))?;
+        .spawn(move || job::worker(feedback, engine, vad, opts, start, rx, listening, token))?;
     unsafe {
         SetConsoleCtrlHandler(Some(interrupt), 1);
     }
@@ -498,6 +531,7 @@ pub(crate) fn drive(
     initial.mic = choice.name;
     log.emit(Ui::Ready(keys, initial, names, gpu));
     let mut restart = false;
+    let mut restore = None;
     status!(
         log,
         "준비됨 {} · {} (종료 Ctrl+C)",
@@ -537,7 +571,9 @@ pub(crate) fn drive(
             let world = |ctrl: &Control, seconds| World {
                 now: start.elapsed().as_secs_f64(),
                 focus: win::focus(),
-                pressed: ctrl.tracked().filter(|&k| win::pressed(k)).collect(),
+                pressed: win::hook::without_alt_gr(
+                    ctrl.tracked().filter(|&k| win::pressed(k)).collect(),
+                ),
                 queued: !events.is_empty(),
                 seconds,
             };
@@ -556,11 +592,25 @@ pub(crate) fn drive(
                         }
                         effects
                     }
+                    Input::StopTranslator(done) => {
+                        let effects =
+                            ctrl.command(crate::control::Command::TranslateKeys(vec![]), w.now);
+                        mic.apply(effects, &ctrl.settings)?;
+                        mic.tx.send(Work::StopTranslator(done))?;
+                        vec![]
+                    }
+                    Input::RestoreTranslation(keys) => {
+                        restore = Some(keys);
+                        vec![]
+                    }
                     Input::Restart => {
                         restart = true;
                         vec![]
                     }
                     Input::Change(cmd) => {
+                        if matches!(cmd, crate::control::Command::CaptureTranslate) {
+                            mic.capture_toggle = false;
+                        }
                         if let crate::control::Command::Capture(toggle) = &cmd {
                             mic.capture_toggle = *toggle
                         }
@@ -585,6 +635,13 @@ pub(crate) fn drive(
                 mic.pressed_at = ctrl.start
             }
             mic.apply(effects, &ctrl.settings)?;
+            // Setting a key cancels a recording, so wait for it to end.
+            if ctrl.state == crate::control::State::Idle
+                && let Some(keys) = restore.take()
+            {
+                let effects = ctrl.command(crate::control::Command::TranslateKeys(keys), w.now);
+                mic.apply(effects, &ctrl.settings)?;
+            }
             Ok(true)
         }) {
             break;
@@ -594,6 +651,18 @@ pub(crate) fn drive(
         let _ = mic.stop();
     }
     drop(mic);
+    if !restart {
+        // Quitting leaves the original text on the clipboard instead of waiting.
+        halt.stop()
+    }
+    // The user can still quit while a restart waits for the last text.
+    while !worker.is_finished() {
+        match events.recv_timeout(Duration::from_millis(20)) {
+            Ok(Input::Quit) => halt.stop(),
+            Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+            _ => {}
+        }
+    }
     let joined = worker.join();
     drop(hook);
     std::panic::set_hook(previous);

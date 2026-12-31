@@ -20,6 +20,7 @@ mod notice;
 pub mod output;
 pub mod runtime;
 pub mod text;
+pub mod translate;
 pub mod ui;
 pub mod update;
 pub mod vad;

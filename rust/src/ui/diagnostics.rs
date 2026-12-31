@@ -119,7 +119,7 @@ fn check_page(v: &view::View, i: usize) -> Result<()> {
                 );
             }
             let id = GetDlgCtrlID(h) as u16;
-            if (SWITCH..=DEVICE).contains(&id) || id == DICT || id == PASTE {
+            if (MT_TO..=DEVICE).contains(&id) || id == DICT || id == PASTE {
                 ensure!(
                     GetDlgCtrlID(GetWindow(h, GW_HWNDPREV)) == 0,
                     "missing label before {id}"
@@ -173,13 +173,14 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
                 && (bounds.right - bounds.left) * 96 <= 1000 * dpi
         );
         ensure!(v.clipped.is_empty(), "dpi {dpi} clipped {:?}", v.clipped);
-        ensure!(SendMessageW(v.tabs, TCM_GETITEMCOUNT, 0, 0) == 5);
+        ensure!(SendMessageW(v.tabs, TCM_GETITEMCOUNT, 0, 0) == 6);
         ensure!(SendMessageW(v.controls[&LANGUAGE], CB_GETCOUNT, 0, 0) == 14);
+        ensure!(SendMessageW(v.controls[&MT_TO], CB_GETCOUNT, 0, 0) == 14);
         ensure!(
             SendMessageW(v.controls[&SIZE], CB_GETCOUNT, 0, 0)
                 == if crate::text::ko() { 3 } else { 2 }
         );
-        for id in (SIZE..=DEVICE).chain([SWITCH]) {
+        for id in (SIZE..=DEVICE).chain([SWITCH, MT]) {
             ensure!(
                 SendMessageW(v.controls[&id], CB_GETCURSEL, 0, 0) == 0,
                 "combo {id}"
@@ -201,7 +202,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         let paper = SendMessageW(v.pages[0], WM_CTLCOLORSTATIC, dc as _, label as _);
         ReleaseDC(hwnd, dc);
         ensure!(button != 0 && paper != 0);
-        for i in 0..5 {
+        for i in 0..6 {
             v.select(i);
             RedrawWindow(
                 hwnd,
@@ -212,7 +213,15 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
             ensure!(SendMessageW(v.tabs, TCM_GETCURSEL, 0, 0) == i as isize);
             check_page(&v, i)?;
             if let Some(out) = out {
-                shot(hwnd, &out.join(format!("settings-{dpi}-{i}.bmp")))?
+                shot(hwnd, &out.join(format!("settings-{dpi}-{i}.bmp")))?;
+                if i == 5 && dpi == 96 && crate::text::ko() {
+                    m.translation = Translation::Ready;
+                    v.sync(&m, u64::MAX);
+                    check_page(&v, i)?;
+                    shot(hwnd, &out.join("translation-ready.bmp"))?;
+                    m.translation = Translation::Missing;
+                    v.sync(&m, u64::MAX);
+                }
             }
         }
         let mut key = MSG {
@@ -225,7 +234,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
             key.wParam = 9;
             m.tab = 0;
             v.select(0);
-            for (shift, expected) in [(true, 4), (false, 0), (false, 1)] {
+            for (shift, expected) in [(true, 5), (false, 0), (false, 1)] {
                 ensure!(v.shortcut(&mut m, &key, true, shift, Default::default()));
                 ensure!(SendMessageW(v.tabs, TCM_GETCURSEL, 0, 0) == expected);
             }
@@ -319,7 +328,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         m.update = UpdateState::Idle(0.);
         v.sync(&m, 850);
         v.force_contrast(true);
-        for i in 0..5 {
+        for i in 0..6 {
             v.select(i);
             check_page(&v, i)?;
             if dpi == 96
@@ -334,7 +343,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
         {
             for d in [96, 192, 120] {
                 v.rescale(d, bounds)?;
-                for i in 0..5 {
+                for i in 0..6 {
                     v.select(i);
                     check_page(&v, i)?;
                 }
@@ -375,6 +384,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
             vec![MIC, AUTO, 128, CLOSE],
             vec![UPDATES, 120, CLOSE],
             vec![SIZE, DEVICE, 124, 125, 126, CLOSE],
+            vec![DOWNLOAD_MT, TERMS, CLOSE],
         ]
         .iter()
         .enumerate()

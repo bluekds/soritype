@@ -22,11 +22,11 @@ fn hidden() -> anyhow::Result<()> {
         for state in ["task", "mic", "mic-bottom", "error"] {
             files.push(format!("{state}-{dpi}.bmp"));
         }
-        for i in 0..5 {
+        for i in 0..6 {
             files.push(format!("settings-{dpi}-{i}.bmp"));
         }
     }
-    for i in 0..5 {
+    for i in 0..6 {
         files.push(format!("contrast-{i}.bmp"));
     }
     for dpi in [96, 192, 120] {

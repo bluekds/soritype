@@ -42,6 +42,7 @@ Cargo 1.100.1, debug, intra-op 8, 프로파일링 켬. 각 프로세스에서 �
 | App.on_key, win_input.KeyHook | win::hook, keys::classify | 스캔별 up 이력, 반복 분류 |
 | App._control, _on_event, _tick | control, keys::{chord,capture} | 상태·시각·눌린 키·마이크·스트리밍 VAD |
 | Job, App._work, _finish, _output | worker, output | FIFO 추론, 출력 직렬화와 시간 |
+| 선택 기능 [말하면 번역해서 넣기](TRANSLATE.md) | translate, update::translator | 번역기 설치와 검증, 자식 프로세스, 용어집, 로컬 요청 |
 | asr_engine.Mel, Detok, ASR, open_default | engine::{mel,vocab,session,decode,split} | ORT Environment와 세션, KV 수명 |
 | vad.SileroVAD, speech_regions, regions_from_probs | engine::vad | 프레임 상태와 구간 계산 |
 | textclean.Cleaner | clean | 성공한 마지막 사전 |

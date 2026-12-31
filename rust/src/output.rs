@@ -88,7 +88,7 @@ pub fn text_items(d: &impl Desktop, text: &str) -> Option<Items> {
 fn safe(d: &impl Desktop, target: Focus) -> bool {
     target.0 != 0 && d.focus() == target && !d.modified()
 }
-fn leave(d: &mut impl Desktop, text: &str, why: &'static str) -> &'static str {
+pub(crate) fn leave(d: &mut impl Desktop, text: &str, why: &'static str) -> &'static str {
     if !d.open() {
         return "lost";
     }

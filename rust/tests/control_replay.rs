@@ -55,6 +55,8 @@ impl Rig {
                     ..support::Fake::default()
                 };
                 let job = Job {
+                    translate: None,
+                    translate_skip: false,
                     audio: vec![0.1; 16000],
                     probs: Some(vec![1.; 31]),
                     target,
@@ -1129,4 +1131,201 @@ fn left_ctrl_deadlines_and_zero_hold() {
     r.c.hold = 0.;
     r.dn(162);
     assert_eq!((r.state(), starts(&r)), (Recording, 1));
+}
+
+#[test]
+fn translation_hold() {
+    let new = || {
+        let mut r = Rig::new();
+        r.cmd(Command::TranslateKeys(vec![162]));
+        r.log.clear();
+        r
+    };
+    let translated = |r: &Rig| r.log.iter().filter(|e| matches!(e, Translate(..))).count();
+    let mut r = new();
+    r.tap(162, 0.1);
+    assert_eq!(starts(&r), 0);
+    r.dn(162);
+    r.wait(0.16);
+    // The microphone is open, but a short press must not load the model.
+    assert!(starts(&r) == 1 && !r.has(Preload));
+    r.wait(0.2);
+    assert!(r.has(Preload) && r.has(ListenTranslate));
+    r.up(162);
+    assert_eq!((translated(&r), r.count()), (1, 0));
+    for (key, other) in [(162, 65), (162, MOUSE), (162, 163), (163, 162)] {
+        let mut r = new();
+        r.dn(key);
+        r.wait(0.5);
+        r.dn(other);
+        r.up(key);
+        r.up(other);
+        assert_eq!((translated(&r), r.count()), (0, 0));
+    }
+    let mut r = new();
+    r.dn(162);
+    r.wait(0.4);
+    r.tap(163, 0.05);
+    r.dn(162);
+    r.wait(0.5);
+    r.up(162);
+    assert_eq!((translated(&r), r.count()), (0, 0));
+    let mut r = new();
+    r.dn(162);
+    r.wait(0.4);
+    r.w.now += 121.;
+    r.tick();
+    r.up(162);
+    assert_eq!(translated(&r), 1);
+    let mut r = new();
+    r.cmd(Command::TranslateKeys(group(21)));
+    r.hold(21, 242, 30);
+    r.wait(0.3);
+    assert_eq!(translated(&r), 1);
+    let mut r = new();
+    r.cmd(Command::Chord(vec![group(162), group(91)]));
+    r.dn(162);
+    r.wait(0.5);
+    r.dn(91);
+    assert_eq!(r.state(), Toggled);
+    r.up(91);
+    r.up(162);
+    r.chord(162, 91, 0);
+    assert_eq!((translated(&r), r.count()), (0, 1));
+    let mut r = new();
+    r.cmd(Command::TranslateKeys(vec![]));
+    r.log.clear();
+    let mut old = Rig::new();
+    for x in [&mut old, &mut r] {
+        x.tap(162, 0.5);
+        x.tap(163, 0.5)
+    }
+    assert_eq!(r.log, old.log);
+}
+#[test]
+fn translation_capture_conflicts() {
+    let mut r = Rig::new();
+    r.cmd(Command::CaptureTranslate);
+    r.tap(163, 0.1);
+    assert_eq!(r.state(), Capture);
+    r.tap(145, 0.1);
+    assert_eq!(r.c.settings.translate, [145]);
+    for cmd in [
+        Command::Keys(vec![145]),
+        Command::Chord(vec![vec![145]]),
+        Command::TranslateKeys(vec![163]),
+    ] {
+        assert!(matches!(
+            r.c.command(cmd, 1.).as_slice(),
+            [Rejected("capturesame", _)]
+        ))
+    }
+    r.cmd(Command::CaptureLanguage);
+    r.tap(145, 0.1);
+    assert!(r.c.settings.switch_language.is_empty());
+}
+
+#[test]
+fn translation_requires_destination() {
+    let mut r = Rig::new();
+    r.cmd(Command::TranslateKeys(vec![162]));
+    r.cmd(Command::TranslateTo(r.c.settings.language));
+    r.tap(162, 0.55);
+    assert!(!r.has(Preload) && r.log.iter().any(|e| matches!(e, Translate(..))));
+    r.cmd(Command::TranslateTo(
+        soritype::language::Language::parse("ar").unwrap(),
+    ));
+    r.tap(162, 0.55);
+    assert!(r.has(Preload));
+}
+#[test]
+fn translation_chords_use_both_groups() {
+    // Left Ctrl dictates, right Alt translates, both together are a chord.
+    let new = || {
+        let mut r = left();
+        r.cmd(Command::TranslateKeys(vec![21, 165]));
+        r.c.settings.toggle = vec![vec![145]];
+        r.log.clear();
+        r
+    };
+    for (a, b) in [(162, 165), (165, 162)] {
+        let mut r = new();
+        r.c.settings.toggle = vec![vec![162], vec![21, 165]];
+        r.dn(a);
+        r.dn(b);
+        assert_eq!(r.state(), Toggled);
+        r.up(b);
+        r.up(a);
+        assert_eq!(r.state(), Toggled);
+        let mut r = new();
+        r.c.settings.switch_language = vec![vec![162], vec![21, 165]];
+        r.dn(a);
+        r.dn(b);
+        assert!(r.has(Status("switchrequest")));
+        // Any other pair still cancels.
+        let mut r = new();
+        r.dn(a);
+        r.wait(0.4);
+        r.dn(b);
+        assert_eq!(r.state(), Combo);
+    }
+}
+#[test]
+fn held_keys_do_not_restart_a_recording() {
+    // Setting a key and holding it for a second.
+    for cmd in [Command::CaptureTranslate, Command::Capture(false)] {
+        let mut r = left();
+        r.cmd(Command::TranslateKeys(vec![19]));
+        r.tap(19, 0.5);
+        if matches!(cmd, Command::CaptureTranslate) {
+            r.tap(162, 0.5);
+        }
+        r.cmd(cmd);
+        r.log.clear();
+        for _ in 0..10 {
+            r.dn(145);
+            r.wait(0.1);
+        }
+        r.up(145);
+        assert_eq!((r.state(), starts(&r)), (Idle, 0));
+        r.dn(145);
+        r.wait(0.4);
+        assert_eq!(r.state(), Recording);
+    }
+    // A late release of the other key does not end a recording.
+    let mut r = left();
+    r.cmd(Command::TranslateKeys(vec![163]));
+    r.dn(162);
+    r.wait(0.5);
+    r.up(163);
+    assert_eq!(r.state(), Recording);
+    r.up(162);
+    assert_eq!(r.count(), 1);
+    // A Hangul tap without a release, then the other key.
+    for wait in [0.2, 0.6] {
+        let mut r = left();
+        r.cmd(Command::TranslateKeys(vec![21, 165]));
+        r.nd(21);
+        r.wait(wait);
+        r.log.clear();
+        r.tap(162, 0.6);
+        assert_eq!((r.state(), r.count()), (Idle, 1));
+        assert!(!r.has(Preload));
+    }
+    // Two overlapping keys: only the first is released.
+    let mut r = left();
+    r.cmd(Command::TranslateKeys(vec![163]));
+    for (a, b) in [(162, 163), (163, 162)] {
+        r.dn(a);
+        r.wait(0.5);
+        r.dn(b);
+        r.up(a);
+        r.log.clear();
+        for _ in 0..10 {
+            r.dn(b);
+            r.wait(0.1);
+        }
+        r.up(b);
+        assert_eq!((r.state(), starts(&r)), (Idle, 0));
+    }
 }

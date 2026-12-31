@@ -96,6 +96,8 @@ fn interactive() -> Result<()> {
     let mut vad = Vad::new(&env, &models)?;
     let audio = std::fs::read(root.join(".cache/tmp/parity/0.pcm"))?;
     let job = Job {
+        translate: None,
+        translate_skip: false,
         audio: audio[..320000]
             .as_chunks::<4>()
             .0

@@ -79,6 +79,8 @@ Source: "{#Stage}\bootstrap.cmd"; DestDir: "{app}"; DestName: "setup.cmd"; Flags
 #include Stage + "\external.iss"
 
 [UninstallDelete]
+Type: filesandordirs; Name: "{app}\translator"
+Type: files; Name: "{app}\translations.txt"
 Type: files; Name: "{app}\legacy-ko"
 Type: files; Name: "{app}\settings.json"
 Type: files; Name: "{app}\settings.json.tmp"

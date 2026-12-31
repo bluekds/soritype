@@ -154,6 +154,8 @@ fn batches() {
 #[test]
 fn job_log_and_history() {
     let mut job = Job {
+        translate: None,
+        translate_skip: false,
         audio: vec![0.; 16000],
         probs: Some(vec![1.; 31]),
         released: 0.,
@@ -226,4 +228,101 @@ fn modifier_pressed_again_before_next_poll() {
     let (how, sent) = deliver(&mut f, "ok", TARGET, false, 0.45);
     assert_eq!(how, "pasted");
     assert!((0.25..0.28).contains(&sent));
+}
+
+#[test]
+fn translation_delivery() {
+    for kind in [
+        "translated",
+        "translatefail",
+        "translateskip",
+        "moved",
+        "lost",
+    ] {
+        let mut f = Fake::default();
+        if kind == "lost" {
+            f.locked = true
+        }
+        let job = Job {
+            translate: (kind != "translateskip")
+                .then(|| soritype::language::Language::parse("en").unwrap()),
+            translate_skip: kind == "translateskip",
+            audio: vec![0.; 16000],
+            probs: Some(vec![1.; 31]),
+            released: 0.,
+            target: if kind == "moved" { (777, 888) } else { TARGET },
+            typing: false,
+            language: soritype::language::Language::parse(if kind == "translateskip" {
+                "ja"
+            } else {
+                "ko"
+            })
+            .unwrap(),
+            clean: false,
+            space: true,
+        };
+        let r = job
+            .finish_with(
+                &mut f,
+                &mut Cleaner::default(),
+                0.,
+                |_| panic!(),
+                |_| Ok("안녕하세요".into()),
+                |text| {
+                    assert_ne!(kind, "translateskip");
+                    assert_eq!(text, "안녕하세요");
+                    if matches!(kind, "translatefail" | "lost") {
+                        anyhow::bail!("failed")
+                    }
+                    Ok("Hello".into())
+                },
+            )
+            .unwrap();
+        assert_eq!(r.how, kind);
+        if kind != "lost" {
+            assert_eq!(
+                f.replaced[0][0].1,
+                data(match kind {
+                    "translated" => "Hello ",
+                    "moved" => "Hello",
+                    _ => "안녕하세요",
+                })
+            );
+        }
+        if matches!(kind, "moved" | "translatefail" | "lost") {
+            assert!(f.sent.is_empty())
+        }
+    }
+}
+
+#[test]
+fn translation_spacing() {
+    for (source, target, expected) in [("ko", "ja", "文"), ("de", "zh", "文"), ("ja", "ar", "文 ")]
+    {
+        let mut f = Fake::default();
+        let job = Job {
+            translate: soritype::language::Language::parse(target),
+            translate_skip: false,
+            audio: vec![0.; 16000],
+            probs: Some(vec![1.; 31]),
+            released: 0.,
+            target: TARGET,
+            typing: false,
+            language: soritype::language::Language::parse(source).unwrap(),
+            clean: false,
+            space: true,
+        };
+        let record = job
+            .finish_with(
+                &mut f,
+                &mut Cleaner::default(),
+                0.,
+                |_| panic!(),
+                |_| Ok("Test".into()),
+                |_| Ok("文".into()),
+            )
+            .unwrap();
+        assert_eq!(record.how, "translated");
+        assert_eq!(f.replaced[0][0].1, data(expected));
+    }
 }

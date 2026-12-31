@@ -62,6 +62,36 @@ fn complete() {
     }
 }
 messages! {
+ mt_timeout => "번역 시간이 초과되었습니다", "Translation timed out";
+ mt_exit => "번역기가 종료되었습니다", "The translator stopped";
+ mt_blocked => "Windows가 번역기 실행을 차단했습니다. 스마트 앱 컨트롤을 확인하세요", "Windows blocked the translator. Check Smart App Control";
+ mt_title => "번역", "Translation";
+ mt_listen(lang:&str,s:f64)[lang,s] => "{}로 번역 · 듣는 중 {:.1}s", "Translate to {} · Listening {:.1}s";
+ mt_busy(lang:&str)[lang] => "{}로 번역하는 중…", "Translating to {}…";
+ mt_done(lang:&str,s:&str)[lang,s] => "{}로 번역했습니다 · {}", "Translated to {} · {}";
+ mt_failed => "번역하지 못했습니다. 원문을 복사했으니 Ctrl+V 로 넣으세요", "Translation failed. Press Ctrl+V to paste the original";
+ mt_skip => "번역할 언어가 받아쓰기 언어와 같습니다. 받아쓴 그대로 넣었습니다", "The two languages are the same. Original inserted";
+ mt_intro => "번역 키를 누른 채 말하고 떼면 번역한 글이 들어갑니다. 틀릴 수 있으니 중요한 글은 확인하세요.", "Hold the translation key and speak. Release to insert the translation. Check important messages.";
+ mt_to => "번역할 언어", "Translate to";
+ mt_hint => "받아쓰기 언어와 같으면 바로 전에 쓰던 받아쓰기 언어로 옮깁니다.", "If the languages match, your previous dictation language is used.";
+ mt_key => "번역 키", "Translation key";
+ mt_off => "쓰지 않음", "Off";
+ mt_model => "번역 모델", "Translation model";
+ mt_missing => "받지 않음", "Not downloaded";
+ mt_verify => "아직 다 준비되지 않았습니다. 받기를 누르면 이어서 합니다", "Not finished. Click Download to continue";
+ mt_off_warning => "번역 모델을 확인하지 못해 번역 키를 껐습니다. 설정의 번역 탭에서 받기를 누르세요", "The translation model could not be verified, so the translation key is off. Click Download in the Translation tab";
+ mt_progress(n:u64)[n] => "받는 중 {}%", "Downloading {}%";
+ mt_check => "확인하는 중", "Checking";
+ mt_ready => "준비됨", "Ready";
+ mt_download(n:&str)[n] => "받기 (약 {} MB)", "Download ({} MB)";
+ mt_cancel => "취소", "Cancel";
+ mt_delete => "삭제", "Delete";
+ mt_memory => "번역도 이 PC 안에서만 합니다. 번역할 때만 메모리를 1.7 GB 쯤 더 쓰고, 10분 동안 쓰지 않으면 비웁니다.", "Translation stays on this PC. It uses about 1.7 GB of extra memory, freed after 10 idle minutes.";
+ mt_terms => "번역 용어집", "Glossary";
+ mt_open => "용어집 열기", "Open glossary";
+ mt_sample => "꼭 그렇게 옮겨야 하는 말을 적습니다. 예: 풀 리퀘스트 => pull request", "Specify preferred translations, one pair per line. Use => between the two terms.";
+ mt_arm => "ARM PC 에서는 아직 쓸 수 없습니다", "Not available on ARM PCs yet";
+ mt_test => "번역 시험에 실패했습니다", "Translation test failed";
     dictation_language => "받아쓰기 언어", "Dictation language";
     switch_label => "언어 바꾸기", "Switch language";
     switch_note => "최근에 쓴 두 언어를 오갑니다.", "Switches between your last two languages.";

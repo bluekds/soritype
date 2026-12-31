@@ -490,3 +490,62 @@ fn private_sum_mismatch() -> Result<()> {
     assert!(!t.0.join("int8").exists());
     Ok(())
 }
+
+#[test]
+fn translation_package() -> Result<()> {
+    use soritype::update::{
+        archive::{Member, Pack},
+        translator::Package,
+    };
+    use zip::{ZipWriter, write::SimpleFileOptions};
+    let dir = tmp();
+    let root = dir.0.join("translator");
+    let cache = root.join("cache");
+    fs::create_dir_all(&cache)?;
+    let archive = dir.0.join("test.zip");
+    let mut z = ZipWriter::new(fs::File::create_new(&archive)?);
+    for name in ["server.dll", "unused.exe"] {
+        z.start_file(name, SimpleFileOptions::default())?;
+        z.write_all(b"abc")?
+    }
+    z.finish()?;
+    let s = server(vec![response(200, "", "abc")], false);
+    let file = FileSpec {
+        id: "binary".into(),
+        url: s.url.clone(),
+        sha: hash(&archive)?,
+        size: archive.metadata()?.len(),
+    };
+    fs::rename(&archive, file.cached(&cache))?;
+    let model = spec(s.url);
+    let pack = Package {
+        server: Pack {
+            file,
+            members: vec![Member {
+                name: "server.dll".into(),
+                to: "server.dll".into(),
+                size: 3,
+                sha: model.sha.clone(),
+            }],
+        },
+        files: vec![model],
+    };
+    let copy = dir.0.join("copy.zip");
+    fs::copy(pack.server.file.cached(&cache), &copy)?;
+    assert_eq!(
+        (pack.server.file.left(&cache), pack.files[0].left(&cache)),
+        (0, 3)
+    );
+    let get = |have| run(pack.download(&root, &s.http, &Cancel::default(), have, |_| {}));
+    get([false; 2])?;
+    assert_eq!(fs::read(root.join("hy-mt3-1.8b/fixture"))?, b"abc");
+    // A damaged server folder does not download the model again.
+    fs::remove_file(root.join("b13368/server.dll"))?;
+    fs::rename(copy, pack.server.file.cached(&cache))?;
+    get([false, true])?;
+    assert_eq!(fs::read(root.join("hy-mt3-1.8b/fixture"))?, b"abc");
+    assert!(root.join("b13368/server.dll").exists() && !root.join("b13368/unused.exe").exists());
+    assert!(!pack.server.file.cached(&cache).exists());
+    assert_eq!(s.hits.lock().unwrap().len(), 1);
+    Ok(())
+}

@@ -37,6 +37,7 @@ Dictation in 14 languages for Windows · Runs entirely on your PC, no internet n
 | ⌨️ **Works in any app** | Notepad, your browser, Word, chat apps: the text goes wherever the cursor is. |
 | ⚡ **Fast** | Recognizes 5 seconds of speech in 0.04 seconds on an RTX 4090, and in about 0.1 seconds on a CPU (i7-13700KF). No GPU required. |
 | 🧹 **Clean output** | Removes fillers and stuttered repeats, and fixes words it often gets wrong with a replacement list. Outside Korean, the model does the cleanup and results vary by language. |
+| 🌐 **Speak and translate** | Hold the translation key while you speak, and SoriType inserts the translation. It works between all 14 languages, and translation also stays on your PC. It is off by default ([how to use it](#speak-and-translate)). |
 
 ## Getting started
 
@@ -82,6 +83,23 @@ A small indicator appears at the bottom center of the screen.
 
 > 💡 Left Ctrl works as a normal Ctrl key when you tap it briefly or use it with another key or the mouse, as in Ctrl+C or Ctrl+click. If you updated from 1.12.1 or earlier, your current key stays (it was Right Ctrl by default). You can change it in **Settings → Shortcuts**. Each recording can last up to 2 minutes; after 2 minutes, SoriType transcribes what you have said so far.
 
+### Speak and translate
+
+SoriType can translate what you say before inserting it. For example, you can speak Korean and insert English. This is off by default.
+
+1. In the **Translation** tab of the settings window, click **Download** to get the translation model (about 1.4 GB, only once).
+2. Choose the language under **Translate to** and a **Translation key**. The key must be different from your hold-to-talk key.
+3. Hold the translation key, speak and release it. The translation goes where the cursor is, and your original words appear briefly at the bottom of the screen.
+
+- If **Translate to** is the same as your dictation language, SoriType translates into the dictation language you used before. For example, if you switch from Korean to English dictation, what you say in English is inserted in Korean.
+- **Translations can be wrong.** Check idioms, sentences without a subject, times and numbers with extra care. Korean and English have been checked the most, and Greek is the weakest.
+- For terms that must be translated a certain way, click **Open glossary** and add a line such as `풀 리퀘스트 => pull request`.
+- Do not move the cursor or switch chats while SoriType is translating. The text can go where the cursor is when the translation finishes.
+- If translation fails, SoriType puts the original text on the clipboard. Press Ctrl+V to paste it.
+- A typical sentence takes 0.1 seconds on an RTX 4090 and less than 1 second on a CPU (i7-13700KF). If you speak for more than a minute, a CPU can take more than 10 seconds.
+- SoriType uses about 1.7 GB of extra memory only while it translates, and frees it after 10 minutes without use.
+- Translation is not available on ARM64 PCs yet.
+
 ## Settings
 
 **Click** the microphone icon on the taskbar to open the settings window. You can also right-click the icon and choose **Settings…**, or run the app from the Start menu again while SoriType is running. Changes apply and are saved immediately.
@@ -93,6 +111,7 @@ A small indicator appears at the bottom center of the screen.
 | **Mic and startup** | Microphone to use, start with Windows, copy diagnostic information |
 | **Updates** | New version notifications (checked once a day; can be turned off), check now, update |
 | **Models** | View and change the model and recognition device; add or remove your own models |
+| **Translation** | Language to translate to, translation key, download or delete the translation model, open the glossary |
 
 Use **Replacements** to fix words SoriType often gets wrong, or to remove phrases you tend to say out of habit. It takes effect as soon as you save it. You can also open it from the icon's right-click menu.
 ```
@@ -198,6 +217,8 @@ Windows voice typing uses Microsoft's online speech recognition (Azure), so it n
 No. The speech recognition model is installed on your PC, and both recording and recognition happen there. Your voice and the transcribed text are not sent anywhere. By default, SoriType saves neither; the `--log` option, if you use it, saves only the time and the transcribed text to a file.
 
 SoriType downloads the model and components it needs when you install it or change devices, and it asks GitHub once a day whether a new version is available. It receives only the version number and update file information, and what it sends is the same as any ordinary web request (the SoriType version and your IP address). You can turn off the update check in the **Updates** tab of the settings window.
+
+Translation also happens on your PC. SoriType downloads the translation model from GitHub and Hugging Face only when you click **Download** in the **Translation** tab.
 </details>
 
 <details>
@@ -264,7 +285,8 @@ Please report bugs and suggestions in [Issues](https://github.com/bluekds/sority
 
 - Speech recognition model: [Cohere Transcribe 2.0 nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (Apache-2.0). It was not trained further; it was converted to ONNX and quantized to run fast on a PC.
 - The Tiny model is an ONNX conversion of [Moonshine tiny-ko](https://huggingface.co/moonshine-ai/moonshine-tiny-ko), under the [Moonshine AI Community License](installer/MOONSHINE-LICENSE.txt).
+- Translation model: [Tencent Hy-MT3-1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B) (Apache-2.0), run with [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). Neither is included in the app. SoriType downloads them from their original sources when you set up translation.
 - Speech detection: [Silero VAD](https://github.com/snakers4/silero-vad) (MIT).
 - SoriType code: [MIT](LICENSE). Other components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- SoriType is a personal project and is not affiliated with Cohere, Moonshine AI, Silero or NVIDIA.
+- SoriType is a personal project and is not affiliated with Cohere, Moonshine AI, Tencent, llama.cpp, Silero or NVIDIA.
 - The idea came from [머딕 (Murdic)](https://murdic.netlify.app/), a Korean dictation app for Mac. SoriType uses none of Murdic's code; its code was written from scratch in this repository.

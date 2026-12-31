@@ -12,6 +12,40 @@ fn model_name(size: ModelSize) -> &'static str {
         ModelSize::Tiny => crate::text::tiny(),
     }
 }
+pub const MT_TO: u16 = 96;
+pub const MT: u16 = 97;
+pub const CAP_MT: u16 = 131;
+pub const DOWNLOAD_MT: u16 = 132;
+pub const CANCEL_MT: u16 = 133;
+pub const DELETE_MT: u16 = 134;
+pub const TERMS: u16 = 135;
+#[derive(Default, PartialEq)]
+pub enum Translation {
+    #[default]
+    Missing,
+    Checking,
+    Downloading(u64),
+    Ready,
+    Failed(String),
+}
+impl Translation {
+    pub fn busy(&self) -> bool {
+        matches!(self, Self::Checking | Self::Downloading(_))
+    }
+    pub fn label(&self) -> String {
+        use crate::text::*;
+        if cfg!(target_arch = "aarch64") {
+            return mt_arm().into();
+        }
+        match self {
+            Self::Missing => mt_missing().into(),
+            Self::Ready => mt_ready().into(),
+            Self::Checking => mt_check().into(),
+            Self::Downloading(n) => mt_progress(*n),
+            Self::Failed(e) => cached(e).into(),
+        }
+    }
+}
 pub const SWITCH: u16 = 98;
 pub const CAP_SWITCH: u16 = 130;
 pub const LANGUAGE: u16 = 99;
@@ -60,6 +94,8 @@ pub enum Action {
 }
 #[derive(Default)]
 pub struct SettingsModel {
+    pub translation: Translation,
+    pub capture_translation: bool,
     pub values: Settings,
     pub entries: Vec<crate::catalog::Entry>,
     pub selected_id: Option<String>,
@@ -94,7 +130,7 @@ impl SettingsModel {
         }
         self.open = true;
         if let Some(t) = tab {
-            self.tab = t.min(4)
+            self.tab = t.min(5)
         }
     }
     pub fn close(&mut self) {
@@ -145,19 +181,26 @@ impl SettingsModel {
         }
     }
     pub fn combo(&self, id: u16, now: u64) -> Option<(Vec<String>, usize)> {
-        if id == LANGUAGE {
+        if matches!(id, MT_TO | LANGUAGE) {
+            let selected = if id == MT_TO {
+                self.values.translate_to
+            } else {
+                self.values.language
+            };
             let choices = crate::language::Language::choices(self.values.language.korean());
             return Some((
                 choices
                     .iter()
                     .map(|l| l.name(self.values.language.korean()))
                     .collect(),
-                choices
-                    .into_iter()
-                    .position(|l| l == self.values.language)?,
+                choices.into_iter().position(|l| l == selected)?,
             ));
         }
-        if id != SWITCH && id != SIZE && now < *self.picked.get(id.checked_sub(HOLD)? as usize)? {
+        if id != MT
+            && id != SWITCH
+            && id != SIZE
+            && now < *self.picked.get(id.checked_sub(HOLD)? as usize)?
+        {
             return None;
         }
         let s = &self.values;
@@ -200,6 +243,20 @@ impl SettingsModel {
                 }],
                 Some(0),
                 String::new(),
+            ),
+            MT => (
+                std::iter::once(crate::text::mt_off().into())
+                    .chain(presets().iter().map(|p| p.1.into()))
+                    .collect(),
+                if s.translate.is_empty() {
+                    Some(0)
+                } else {
+                    presets()
+                        .iter()
+                        .position(|p| p.0 == s.translate)
+                        .map(|i| i + 1)
+                },
+                crate::text::custom(chord_name(&vec![s.translate.clone()])),
             ),
             HOLD => (
                 presets().iter().map(|p| p.1.into()).collect(),
@@ -287,10 +344,12 @@ impl SettingsModel {
     }
     pub fn caption(&self, id: u16) -> &'static str {
         if self.capture.is_some()
-            && (if self.capture_language {
+            && (if self.capture_translation {
+                id == CAP_MT
+            } else if self.capture_language {
                 id == CAP_SWITCH
             } else {
-                id != CAP_SWITCH && self.capture == Some(id == CAP_TOGGLE)
+                id != CAP_MT && id != CAP_SWITCH && self.capture == Some(id == CAP_TOGGLE)
             })
         {
             crate::text::press_keys_now()
@@ -303,6 +362,17 @@ impl SettingsModel {
         let cmd = |x| Action::Send(Input::Change(x));
         let a = match id {
             SWITCH if i == 0 => cmd(Command::DisableLanguage),
+            MT_TO if self.translation == Translation::Ready => cmd(Command::TranslateTo(
+                *crate::language::Language::choices(self.values.language.korean()).get(i)?,
+            )),
+            MT if self.translation == Translation::Ready => {
+                cmd(Command::TranslateKeys(if i == 0 {
+                    vec![]
+                } else {
+                    presets().get(i - 1)?.0.to_vec()
+                }))
+            }
+            CAP_MT if self.translation == Translation::Ready => cmd(Command::CaptureTranslate),
             CAP_SWITCH => cmd(Command::CaptureLanguage),
             LANGUAGE if self.language_block().is_none() => cmd(Command::Language(
                 *crate::language::Language::choices(self.values.language.korean()).get(i)?,
@@ -384,7 +454,10 @@ impl SettingsModel {
                     self.update,
                     UpdateState::Checking | UpdateState::Downloading(_) | UpdateState::Installing
                 ),
-            connected && self.installed && matches!(self.update, UpdateState::Available(_)),
+            connected
+                && self.installed
+                && !self.translation.busy()
+                && matches!(self.update, UpdateState::Available(_)),
             connected && self.version.is_some(),
         ]
     }
@@ -515,6 +588,7 @@ pub struct Display {
     pub(super) bar_width_text: String,
     listening_seconds: f64,
     toggle_active: bool,
+    translation_active: Option<crate::language::Language>,
     language_notice: Option<(String, u64)>,
     pub color: u32,
     pub until: Option<u64>,
@@ -529,8 +603,22 @@ impl Display {
             0
         }
     }
+    pub fn listen_translate(
+        &mut self,
+        seconds: f64,
+        level: f32,
+        target: Option<crate::language::Language>,
+    ) {
+        self.listen(seconds, level, None);
+        self.translation_active = target;
+        let Some(target) = target else { return };
+        let lang = target.localized_name(crate::text::ko());
+        self.text = crate::text::mt_listen(lang, seconds);
+        self.bar_width_text = crate::text::mt_listen(lang, 120.);
+    }
     pub fn listen(&mut self, seconds: f64, level: f32, chord: Option<String>) {
         self.listening = true;
+        self.translation_active = None;
         self.until = None;
         self.color = 0x4d48e5;
         self.listening_seconds = seconds;
@@ -545,11 +633,15 @@ impl Display {
             self.status("capture", if toggle { "toggle" } else { "hold" }, now);
         } else if self.listening {
             let bar = self.bar;
-            self.listen(
-                self.listening_seconds,
-                0.,
-                self.toggle_active.then(|| chord_name(&m.values.toggle)),
-            );
+            if self.translation_active.is_some() {
+                self.listen_translate(self.listening_seconds, 0., self.translation_active)
+            } else {
+                self.listen(
+                    self.listening_seconds,
+                    0.,
+                    self.toggle_active.then(|| chord_name(&m.values.toggle)),
+                );
+            }
             self.bar = bar;
         } else if self.busy > 0 {
             self.status("cancel", "", now)
@@ -572,6 +664,9 @@ impl Display {
         }
     }
     pub fn status(&mut self, kind: &str, info: &str, now: u64) {
+        self.status_for(kind, info, now, "")
+    }
+    pub fn status_for(&mut self, kind: &str, info: &str, now: u64, lang: &str) {
         const GOLD: u32 = 0x24a5f5;
         const BLUE: u32 = 0xea663d;
         const GREEN: u32 = 0x8ac34c;
@@ -587,6 +682,9 @@ impl Display {
                 | "lost"
                 | "blocked"
                 | "jobfail"
+                | "translated"
+                | "translatefail"
+                | "translateskip"
         ) {
             self.busy = self.busy.saturating_sub(1);
         }
@@ -609,6 +707,17 @@ impl Display {
             (crate::text::transcribing().into(), GOLD, 0)
         } else {
             match kind {
+                "translating" => (crate::text::mt_busy(lang), GOLD, 0),
+                "translated" => {
+                    let mut short = info.chars().take(40).collect::<String>();
+                    if info.chars().nth(40).is_some() {
+                        short.push('…')
+                    }
+                    (crate::text::mt_done(lang, &short), GREEN, 4000)
+                }
+                "translatefail" => (crate::text::mt_failed().into(), GOLD, 4000),
+                "translateskip" => (crate::text::mt_skip().into(), GOLD, 4000),
+                "translatekeyset" => (format!("{} · {info}", crate::text::mt_key()), GREEN, 2500),
                 "cancel" => (String::new(), 0, 0),
                 "ready" => (crate::text::ready(info), BLUE, 4000),
                 "done" | "typed" | "pasted" => (crate::text::text_inserted().into(), GREEN, 600),

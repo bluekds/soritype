@@ -123,6 +123,8 @@ pub struct Settings {
     pub model_size: ModelSize,
     pub custom_model: Option<String>,
     pub keys: Vec<u8>,
+    pub translate: Vec<u8>,
+    pub translate_to: crate::language::Language,
     pub previous_language: Option<crate::language::Language>,
     pub switch_language: Chord,
     pub toggle: Chord,
@@ -143,6 +145,8 @@ impl Default for Settings {
             custom_model: None,
             keys: group(162),
             previous_language: None,
+            translate: vec![],
+            translate_to: crate::language::Language::parse("en").unwrap(),
             switch_language: vec![],
             toggle: vec![group(162), group(91)],
             keyboard: Keyboard::Auto,
@@ -247,6 +251,8 @@ pub enum Field {
     Language,
     ModelSize,
     Keys,
+    Translate,
+    TranslateTo,
     SwitchLanguage,
     Toggle,
     Keyboard,
@@ -257,6 +263,22 @@ pub enum Field {
     Updates,
 }
 impl Settings {
+    pub fn translate_target(&self) -> Option<crate::language::Language> {
+        if self.translate_to != self.language {
+            Some(self.translate_to)
+        } else {
+            self.previous_language.filter(|&l| l != self.language)
+        }
+    }
+    pub fn hold_key(&self, k: u8) -> bool {
+        self.keys.contains(&k) || self.translate.contains(&k)
+    }
+    pub fn translation_conflict(&self, keys: &[u8]) -> bool {
+        keys.iter().any(|k| self.keys.contains(k))
+            || (self.toggle.len() == 1 && keys.iter().any(|k| self.toggle[0].contains(k)))
+            || (self.switch_language.len() == 1
+                && keys.iter().any(|k| self.switch_language[0].contains(k)))
+    }
     /// Defaults through 1.12.1. Files from those versions can omit the shortcuts,
     /// so a missing value must keep the key that person already uses.
     pub fn right_ctrl() -> Self {
@@ -276,6 +298,8 @@ impl Settings {
                     self.model_size = ModelSize::Standard;
                 }
             }
+            Field::TranslateTo => self.translate_to = current.translate_to,
+            Field::Translate => self.translate.clone_from(&current.translate),
             Field::Keys => self.keys = sorted(current.keys.clone()),
             Field::SwitchLanguage => self.switch_language.clone_from(&current.switch_language),
             Field::Toggle => self.toggle = current.toggle.iter().cloned().map(sorted).collect(),
@@ -329,6 +353,12 @@ impl Settings {
             .as_str()
             .and_then(crate::language::Language::parse)
             .unwrap_or_default();
+        if let Some(l) = v["translate_to"]
+            .as_str()
+            .and_then(crate::language::Language::parse)
+        {
+            st.translate_to = l;
+        }
         st.previous_language = v["previous_language"]
             .as_str()
             .and_then(crate::language::Language::parse)
@@ -341,6 +371,13 @@ impl Settings {
             && !conflicts(&c, &st.keys, &st.toggle)
         {
             st.switch_language = c;
+        }
+        if cfg!(target_arch = "x86_64")
+            && let Ok(keys) = serde_json::from_value::<Vec<u8>>(v["translate_keys"].clone())
+            && keys.iter().all(|&k| hotkey(k))
+            && !st.translation_conflict(&keys)
+        {
+            st.translate = sorted(keys);
         }
         st.space = v["space"].as_bool().unwrap_or(true);
         st.clean = v["clean"].as_bool().unwrap_or(true);
@@ -441,7 +478,7 @@ impl Settings {
             Keyboard::Normal => "normal",
             Keyboard::NoUp => "noup",
         };
-        let v = json!({"previous_language":self.previous_language.map(|l|l.code()),"switch_language":self.switch_language,"language":self.language.code(),"custom_model":self.custom_model,"model_size":self.model_size,"keys":self.keys,"toggle":self.toggle,"keyboard":mode,"typing":self.typing,"space":self.space,"clean":self.clean,"mic":self.mic,"update_check":self.update_check,"update_checked":self.update_checked,"update_notified":self.update_notified});
+        let v = json!({"previous_language":self.previous_language.map(|l|l.code()),"switch_language":self.switch_language,"language":self.language.code(),"custom_model":self.custom_model,"model_size":self.model_size,"translate_to":self.translate_to.code(),"translate_keys":self.translate,"keys":self.keys,"toggle":self.toggle,"keyboard":mode,"typing":self.typing,"space":self.space,"clean":self.clean,"mic":self.mic,"update_check":self.update_check,"update_checked":self.update_checked,"update_notified":self.update_notified});
         Self::write_json(path, v)
     }
     fn write_json(path: &Path, v: serde_json::Value) -> Result<()> {
@@ -701,6 +738,9 @@ impl Cli {
         }
         if self.console || conflicts(&s.switch_language, &s.keys, &s.toggle) {
             s.switch_language.clear();
+        }
+        if self.console || s.translation_conflict(&s.translate) {
+            s.translate.clear();
         }
         s.typing |= self.typing;
         s.clean &= !self.no_clean;

@@ -5,6 +5,7 @@
 This guide covers installation from the repository, the file and microphone transcription scripts, and command-line options. If you are new to SoriType, we recommend the installer in the [README](../README.md).
 
 - [Dictation language](#dictation-language-1100)
+- [Speak and translate](#speak-and-translate-1140)
 - [Files and folders](#files-and-folders)
 - [Installing from the repository](#installing-from-the-repository-windows)
 - [Transcribing files and microphone input](#transcribing-files-and-microphone-input)
@@ -30,6 +31,16 @@ If the settings file is temporarily unreadable, SoriType tries 3 more times. If 
 Tiny supports Korean only. Switch to Standard or Light before choosing another language. If Tiny is the saved model, SoriType checks the language after applying any command-line override. It keeps Tiny for Korean and uses Standard for other languages. If you explicitly specify conflicting language and model size options, the app stops. Use `--lang ko` or `--model-size standard`. If you specified a Tiny folder directly, choose another model folder or select Korean.
 
 For languages other than Korean, **Remove fillers and repeats** uses the clean mode of the model. `--no-clean` uses verbatim mode. The replacement list works in all languages. A rule with a blank right side deletes text only when cleanup is on. For Japanese and Chinese, rules delete matches even within words. SoriType adds no spaces between segments or at the end in these two languages. For other languages, rules delete words separated by spaces or punctuation. Outside Korean, SoriType cleans up spaces, duplicate commas and repeated sentence-ending punctuation only where a rule deleted text. It preserves spaces before punctuation elsewhere.
+
+## Speak and translate (1.14.0)
+
+The [README](../README.md#speak-and-translate) explains how to use it.
+
+- **Settings:** `translate_to` is the code of the language to translate to (default `en`), and `translate_keys` is the translation key (default `[]`, off). SoriType ignores the translation key if it is the same as the hold-to-talk key, or as a toggle or switch language shortcut that uses only one key. It does not work with `--console`.
+- **Glossary:** `translations.txt` in the app folder. Write one `left => right` pair per line. If your words contain the left side, SoriType tells the model to use the right side, and the reverse. It uses up to 20 pairs at a time, and changes apply from the next translation. The model may not always follow them.
+- **Files:** The llama.cpp program and the model are in `translator\` in the app folder. SoriType checks their size and SHA-256 when it downloads them. Click **Delete** in the **Translation** tab to remove them.
+- **How it runs:** SoriType starts `llama-server.exe` as a separate process when you start recording with the translation key. It accepts connections only from this PC (127.0.0.1), and translation requests need a key that is created each time it starts. It stops after 10 minutes without use or when you quit the app.
+- **Device:** If speech recognition runs on an NVIDIA GPU and more than 2.4 GB of GPU memory is free, translation also uses the GPU. Otherwise it uses the CPU.
 
 ## Files and folders
 

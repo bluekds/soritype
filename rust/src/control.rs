@@ -104,7 +104,7 @@ impl Classifier {
                             && matches!(pk, Kind::First | Kind::Repeat))
                     {
                         what = Kind::Repeat;
-                        suppress = s.keys.contains(&k);
+                        suppress = s.hold_key(k);
                         if noup {
                             kind = what
                         }
@@ -148,6 +148,9 @@ use State::*;
 pub enum Effect {
     Start,
     Stop,
+    Preload,
+    Translate(f64, Focus),
+    ListenTranslate,
     Submit(f64, Focus),
     Tap(u8),
     Rejected(&'static str, String),
@@ -169,6 +172,9 @@ pub enum Command {
     CancelCapture,
     Capture(bool),
     CaptureLanguage,
+    CaptureTranslate,
+    TranslateKeys(Vec<u8>),
+    TranslateTo(crate::language::Language),
     DisableLanguage,
     QuickLanguage(Option<crate::language::Language>),
     Keys(Vec<u8>),
@@ -202,6 +208,7 @@ pub struct Control {
     trim: Option<f64>,
     language_capture: bool,
     switching: bool,
+    translate_capture: bool,
     toggle_capture: bool,
     cap: Vec<u8>,
     until: f64,
@@ -229,20 +236,52 @@ impl Control {
                     }
         })
     }
+    fn translating(&self) -> bool {
+        self.state != Toggled && self.settings.translate.contains(&self.active)
+    }
+    fn active_keys(&self) -> &[u8] {
+        if self.translating() {
+            &self.settings.translate
+        } else {
+            &self.settings.keys
+        }
+    }
     fn unseen(&self, w: &World) -> bool {
+        let seen = |&k: &u8| {
+            if special(k) {
+                self.held(k, w.now)
+            } else {
+                w.pressed.contains(&k)
+            }
+        };
+        let s = &self.settings;
         !w.queued
-            && !self.settings.keys.iter().any(|&k| {
-                if special(k) {
-                    self.held(k, w.now)
-                } else {
-                    w.pressed.contains(&k)
-                }
-            })
+            && !if matches!(self.state, Combo | Maxed) {
+                s.keys.iter().chain(&s.translate).any(seen)
+            } else {
+                self.active_keys().iter().any(seen)
+            }
+    }
+    /// Another dictation or translation key is still down after a finished press.
+    /// Its repeats must not start a recording.
+    fn rest(&self, k: u8, t: f64) -> State {
+        let s = &self.settings;
+        if !s.translate.is_empty()
+            && matches!(self.state, Combo | Maxed)
+            && s.keys
+                .iter()
+                .chain(&s.translate)
+                .any(|&x| x != k && self.held(x, t))
+        {
+            Combo
+        } else {
+            Idle
+        }
     }
     fn other_mod(&self, w: &World, chord: bool) -> bool {
         MODS.iter().any(|k| {
             w.pressed.contains(k)
-                && !self.settings.keys.contains(k)
+                && !self.active_keys().contains(k)
                 && !(chord && self.settings.toggle.iter().flatten().any(|x| x == k))
         })
     }
@@ -254,7 +293,11 @@ impl Control {
     }
     fn submit(&mut self, t: f64, target: Focus, out: &mut Vec<Effect>) {
         out.push(Status("busy"));
-        out.push(Submit(t, target));
+        out.push(if self.translating() {
+            Translate(t, target)
+        } else {
+            Submit(t, target)
+        });
         if self.gpu {
             #[cfg(feature = "measure")]
             let delay = crate::measure::trim_delay();
@@ -285,7 +328,10 @@ impl Control {
         out.extend([Stop, Start]);
     }
     fn shortcut_conflict(&self, keys: &[u8], toggle: &Chord) -> bool {
-        (toggle.len() == 1 && toggle[0].iter().any(|k| keys.contains(k)))
+        (toggle.len() == 1
+            && toggle[0]
+                .iter()
+                .any(|k| keys.contains(k) || self.settings.translate.contains(k)))
             || crate::config::conflicts(&self.settings.switch_language, keys, toggle)
     }
     pub fn command(&mut self, cmd: Command, now: f64) -> Vec<Effect> {
@@ -298,6 +344,10 @@ impl Control {
                     out.push(Status("capturecancel"));
                 }
                 return out;
+            }
+            Command::TranslateTo(l) => {
+                self.settings.translate_to = l;
+                Some(Field::TranslateTo)
             }
             Command::Keyboard(k) => {
                 self.settings.keyboard = k;
@@ -345,7 +395,13 @@ impl Control {
                 self.settings.switch_language.clear();
                 Some(Field::SwitchLanguage)
             }
-            Command::Keys(ref keys) if self.shortcut_conflict(keys, &self.settings.toggle) => {
+            Command::TranslateKeys(ref keys) if self.settings.translation_conflict(keys) => {
+                return vec![Rejected("capturesame", chord_name(&vec![keys.clone()]))];
+            }
+            Command::Keys(ref keys)
+                if keys.iter().any(|k| self.settings.translate.contains(k))
+                    || self.shortcut_conflict(keys, &self.settings.toggle) =>
+            {
                 return vec![Rejected("capturesame", chord_name(&vec![keys.clone()]))];
             }
             Command::Chord(ref chord) if self.shortcut_conflict(&self.settings.keys, chord) => {
@@ -362,17 +418,25 @@ impl Control {
         }
         self.state = Idle;
         match cmd {
-            Command::Capture(_) | Command::CaptureLanguage => {
+            Command::Capture(_) | Command::CaptureLanguage | Command::CaptureTranslate => {
+                self.translate_capture = matches!(cmd, Command::CaptureTranslate);
                 self.language_capture = matches!(cmd, Command::CaptureLanguage);
                 self.state = Capture;
                 self.cap.clear();
-                self.toggle_capture = !matches!(cmd, Command::Capture(false));
+                self.toggle_capture =
+                    !matches!(cmd, Command::Capture(false) | Command::CaptureTranslate);
                 self.until = now + 10.;
-                out.push(Status(if self.language_capture {
+                out.push(Status(if self.translate_capture {
+                    "capturetranslate"
+                } else if self.language_capture {
                     "capturelanguage"
                 } else {
                     "capture"
                 }))
+            }
+            Command::TranslateKeys(keys) => {
+                self.settings.translate = crate::config::sorted(keys);
+                out.extend([Status("translatekeyset"), Save(Field::Translate)])
             }
             Command::Keys(keys) => {
                 self.settings.keys = crate::config::sorted(keys);
@@ -401,7 +465,19 @@ impl Control {
                 return;
             }
             if !self.toggle_capture {
-                if self.shortcut_conflict(&[k], &self.settings.toggle) {
+                if self.translate_capture {
+                    if self.settings.translation_conflict(&[k]) {
+                        out.push(Rejected("capturesame", chord_name(&vec![vec![k]])));
+                        return;
+                    }
+                    self.settings.translate = vec![k];
+                    self.state = Combo;
+                    out.extend([Status("translatekeyset"), Save(Field::Translate)]);
+                    return;
+                }
+                if self.settings.translate.contains(&k)
+                    || self.shortcut_conflict(&[k], &self.settings.toggle)
+                {
                     out.push(Rejected("capturesame", chord_name(&vec![vec![k]])));
                     return;
                 }
@@ -425,7 +501,10 @@ impl Control {
                 }
             }
             if self.language_capture {
-                if crate::config::conflicts(&chord, &self.settings.keys, &self.settings.toggle) {
+                if (chord.len() == 1
+                    && chord[0].iter().any(|k| self.settings.translate.contains(k)))
+                    || crate::config::conflicts(&chord, &self.settings.keys, &self.settings.toggle)
+                {
                     out.push(Rejected("capturesame", chord_name(&chord)));
                 } else {
                     self.settings.switch_language = chord;
@@ -537,6 +616,40 @@ impl Control {
             }
             return;
         }
+        // A chord can use one key from each group.
+        let completes = |c: &Chord| {
+            fresh
+                && c.iter().flatten().any(|&x| x == k)
+                && c.iter().all(|g| g.iter().any(|&x| self.held(x, t)))
+        };
+        if matches!(self.state, Pending | Recording | Combo | Maxed)
+            && self.settings.hold_key(k)
+            && !self.active_keys().contains(&k)
+            && !completes(switch)
+            && !completes(&self.settings.toggle)
+        {
+            if !down {
+                if matches!(self.state, Combo | Maxed) {
+                    self.state = self.rest(k, t);
+                }
+                return;
+            }
+            if matches!(self.state, Pending | Recording) {
+                // A Hangul tap has no release and looks held for a while.
+                let tapped = self.state == Pending
+                    && self.nu.contains(&self.active)
+                    && !self.train.contains(&self.active);
+                self.cancel(out);
+                self.candidate = None;
+                self.state = if tapped { Idle } else { Combo };
+            }
+            if self.state != Idle {
+                return;
+            }
+        }
+        if self.state == Idle && !self.settings.translate.is_empty() && self.settings.hold_key(k) {
+            self.active = k;
+        }
         let switch_hit =
             fresh && member(k) && switch.iter().all(|g| g.iter().any(|&x| self.held(x, t)));
         let recording = matches!(self.state, Recording | Toggled);
@@ -544,7 +657,7 @@ impl Control {
             && (recording
                 || (matches!(self.state, Idle | Pending)
                     && !MODS.iter().any(|x| {
-                        w.pressed.contains(x) && !member(*x) && !self.settings.keys.contains(x)
+                        w.pressed.contains(x) && !member(*x) && !self.active_keys().contains(x)
                     })))
         {
             // Suppress menu activation and restore Hangul even when dictation continues.
@@ -621,7 +734,7 @@ impl Control {
                 self.cancel(out);
                 self.state = if shortcut { Combo } else { Idle }
             }
-        } else if self.settings.keys.contains(&k) {
+        } else if self.settings.hold_key(k) {
             if down {
                 if self.state == Idle {
                     if self.other_mod(w, false)
@@ -629,7 +742,7 @@ impl Control {
                             && MODS.iter().all(|x| {
                                 !w.pressed.contains(x)
                                     || member(*x)
-                                    || self.settings.keys.contains(x)
+                                    || self.active_keys().contains(x)
                             }))
                     {
                         self.state = Combo
@@ -656,7 +769,7 @@ impl Control {
                 } else if self.state == Pending {
                     self.cancel(out)
                 }
-                self.state = Idle;
+                self.state = self.rest(k, t);
             }
         } else if down && matches!(self.state, Pending | Recording) {
             self.cancel(out);
@@ -800,6 +913,10 @@ impl Control {
                 {
                     self.state = Recording;
                     self.next = now;
+                    // Not at the key press: Hangul and Ctrl shortcuts would load the model.
+                    if self.translating() && self.settings.translate_target().is_some() {
+                        out.push(Preload)
+                    }
                     if menu(self.active) {
                         out.push(Tap(232))
                     } else if self.active == 21 && !self.nu.contains(&21) {
@@ -826,7 +943,11 @@ impl Control {
                 self.submit(now, w.focus, &mut out);
                 self.state = if toggle { Idle } else { Maxed }
             } else {
-                out.push(Listen(toggle.then(|| chord_name(&self.settings.toggle))))
+                out.push(if self.translating() {
+                    ListenTranslate
+                } else {
+                    Listen(toggle.then(|| chord_name(&self.settings.toggle)))
+                })
             }
         } else if matches!(self.state, Combo | Maxed) && self.unseen(w) {
             self.state = Idle
@@ -840,7 +961,13 @@ impl Control {
         self.down
             .keys()
             .copied()
-            .chain(self.settings.keys.iter().copied())
+            .chain(
+                self.settings
+                    .keys
+                    .iter()
+                    .chain(&self.settings.translate)
+                    .copied(),
+            )
             .chain(MODS)
     }
 }

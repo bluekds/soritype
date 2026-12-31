@@ -188,6 +188,9 @@ impl Cache {
         }
         driver
     }
+    pub(crate) fn known(&self, path: &Path, sha: &str) -> bool {
+        identity(path).is_ok_and(|key| self.hashes.get(&key).is_some_and(|hash| hash == sha))
+    }
     pub fn matches(&mut self, path: &Path, m: &Member) -> bool {
         if !path.metadata().is_ok_and(|v| v.len() == m.size) {
             return false;

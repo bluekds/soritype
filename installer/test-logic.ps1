@@ -219,15 +219,19 @@ try {
     }
     $journal="$base\models\.migration.json"
     [IO.File]::WriteAllText($journal,'plan')
+    [void][IO.Directory]::CreateDirectory("$base\translator\b13368")
+    [IO.File]::WriteAllText("$base\translator\b13368\item",'test')
     foreach ($action in 'Stop','Remove') {
         [IO.File]::WriteAllText("$fixture\owner3",'stale')
         & "$fixture\setup.ps1" -InstallRoot $base -Action $action
         if ($action -eq 'Stop') {
             Assert-Sori ([IO.File]::ReadAllText("$base\models\custom\item") -eq 'test') 'update preserves custom'
             Assert-Sori ([IO.File]::ReadAllText($journal) -eq 'plan') 'update preserves migration'
+            Assert-Sori ([IO.File]::Exists("$base\translator\b13368\item")) 'update preserves translator'
         } else {
             Assert-Sori (![IO.File]::Exists($journal)) 'Remove migration'
             Assert-Sori (![IO.Directory]::Exists("$base\models\custom")) 'Remove custom'
+            Assert-Sori (![IO.Directory]::Exists("$base\translator")) 'Remove translator'
         }
         Assert-Sori (![IO.File]::Exists("$fixture\owner3")) "$action clears stale owner"
     }

@@ -15,7 +15,7 @@ static FILLER: LazyLock<Regex> =
 static SPACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+([,.?!])").unwrap());
 static COMMA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r",\s*([.?!])").unwrap());
 
-fn decode(bytes: &[u8]) -> Option<String> {
+pub(crate) fn decode(bytes: &[u8]) -> Option<String> {
     if let Ok(s) = std::str::from_utf8(bytes) {
         return Some(s.strip_prefix('\u{feff}').unwrap_or(s).to_owned());
     }
@@ -42,6 +42,13 @@ fn normalize(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+pub(crate) fn dictionary_lines(s: &str) -> impl Iterator<Item = &str> {
+    s.split([
+        '\n', '\r', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\u{85}', '\u{2028}', '\u{2029}',
+    ])
+    .map(str::trim)
+    .filter(|s| !s.starts_with('#'))
+}
 #[derive(Default)]
 struct Rules {
     subs: HashMap<String, String>,
@@ -53,14 +60,7 @@ struct Rules {
 impl Rules {
     fn parse(s: &str) -> Option<Self> {
         let mut r = Self::default();
-        for line in s
-            .split([
-                '\n', '\r', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\u{85}', '\u{2028}',
-                '\u{2029}',
-            ])
-            .map(str::trim)
-            .filter(|s| !s.starts_with('#'))
-        {
+        for line in dictionary_lines(s) {
             let Some((a, b)) = line.split_once("=>") else {
                 continue;
             };

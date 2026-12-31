@@ -472,6 +472,13 @@ impl FileSpec {
     pub fn cached(&self, dir: &Path) -> PathBuf {
         dir.join(self.cache_key())
     }
+    /// Bytes still to be written, after a complete or partial earlier download.
+    pub fn left(&self, dir: &Path) -> u64 {
+        let done = self.cached(dir);
+        let part = dir.join(format!("{}.part", self.cache_key()));
+        let len = |p: &Path| p.metadata().map_or(0, |m| m.len());
+        self.size.saturating_sub(len(&done).max(len(&part)))
+    }
 }
 fn response_total(offset: u64, length: Option<u64>, size: u64, private: bool) -> u64 {
     if private {

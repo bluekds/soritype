@@ -205,7 +205,7 @@ try {
             }
         }
         if ([IO.Directory]::Exists($modelsDir) -and !([IO.File]::GetAttributes($modelsDir) -band [IO.FileAttributes]::ReparsePoint)) {[IO.File]::Delete("$modelsDir\.migration.json")}
-        foreach($dir in '.python','.venv','.tools','.cache','__pycache__','runtime') {Remove-SoriTree $base "$base\$dir"}
+        foreach($dir in '.python','.venv','.tools','.cache','__pycache__','runtime','translator') {Remove-SoriTree $base "$base\$dir"}
         return
     }
     $arm=Test-SoriArm64 $exe

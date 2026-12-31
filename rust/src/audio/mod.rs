@@ -340,6 +340,8 @@ fn partial_probabilities_are_discarded() -> Result<()> {
     let (audio, probs) = rec.finish(&ring, None);
     assert!(probs.is_none());
     let j = crate::job::Job {
+        translate: None,
+        translate_skip: false,
         language: Default::default(),
         audio,
         probs,

@@ -23,6 +23,8 @@ use std::{
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 pub struct Job {
+    pub translate: Option<crate::language::Language>,
+    pub translate_skip: bool,
     pub audio: Vec<f32>,
     pub probs: Option<Vec<f32>>,
     pub target: Focus,
@@ -65,6 +67,19 @@ impl Job {
         offline: impl FnOnce(&[f32]) -> Result<Vec<f32>>,
         transcribe: impl FnOnce(&[f32]) -> Result<String>,
     ) -> Result<Record> {
+        self.finish_with(desk, cleaner, delay, offline, transcribe, |_| {
+            anyhow::bail!("translator unavailable")
+        })
+    }
+    pub fn finish_with(
+        &self,
+        desk: &mut impl Desktop,
+        cleaner: &mut Cleaner,
+        delay: f64,
+        offline: impl FnOnce(&[f32]) -> Result<Vec<f32>>,
+        transcribe: impl FnOnce(&[f32]) -> Result<String>,
+        translate: impl FnOnce(&str) -> Result<String>,
+    ) -> Result<Record> {
         let mut result = Record {
             audio_s: seconds(self.audio.len()),
             how: "nospeech",
@@ -80,22 +95,46 @@ impl Job {
         #[cfg(feature = "measure")]
         crate::measure::mark("decoded", 0);
         let elapsed = desk.now() - t;
-        let text = cleaner.localized(&raw, self.clean, self.language);
+        let mut text = cleaner.localized(&raw, self.clean, self.language);
         if text.is_empty() {
             return Ok(result);
         }
+        result.raw = raw;
+        result.speech_s = seconds(x.len());
+        result.asr_ms = (elapsed * 1000.).round_ties_even() as u64;
+        let mut lang = self.language;
+        if let Some(target) = self.translate {
+            let begin = desk.now();
+            let translated = translate(&text);
+            result.translate_ms = ((desk.now() - begin) * 1000.).round_ties_even() as u64;
+            result.original = text;
+            let Ok(value) = translated else {
+                result.how = output::leave(desk, &result.original, "translatefail");
+                result.release_ms = ((desk.now() - self.released) * 1000.).round_ties_even() as u64;
+                return Ok(result);
+            };
+            text = value;
+            lang = target;
+        }
         let mut out = text.clone();
-        if self.space && !self.language.separator().is_empty() {
+        if self.space && !lang.separator().is_empty() {
             out.push(' ')
         }
         let (how, sent) = output::deliver(desk, &out, self.target, self.typing, delay);
         #[cfg(feature = "measure")]
         crate::measure::mark("result", format!("{how} {}", sent - self.released));
         result.text = text;
-        result.raw = raw;
-        result.how = how;
-        result.speech_s = seconds(x.len());
-        result.asr_ms = (elapsed * 1000.).round_ties_even() as u64;
+        result.how = if (self.translate.is_some() || self.translate_skip)
+            && matches!(how, "pasted" | "typed")
+        {
+            if self.translate_skip {
+                "translateskip"
+            } else {
+                "translated"
+            }
+        } else {
+            how
+        };
         result.release_ms = ((sent - self.released) * 1000.).round_ties_even() as u64;
         Ok(result)
     }
@@ -105,6 +144,8 @@ fn seconds(n: usize) -> f64 {
 }
 #[derive(Default, Debug)]
 pub struct Record {
+    pub original: String,
+    pub translate_ms: u64,
     pub text: String,
     pub raw: String,
     pub how: &'static str,
@@ -119,9 +160,15 @@ impl Record {
             "{}: {:.1}s 음성, 인식 {}ms, 뗀 뒤 {}ms",
             self.how, self.speech_s, self.asr_ms, self.release_ms
         );
+        if !self.original.is_empty() {
+            s += &format!(", 번역 {}ms", self.translate_ms);
+            if verbose {
+                s += &format!(" (원문: {})", self.original)
+            }
+        }
         if verbose {
             s += &format!("  | {}", self.text);
-            if self.raw != self.text {
+            if self.raw != self.text && self.original.is_empty() {
                 s += &format!("  (원문: {})", self.raw)
             }
         }
@@ -129,7 +176,14 @@ impl Record {
     }
     fn report(&self, c: &Cli, log: &Reporter) -> Result<()> {
         if self.text.is_empty() {
-            log.send(false, "nospeech".into());
+            log.send(
+                false,
+                if self.original.is_empty() {
+                    "nospeech".into()
+                } else {
+                    self.line(c.verbose)
+                },
+            );
             return Ok(());
         }
         log.send(false, self.line(c.verbose));
@@ -157,6 +211,8 @@ impl History {
     }
 }
 pub enum Work {
+    Preload,
+    StopTranslator(crossbeam_channel::Sender<()>),
     Submit(Job),
     Wake,
     Trim,
@@ -205,6 +261,7 @@ pub fn warm_pause<T>(rx: &Receiver<T>) -> Result<T, RecvTimeoutError> {
         }
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn worker(
     feedback: Feedback,
     mut engine: Engine,
@@ -213,12 +270,30 @@ pub(crate) fn worker(
     start: Instant,
     rx: Receiver<Work>,
     listening: Arc<AtomicBool>,
+    halt: crate::update::http::Cancel,
 ) {
     let mut desk = win::Windows::new(start);
     let mut cleaner = Cleaner::new(&settings.replacements);
     let mut history = History::default();
     let mut marked = false;
+    let mut translator: Option<Box<crate::translate::Translator>> = None;
+    let mut gpu = engine.device() == crate::runtime::Device::Cuda;
+    let create = |gpu| -> Result<_> {
+        let mut mt = crate::translate::Translator::new(
+            std::env::current_exe()?.with_file_name("translator"),
+            gpu,
+            settings.threads,
+        );
+        mt.cancel = halt.clone();
+        Ok(Box::new(mt))
+    };
     loop {
+        if let Some(mt) = &translator
+            && mt.last.elapsed() >= Duration::from_secs(600)
+        {
+            gpu = mt.uses_gpu();
+            translator = None;
+        }
         let work = if listening.load(Ordering::Acquire) {
             match rx.recv_timeout(Duration::ZERO) {
                 Ok(w) => w,
@@ -240,6 +315,12 @@ pub(crate) fn worker(
                     }
                 }
             }
+        } else if let Some(mt) = &translator {
+            match rx.recv_timeout(Duration::from_secs(600).saturating_sub(mt.last.elapsed())) {
+                Ok(w) => w,
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => continue,
+            }
         } else {
             let Ok(w) = rx.recv() else { break };
             w
@@ -247,19 +328,54 @@ pub(crate) fn worker(
         let submitted = matches!(work, Work::Submit(_));
         if !feedback.guarded(submitted, || match work {
             Work::Wake => Ok(()),
+            Work::StopTranslator(done) => {
+                if let Some(mt) = translator.take() {
+                    gpu = mt.uses_gpu();
+                }
+                let _ = done.send(());
+                Ok(())
+            }
+            Work::Preload => {
+                if translator.is_none() {
+                    translator = Some(create(gpu)?)
+                }
+                translator.as_mut().unwrap().preload();
+                Ok(())
+            }
             Work::Trim => engine.warm_up(),
             Work::Submit(job) => job
-                .finish(
+                .finish_with(
                     &mut desk,
                     &mut cleaner,
                     settings.restore,
                     |x| vad.probabilities(x),
                     |x| engine.dictate(x, job.language, job.clean),
+                    |text| {
+                        let target = job.translate.unwrap();
+                        feedback.log.emit(crate::ui::UiEvent::TranslationStatus(
+                            "translating",
+                            target,
+                            String::new(),
+                        ));
+                        if translator.is_none() {
+                            translator = Some(create(gpu)?)
+                        }
+                        let mt = translator.as_mut().unwrap();
+                        let answer = mt.translate(text, target);
+                        gpu = mt.uses_gpu();
+                        answer.inspect_err(|e| feedback.log.send(true, format!("translate: {e:#}")))
+                    },
                 )
                 .map(|item| {
-                    feedback
-                        .log
-                        .emit(crate::ui::UiEvent::Status(item.how, String::new()));
+                    feedback.log.emit(if let Some(target) = job.translate {
+                        crate::ui::UiEvent::TranslationStatus(
+                            item.how,
+                            target,
+                            item.original.clone(),
+                        )
+                    } else {
+                        crate::ui::UiEvent::Status(item.how, String::new())
+                    });
                     if let Err(e) = item.report(&settings, &feedback.log) {
                         feedback
                             .log
@@ -268,7 +384,10 @@ pub(crate) fn worker(
                     }
                     if !marked
                         && !item.text.is_empty()
-                        && matches!(item.how, "pasted" | "typed")
+                        && matches!(
+                            item.how,
+                            "pasted" | "typed" | "translated" | "translateskip"
+                        )
                         && let Ok(exe) = std::env::current_exe()
                         && let Some(dir) = exe.parent()
                         && dir.join("soritype.install").is_file()

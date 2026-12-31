@@ -6,4 +6,5 @@ pub mod models;
 pub mod proxy;
 pub mod release;
 pub mod state;
+pub mod translator;
 pub mod verify;
