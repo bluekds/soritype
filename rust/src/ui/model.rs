@@ -95,6 +95,7 @@ pub enum Action {
 #[derive(Default)]
 pub struct SettingsModel {
     pub translation: Translation,
+    pub translator_place: Option<crate::translate::Place>,
     pub capture_translation: bool,
     pub values: Settings,
     pub entries: Vec<crate::catalog::Entry>,
@@ -476,6 +477,19 @@ impl SettingsModel {
     pub fn engine_ready(&mut self, gpu: bool) {
         self.gpu = gpu;
         self.loading = false;
+        self.translator_place = None;
+    }
+    pub fn translation_label(&self) -> String {
+        use crate::{text::*, translate::Place};
+        match (&self.translation, self.translator_place) {
+            (Translation::Ready, Some(place)) => match place {
+                Place::Gpu => mt_on_gpu(),
+                Place::Cpu => mt_on_cpu(),
+                Place::LowMemory => mt_low_memory(),
+            }
+            .into(),
+            _ => self.translation.label(),
+        }
     }
     pub fn chosen(&self) -> Option<&String> {
         if self.selection.is_some() {

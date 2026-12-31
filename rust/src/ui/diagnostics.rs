@@ -216,6 +216,7 @@ fn cycle(dpi: i32, out: Option<&Path>) -> Result<()> {
                 shot(hwnd, &out.join(format!("settings-{dpi}-{i}.bmp")))?;
                 if i == 5 && dpi == 96 && crate::text::ko() {
                     m.translation = Translation::Ready;
+                    m.translator_place = Some(crate::translate::Place::LowMemory);
                     v.sync(&m, u64::MAX);
                     check_page(&v, i)?;
                     shot(hwnd, &out.join("translation-ready.bmp"))?;

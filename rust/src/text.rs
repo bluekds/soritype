@@ -83,6 +83,9 @@ messages! {
  mt_progress(n:u64)[n] => "받는 중 {}%", "Downloading {}%";
  mt_check => "확인하는 중", "Checking";
  mt_ready => "준비됨", "Ready";
+ mt_on_gpu => "준비됨 · GPU", "Ready · GPU";
+ mt_on_cpu => "준비됨 · CPU", "Ready · CPU";
+ mt_low_memory => "준비됨 · CPU (GPU 메모리가 부족했습니다)", "Ready · CPU (not enough free GPU memory)";
  mt_download(n:&str)[n] => "받기 (약 {} MB)", "Download ({} MB)";
  mt_cancel => "취소", "Cancel";
  mt_delete => "삭제", "Delete";

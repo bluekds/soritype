@@ -399,6 +399,28 @@ fn translation_controls() {
 }
 
 #[test]
+fn translation_device() {
+    use soritype::translate::Place;
+    let mut m = SettingsModel::default();
+    m.translation = Translation::Ready;
+    let ready = m.translation_label();
+    for (place, end) in [
+        (Place::Gpu, " · GPU"),
+        (Place::Cpu, " · CPU"),
+        (Place::LowMemory, ")"),
+    ] {
+        m.translator_place = Some(place);
+        let label = m.translation_label();
+        assert!(label.starts_with(&ready) && label.ends_with(end));
+        m.translation = Translation::Missing;
+        assert_eq!(m.translation_label(), m.translation.label());
+        m.translation = Translation::Ready;
+    }
+    // Another engine may use another device.
+    m.engine_ready(false);
+    assert_eq!(m.translation_label(), ready);
+}
+#[test]
 fn translation_languages() {
     use soritype::language::Language;
     let mut m = SettingsModel::default();

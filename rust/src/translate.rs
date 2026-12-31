@@ -85,23 +85,26 @@ fn clean(text: &str, check_hangul: bool) -> Result<String> {
     }
     Ok(out)
 }
-fn device(s: &str) -> Option<&str> {
-    s.lines().find_map(|line| {
-        let (id, name) = line.trim().split_once(':')?;
-        let n = id.strip_prefix("Vulkan")?;
-        let free = name
-            .trim()
-            .strip_suffix(" MiB free)")?
-            .split_whitespace()
-            .next_back()?
-            .parse::<u32>()
-            .ok()?;
-        (!n.is_empty()
-            && n.bytes().all(|b| b.is_ascii_digit())
-            && name.contains("NVIDIA")
-            && free >= 2400)
-            .then_some(id)
-    })
+/// Whether there is an NVIDIA device at all, and the first one with enough free memory.
+fn device(s: &str) -> (bool, Option<&str>) {
+    let cards: Vec<_> = s
+        .lines()
+        .filter_map(|line| {
+            let (id, name) = line.trim().split_once(':')?;
+            let n = id.strip_prefix("Vulkan")?;
+            let free = name
+                .trim()
+                .strip_suffix(" MiB free)")?
+                .split_whitespace()
+                .next_back()?
+                .parse::<u32>()
+                .ok()?;
+            (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && name.contains("NVIDIA"))
+                .then_some((id, free))
+        })
+        .collect();
+    let roomy = cards.iter().find(|c| c.1 >= 2400);
+    (!cards.is_empty(), roomy.map(|c| c.0))
 }
 fn remaining(end: Instant) -> Result<Duration> {
     end.checked_duration_since(Instant::now())
@@ -230,12 +233,26 @@ fn answer(reply: &Value, check_hangul: bool) -> Result<String> {
         check_hangul,
     )
 }
+/// Where the last translation ran.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    Gpu,
+    Cpu,
+    LowMemory,
+}
+struct Started {
+    card: bool,
+    on_gpu: bool,
+    server: Result<Instance>,
+}
 pub struct Translator {
     root: PathBuf,
     threads: usize,
+    /// The GPU may be tried. A GPU failure clears this, low memory does not.
     gpu: bool,
+    on_gpu: bool,
     server: Option<Instance>,
-    pending: Option<thread::JoinHandle<(bool, Result<Instance>)>>,
+    pending: Option<thread::JoinHandle<Started>>,
     pub(crate) last: Instant,
     pub(crate) cancel: Cancel,
 }
@@ -249,6 +266,7 @@ impl Translator {
         Self {
             root,
             gpu,
+            on_gpu: false,
             threads,
             server: None,
             pending: None,
@@ -256,12 +274,34 @@ impl Translator {
             cancel: Cancel::default(),
         }
     }
-    pub(crate) fn uses_gpu(&self) -> bool {
+    pub(crate) fn gpu_allowed(&self) -> bool {
         self.gpu
     }
+    /// Stops the process and tells whether the next one may try the GPU.
+    pub(crate) fn close(mut self) -> bool {
+        let _ = self.join();
+        self.gpu
+    }
+    pub fn place(&self) -> Place {
+        match (self.on_gpu, self.gpu) {
+            (true, _) => Place::Gpu,
+            (_, true) => Place::LowMemory,
+            _ => Place::Cpu,
+        }
+    }
     pub fn preload(&mut self) {
+        let rested = self.last.elapsed() >= Duration::from_secs(120);
         self.last = Instant::now();
-        if self.server.as_ref().is_some_and(|s| s.child.alive()) || self.pending.is_some() {
+        // Take over a process that was started for a recording without speech.
+        if self.pending.as_ref().is_some_and(|p| p.is_finished()) {
+            let _ = self.join();
+        }
+        if self.pending.is_some() {
+            return;
+        }
+        // After a short rest, see whether the GPU has room again.
+        let look = rested && self.place() == Place::LowMemory;
+        if !look && self.server.as_ref().is_some_and(|s| s.child.alive()) {
             return;
         }
         self.server = None;
@@ -269,21 +309,26 @@ impl Translator {
         let cancel = self.cancel.clone();
         self.pending = Some(thread::spawn(move || {
             let list = gpu.then(|| process::devices(&root, &cancel).unwrap_or_default());
-            let id = list.as_deref().and_then(device);
+            let (card, id) = device(list.as_deref().unwrap_or_default());
             let start = || {
                 cancel.check()?;
                 Instance::start(&root, id, threads)
             };
-            (id.is_some(), start())
+            Started {
+                card,
+                on_gpu: id.is_some(),
+                server: start(),
+            }
         }));
     }
     fn join(&mut self) -> Result<()> {
         if let Some(handle) = self.pending.take() {
-            let (gpu, r) = handle
+            let new = handle
                 .join()
                 .map_err(|_| anyhow::anyhow!(crate::text::mt_exit()))?;
-            self.gpu = gpu;
-            self.server = Some(r?);
+            self.gpu &= new.card && !(new.on_gpu && new.server.is_err());
+            self.on_gpu = new.on_gpu;
+            self.server = Some(new.server?);
         }
         Ok(())
     }
@@ -318,10 +363,12 @@ impl Translator {
                 .as_ref()
                 .is_some_and(|s| !s.child.running_after(50));
             self.server = None;
-            if retry || (!self.gpu && !dead) {
+            if self.on_gpu {
+                self.gpu = false
+            }
+            if retry || (!self.on_gpu && !dead) {
                 return Err(error);
             }
-            self.gpu = false;
         }
         unreachable!()
     }
@@ -350,8 +397,15 @@ mod tests {
             device(
                 " Vulkan0: NVIDIA card (8192 MiB, 2399 MiB free)\n Vulkan1: AMD (4096 MiB, 3000 MiB free)\n Vulkan2: NVIDIA card (4096 MiB, 2400 MiB free)"
             ),
-            Some("Vulkan2")
+            (true, Some("Vulkan2"))
         );
+        for (list, card) in [
+            (" Vulkan0: NVIDIA card (8192 MiB, 2399 MiB free)", true),
+            (" Vulkan0: AMD (16384 MiB, 16000 MiB free)", false),
+            ("", false),
+        ] {
+            assert_eq!(device(list), (card, None));
+        }
         let rules = "# bad => line\nPR => 홍보\n풀 리퀘스트 => pull request\nempty =>\n => none";
         assert_eq!(
             glossary("PULL REQUEST, pr! empty none bad", rules, ko),
@@ -365,6 +419,33 @@ mod tests {
                 .count(),
             20
         );
+    }
+    #[test]
+    fn low_memory_is_not_final() {
+        let start = |card, on_gpu| {
+            // The folder does not exist, so a second start fails too.
+            let mut mt = Translator::new(std::env::temp_dir().join("no-translator"), true, 1);
+            mt.pending = Some(thread::spawn(move || Started {
+                card,
+                on_gpu,
+                server: Err(anyhow::anyhow!("start")),
+            }));
+            mt
+        };
+        for (card, on_gpu, allowed) in [
+            (true, false, true),
+            (false, false, false),
+            (true, true, false),
+        ] {
+            // Stopped before any translation.
+            assert_eq!(start(card, on_gpu).close(), allowed);
+        }
+        let mut mt = start(true, false);
+        assert!(mt.join().is_err());
+        assert_eq!(mt.place(), Place::LowMemory);
+        let mut mt = start(true, true);
+        assert!(mt.translate("x", Language::default()).is_err());
+        assert_eq!((mt.gpu_allowed(), mt.place()), (false, Place::Cpu));
     }
     #[test]
     fn languages() {
@@ -506,7 +587,7 @@ mod tests {
             let hello = mt.translate("안녕하세요.", en)?;
             eprintln!("GPU {gpu}: {hello}");
             ensure!(hello.bytes().any(|c| c.is_ascii_alphabetic()));
-            ensure!(mt.uses_gpu() == gpu);
+            ensure!(mt.place() == if gpu { Place::Gpu } else { Place::Cpu });
             ensure!(
                 mt.translate("Good morning.", ko)?
                     .chars()
@@ -533,6 +614,35 @@ mod tests {
             let h = mt.server.as_ref().unwrap().child.handle();
             drop(mt);
             ensure!(unsafe { WaitForSingleObject(h.as_raw_handle(), 0) } == WAIT_OBJECT_0);
+        }
+        // Started on the CPU for lack of GPU memory: move to the GPU only after a rest.
+        // The second case has not translated anything before the rest.
+        for rests in [&[0, 60, 121][..], &[121]] {
+            let mut mt = Translator::new(root.clone(), true, 0);
+            let server = Instance::start(&root, None, mt.threads);
+            let pending = thread::spawn(move || Started {
+                card: true,
+                on_gpu: false,
+                server,
+            });
+            while !pending.is_finished() {
+                thread::sleep(Duration::from_millis(10))
+            }
+            mt.pending = Some(pending);
+            for &rest in rests {
+                mt.last = Instant::now() - Duration::from_secs(rest);
+                let begin = Instant::now();
+                mt.translate("안녕하세요.", en)?;
+                eprintln!("{rest} s rest: {:?} {:?}", mt.place(), begin.elapsed());
+                ensure!(
+                    mt.place()
+                        == if rest > 120 {
+                            Place::Gpu
+                        } else {
+                            Place::LowMemory
+                        }
+                );
+            }
         }
         Ok(())
     }

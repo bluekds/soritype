@@ -1596,7 +1596,7 @@ impl View {
             if changed {
                 self.reflow(false);
             }
-            SetWindowTextW(self.mt_status, wide(&m.translation.label()).as_ptr());
+            SetWindowTextW(self.mt_status, wide(&m.translation_label()).as_ptr());
             for id in [CAP_HOLD, CAP_TOGGLE, CAP_SWITCH, CAP_MT] {
                 let c = self.controls[&id];
                 let mut text = [0; 80];

@@ -166,6 +166,7 @@ pub(crate) enum UiEvent {
     ListenTranslate(f64, f32, Option<crate::language::Language>),
     TranslationStatus(&'static str, crate::language::Language, String),
     Translation(Translation),
+    TranslatorPlace(crate::translate::Place),
     Ready(Sender<Input>, Settings, Vec<(i32, String)>, bool),
     Edit(crate::config::Field, Settings),
     Mic(Option<String>),
@@ -399,7 +400,7 @@ impl App {
                 }
                 if id == DOWNLOAD_MT {
                     let mut last = 0;
-                    translator::install(&root, &token, gpu, |n| {
+                    let place = translator::install(&root, &token, gpu, |n| {
                         if n != last {
                             last = n;
                             bus.post(UiEvent::Translation(if n == 100 {
@@ -409,6 +410,7 @@ impl App {
                             }))
                         }
                     })?;
+                    bus.post(UiEvent::TranslatorPlace(place));
                     return Ok(Translation::Ready);
                 }
                 Ok(if translator::ready(&root) {
@@ -709,6 +711,12 @@ impl App {
                     {
                         self.send(Input::RestoreTranslation(saved))?
                     }
+                    if let Some(v) = &mut self.view {
+                        v.sync(&self.model, now)
+                    }
+                }
+                UiEvent::TranslatorPlace(place) => {
+                    self.model.translator_place = Some(place);
                     if let Some(v) = &mut self.view {
                         v.sync(&self.model, now)
                     }

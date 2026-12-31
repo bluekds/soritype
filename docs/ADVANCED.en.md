@@ -40,7 +40,7 @@ The [README](../README.md#speak-and-translate) explains how to use it.
 - **Glossary:** `translations.txt` in the app folder. Write one `left => right` pair per line. If your words contain the left side, SoriType tells the model to use the right side, and the reverse. It uses up to 20 pairs at a time, and changes apply from the next translation. The model may not always follow them.
 - **Files:** The llama.cpp program and the model are in `translator\` in the app folder. SoriType checks their size and SHA-256 when it downloads them. Click **Delete** in the **Translation** tab to remove them.
 - **How it runs:** SoriType starts `llama-server.exe` as a separate process when you start recording with the translation key. It accepts connections only from this PC (127.0.0.1), and translation requests need a key that is created each time it starts. It stops after 10 minutes without use or when you quit the app.
-- **Device:** If speech recognition runs on an NVIDIA GPU and more than 2.4 GB of GPU memory is free, translation also uses the GPU. Otherwise it uses the CPU.
+- **Device:** If speech recognition runs on an NVIDIA GPU and more than 2.4 GB of GPU memory is free, translation also uses the GPU. Otherwise it uses the CPU. If it used the CPU because GPU memory was low, SoriType checks the GPU again when you translate after a break of more than 2 minutes. If the GPU fails to start or to translate, SoriType uses the CPU until you restart the app. The **Translation** tab shows the device used last, for example Ready · GPU.
 
 ## Files and folders
 

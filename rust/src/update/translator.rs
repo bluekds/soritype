@@ -3,7 +3,7 @@ use super::{
     http::{self, Cancel, FileSpec, Http},
     verify::Cache,
 };
-use crate::translate::{DIR, ENGINE, Translator};
+use crate::translate::{DIR, ENGINE, Place, Translator};
 use anyhow::{Result, ensure};
 use std::{fs, path::Path};
 
@@ -166,7 +166,7 @@ pub fn install(
     cancel: &Cancel,
     gpu: bool,
     mut progress: impl FnMut(u64),
-) -> Result<()> {
+) -> Result<Place> {
     ensure!(cfg!(target_arch = "x86_64"), crate::text::mt_arm());
     directory(root)?;
     recover(root, &[ENGINE, DIR])?;
@@ -198,5 +198,5 @@ pub fn install(
     cancel.check()?;
     fs::write(root.join("ready"), ENGINE)?;
     ensure!(ready(root), crate::text::mt_test());
-    Ok(())
+    Ok(mt.place())
 }

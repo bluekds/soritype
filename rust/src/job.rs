@@ -288,11 +288,8 @@ pub(crate) fn worker(
         Ok(Box::new(mt))
     };
     loop {
-        if let Some(mt) = &translator
-            && mt.last.elapsed() >= Duration::from_secs(600)
-        {
-            gpu = mt.uses_gpu();
-            translator = None;
+        if let Some(mt) = translator.take_if(|t| t.last.elapsed() >= Duration::from_secs(600)) {
+            gpu = mt.close();
         }
         let work = if listening.load(Ordering::Acquire) {
             match rx.recv_timeout(Duration::ZERO) {
@@ -330,7 +327,7 @@ pub(crate) fn worker(
             Work::Wake => Ok(()),
             Work::StopTranslator(done) => {
                 if let Some(mt) = translator.take() {
-                    gpu = mt.uses_gpu();
+                    gpu = mt.close();
                 }
                 let _ = done.send(());
                 Ok(())
@@ -362,7 +359,11 @@ pub(crate) fn worker(
                         }
                         let mt = translator.as_mut().unwrap();
                         let answer = mt.translate(text, target);
-                        gpu = mt.uses_gpu();
+                        gpu = mt.gpu_allowed();
+                        if answer.is_ok() {
+                            let place = crate::ui::UiEvent::TranslatorPlace(mt.place());
+                            feedback.log.emit(place)
+                        }
                         answer.inspect_err(|e| feedback.log.send(true, format!("translate: {e:#}")))
                     },
                 )
