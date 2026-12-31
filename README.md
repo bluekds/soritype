@@ -97,6 +97,7 @@ SoriType can translate what you say before inserting it. For example, you can sp
 - Do not move the cursor or switch chats while SoriType is translating. The text can go where the cursor is when the translation finishes.
 - If translation fails, SoriType puts the original text on the clipboard. Press Ctrl+V to paste it.
 - A typical sentence takes 0.1 seconds on an RTX 4090 and less than 1 second on a CPU (i7-13700KF). If you speak for more than a minute, a CPU can take more than 10 seconds.
+- If dictation runs on an NVIDIA GPU and more than 2.4 GB of GPU memory is free, translation also uses the GPU. Otherwise it uses the CPU. The **Translation** tab shows the device used last, for example Ready · GPU.
 - SoriType uses about 1.7 GB of extra memory only while it translates, and frees it after 10 minutes without use.
 - Translation is not available on ARM64 PCs yet.
 
@@ -267,9 +268,9 @@ In Korean, the character error rate is about 4.4% for Standard and about 8.6% fo
 <details>
 <summary><b>How do I update or uninstall it?</b></summary>
 
-- **Update**: When a new version is out, you get a notification. Click **Update** in the **Updates** tab of the settings window; SoriType downloads the update file, checks that it matches the file on GitHub, installs it and starts again. Your settings, replacement list and speech recognition models are kept.
+- **Update**: When a new version is out, you get a notification. Click **Update** in the **Updates** tab of the settings window; SoriType downloads the update file, checks that it matches the file on GitHub, installs it and starts again. Your settings, replacement list, glossary and downloaded models are kept.
   - To update manually, download `soritype-update-<version>.exe` (about 22 MB) from Releases and run it. Versions 1.4.0 and earlier have no Update tab, so update them once this way.
-- **Uninstall**: Windows Settings → Apps → Installed apps (Windows 10: Apps & features) → **SoriType** or **soritype 받아쓰기** → Uninstall. Upgrades from 1.11.0 or earlier keep the Korean name, even on English Windows. Your own models, settings and replacement list are deleted as well, so copy any files you want to keep to another place first.
+- **Uninstall**: Windows Settings → Apps → Installed apps (Windows 10: Apps & features) → **SoriType** or **soritype 받아쓰기** → Uninstall. Upgrades from 1.11.0 or earlier keep the Korean name, even on English Windows. Your own models, settings, replacement list and glossary are deleted as well, so copy any files you want to keep to another place first.
 </details>
 
 ## Bug reports and suggestions
