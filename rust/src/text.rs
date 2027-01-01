@@ -99,6 +99,9 @@ messages! {
     switch_label => "언어 바꾸기", "Switch language";
     switch_note => "최근에 쓴 두 언어를 오갑니다.", "Switches between your last two languages.";
     no_history => "다른 언어를 먼저 한 번 골라 주세요", "Choose another language first";
+    recent => "최근 받아쓴 글 복사", "Copy recent dictation";
+    recent_copied => "복사했습니다. Ctrl+V 로 넣으세요", "Copied. Press Ctrl+V to paste";
+    recent_failed => "복사하지 못했습니다. 다시 골라 주세요", "Copy failed. Try again";
     tiny_language => "초경량은 한국어만 지원합니다", "Tiny supports Korean only";
     wait_language => "모델 준비가 끝나면 바꿔 주세요", "Wait for the model to be ready";
     restart_language => "다시 시작한 뒤 바꿔 주세요", "Wait for restart";

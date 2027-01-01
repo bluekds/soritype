@@ -166,6 +166,39 @@ fn controls() {
     }
 }
 #[test]
+fn recent_texts() {
+    let mut r = Recent::default();
+    assert!(r.labels().is_empty());
+    r.push("첫째".into());
+    r.push("R&D\r\n\t둘째 ".into());
+    assert_eq!(
+        r.labels(),
+        [
+            (RECENT_FIRST, "R&&D 둘째".into()),
+            (RECENT_FIRST + 1, "첫째".into())
+        ]
+    );
+    assert_eq!(r.get(RECENT_FIRST), Some("R&D\r\n\t둘째 "));
+    assert_eq!(r.get(RECENT_FIRST + 1), Some("첫째"));
+    for id in [0, QUIT, LANG_FIRST, RECENT_FIRST + 2] {
+        assert!(r.get(id).is_none());
+    }
+    let open = r.clone();
+    for i in 0..20 {
+        r.push(format!("{i}{}", "가".repeat(40)));
+    }
+    assert_eq!(open.get(RECENT_FIRST + 1), Some("첫째"));
+    assert_eq!(r.labels().len(), 10);
+    assert!(r.get(RECENT_FIRST).unwrap().starts_with("19가"));
+    assert!(r.get(RECENT_FIRST + 9).unwrap().starts_with("10가"));
+    assert!(r.get(RECENT_FIRST + 10).is_none());
+    assert_eq!(r.labels()[0].1.chars().count(), 31);
+    assert!(r.labels()[0].1.ends_with('…'));
+    let mut d = Display::default();
+    d.status("recentcopied", "", 0);
+    assert!(d.text.contains("Ctrl+V") && d.until == Some(2500));
+}
+#[test]
 fn menu_and_overlay() {
     let mut m = SettingsModel::default();
     let initial = Menu::from(&m);
@@ -176,7 +209,7 @@ fn menu_and_overlay() {
             .filter(|(i, _)| *i != 0)
             .map(|(i, _)| *i)
             .collect::<Vec<_>>(),
-        [LANG_MENU, SETTINGS, DICT, QUIT]
+        [RECENT_MENU, LANG_MENU, SETTINGS, DICT, QUIT]
     );
     m.values.clean = false;
     assert!(initial == Menu::from(&m));

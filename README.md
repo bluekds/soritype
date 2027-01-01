@@ -83,6 +83,8 @@ A small indicator appears at the bottom center of the screen.
 
 > 💡 Left Ctrl works as a normal Ctrl key when you tap it briefly or use it with another key or the mouse, as in Ctrl+C or Ctrl+click. If you updated from 1.12.1 or earlier, your current key stays (it was Right Ctrl by default). You can change it in **Settings → Shortcuts**. Each recording can last up to 2 minutes; after 2 minutes, SoriType transcribes what you have said so far.
 
+Was the cursor in the wrong place? Right-click the microphone icon, open **Copy recent dictation** and choose the text to copy it to the clipboard. Then click where you want it and press Ctrl+V. The list keeps the last 10 texts and is cleared when you quit the app.
+
 ### Speak and translate
 
 SoriType can translate what you say before inserting it. For example, you can speak Korean and insert English. This is off by default.
@@ -215,7 +217,7 @@ Windows voice typing uses Microsoft's online speech recognition (Azure), so it n
 <details>
 <summary><b>Does SoriType send my voice or text over the internet?</b></summary>
 
-No. The speech recognition model is installed on your PC, and both recording and recognition happen there. Your voice and the transcribed text are not sent anywhere. By default, SoriType saves neither; the `--log` option, if you use it, saves only the time and the transcribed text to a file.
+No. The speech recognition model is installed on your PC, and both recording and recognition happen there. Your voice and the transcribed text are not sent anywhere. By default, SoriType saves neither to a file. It keeps your last 10 texts in memory so that you can copy them again, and it clears this list when you quit the app. The `--log` option, if you use it, saves only the time and the transcribed text to a file.
 
 SoriType downloads the model and components it needs when you install it or change devices, and it asks GitHub once a day whether a new version is available. It receives only the version number and update file information, and what it sends is the same as any ordinary web request (the SoriType version and your IP address). You can turn off the update check in the **Updates** tab of the settings window.
 

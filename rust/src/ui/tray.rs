@@ -3,6 +3,8 @@ use crate::config::chord_name;
 use windows_sys::Win32::UI::Shell::*;
 pub const LANG_MENU: u16 = 204;
 pub const LANG_FIRST: u16 = 300;
+pub const RECENT_MENU: u16 = 205;
+pub const RECENT_FIRST: u16 = 400;
 pub const SETTINGS: u16 = 201;
 pub const QUIT: u16 = 202;
 pub const UPDATE: u16 = 203;
@@ -19,6 +21,34 @@ pub fn copy(dst: &mut [u16], s: &str) {
             break;
         }
         pos += c.encode_utf16(&mut dst[pos..]).len();
+    }
+}
+/// The last ten texts, newest first. They stay in memory and are gone when the app exits.
+/// An open menu works on its own copy, so a dictation that ends meanwhile cannot shift the choice.
+#[derive(Default, Clone)]
+pub struct Recent(std::collections::VecDeque<String>);
+impl Recent {
+    pub fn push(&mut self, text: String) {
+        self.0.truncate(9);
+        self.0.push_front(text);
+    }
+    pub fn get(&self, id: u16) -> Option<&str> {
+        let at = id.checked_sub(RECENT_FIRST)?;
+        self.0.get(usize::from(at)).map(String::as_str)
+    }
+    /// One line per text. A single & would underline the next letter.
+    pub fn labels(&self) -> Vec<(u16, String)> {
+        (RECENT_FIRST..)
+            .zip(&self.0)
+            .map(|(id, s)| {
+                let line = s.split_whitespace().collect::<Vec<_>>().join(" ");
+                let mut label = line.chars().take(30).collect::<String>();
+                if line.chars().nth(30).is_some() {
+                    label.push('…')
+                }
+                (id, label.replace('&', "&&"))
+            })
+            .collect()
     }
 }
 #[derive(Default, Clone, PartialEq, Eq)]
@@ -86,6 +116,7 @@ impl Menu {
         }
         v.extend([
             (0, "".into()),
+            (RECENT_MENU, crate::text::recent().into()),
             (LANG_MENU, crate::text::dictation_language().into()),
             (SETTINGS, crate::text::settings().into()),
             (DICT, crate::text::open_replacements().into()),
@@ -185,13 +216,33 @@ impl Tray {
         }
     }
 }
-pub(super) fn popup(h: HWND, menu: Menu) -> u16 {
+pub(super) fn build(menu: &Menu, recent: &Recent) -> HMENU {
     unsafe {
         let m = CreatePopupMenu();
         if m.is_null() {
-            return 0;
+            return m;
         }
         for (id, s) in menu.entries() {
+            if id == RECENT_MENU {
+                let sub = CreatePopupMenu();
+                if sub.is_null() {
+                    continue;
+                }
+                let labels = recent.labels();
+                for (item, label) in &labels {
+                    AppendMenuW(sub, MF_STRING, *item as _, wide(label).as_ptr());
+                }
+                if AppendMenuW(
+                    m,
+                    MF_POPUP | if labels.is_empty() { MF_GRAYED } else { 0 },
+                    sub as _,
+                    wide(&s).as_ptr(),
+                ) == 0
+                {
+                    DestroyMenu(sub);
+                }
+                continue;
+            }
             if id == LANG_MENU {
                 let sub = CreatePopupMenu();
                 if sub.is_null() {
@@ -236,6 +287,15 @@ pub(super) fn popup(h: HWND, menu: Menu) -> u16 {
             );
         }
         SetMenuDefaultItem(m, SETTINGS.into(), 0);
+        m
+    }
+}
+pub(super) fn popup(h: HWND, menu: &Menu, recent: &Recent) -> u16 {
+    let m = build(menu, recent);
+    if m.is_null() {
+        return 0;
+    }
+    unsafe {
         let mut pt = POINT::default();
         GetCursorPos(&mut pt);
         SetForegroundWindow(h);

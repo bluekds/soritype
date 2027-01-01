@@ -758,6 +758,7 @@ impl Display {
                 ),
                 "languageinfo" => (info.into(), GREEN, 2000),
                 "nohistory" => (crate::text::no_history().into(), GOLD, 2200),
+                "recentcopied" => (crate::text::recent_copied().into(), GREEN, 2500),
                 "capture" => (
                     if info == "toggle" {
                         crate::text::press_one_or_two_keys_to()

@@ -731,6 +731,37 @@ pub fn verify() -> Result<()> {
         tray.update(tray::Menu::default(), 0, true)?;
         ensure!(tray.registered);
     }
+    {
+        let mut recent = tray::Recent::default();
+        for n in [0, 2] {
+            for i in 0..n {
+                recent.push(format!("{i}: R&D"))
+            }
+            let labels = recent.labels();
+            let menu = tray::Menu::default();
+            let m = tray::build(&menu, &recent);
+            let at = menu
+                .entries()
+                .iter()
+                .position(|x| x.0 == tray::RECENT_MENU)
+                .context("recent")? as i32;
+            unsafe {
+                let sub = GetSubMenu(m, at);
+                ensure!(!sub.is_null() && GetMenuItemCount(sub) == n);
+                let state = GetMenuState(m, at as _, MF_BYPOSITION);
+                ensure!((state & MF_GRAYED != 0) == (n == 0));
+                for (i, (id, label)) in labels.iter().enumerate() {
+                    let mut text = [0; 64];
+                    let len =
+                        GetMenuStringW(sub, i as _, text.as_mut_ptr(), 64, MF_BYPOSITION) as usize;
+                    ensure!(GetMenuItemID(sub, i as _) == u32::from(*id));
+                    ensure!(String::from_utf16_lossy(&text[..len]) == *label);
+                }
+                ensure!(GetMenuItemCount(m) as usize == menu.entries().len());
+                DestroyMenu(m);
+            }
+        }
+    }
     for code in ["ko", "en"] {
         let mut test = SettingsModel::default();
         let mut switch_view = view::View::create(&test, 144, true)?;

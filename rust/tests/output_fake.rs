@@ -1,9 +1,5 @@
 use Stroke::*;
-use soritype::{
-    clean::Cleaner,
-    job::{History, Job, Record},
-    output::*,
-};
+use soritype::{clean::Cleaner, job::Job, output::*};
 mod support;
 use support::*;
 fn output(f: &mut Fake) -> &'static str {
@@ -204,15 +200,31 @@ fn job_log_and_history() {
             .how,
         "nospeech"
     );
-    let mut h = History::default();
-    for i in 0..60 {
-        h.push(Record {
-            asr_ms: i,
-            ..Record::default()
-        })
+}
+
+#[test]
+fn copy_waits_for_an_insertion() {
+    // The hook runs inside the wait after Ctrl+V.
+    let mut f = Fake {
+        after_send: true,
+        change: Some(|f| {
+            assert!(!f.sent.is_empty());
+            let mut other = Fake::default();
+            assert!(!copy(&mut other, "최근 글"));
+            assert!(other.replaced.is_empty());
+        }),
+        ..Fake::default()
+    };
+    assert_eq!(output(&mut f), "pasted");
+    assert!(f.change.is_none());
+    let mut f = Fake::default();
+    // Other tests in this process can hold the same lock for a moment.
+    while !copy(&mut f, "최근 글 ") {
+        std::thread::yield_now()
     }
-    assert_eq!(h.0.len(), 50);
-    assert_eq!(h.0.front().unwrap().asr_ms, 10);
+    assert_eq!(f.replaced[0][0].1, data("최근 글"));
+    assert_eq!(f.replaced[0].len(), 4);
+    assert!(f.sent.is_empty());
 }
 
 #[test]
@@ -292,6 +304,14 @@ fn translation_delivery() {
         if matches!(kind, "moved" | "translatefail" | "lost") {
             assert!(f.sent.is_empty())
         }
+        assert_eq!(
+            r.into_text(),
+            if matches!(kind, "translated" | "moved") {
+                "Hello"
+            } else {
+                "안녕하세요"
+            }
+        );
     }
 }
 

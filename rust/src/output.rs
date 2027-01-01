@@ -1,6 +1,6 @@
 //! One serialized clipboard transaction, including the delay after Ctrl+V.
 use crate::control::Focus;
-use std::sync::Mutex;
+use std::sync::{Mutex, TryLockError};
 pub type Items = Vec<(u32, Vec<u8>)>;
 pub const MAX: usize = 32 << 20;
 pub const EXCLUDE: [&str; 3] = [
@@ -88,6 +88,17 @@ pub fn text_items(d: &impl Desktop, text: &str) -> Option<Items> {
 fn safe(d: &impl Desktop, target: Focus) -> bool {
     target.0 != 0 && d.focus() == target && !d.modified()
 }
+/// Held while a text is being inserted, which borrows the clipboard.
+static LOCK: Mutex<()> = Mutex::new(());
+/// Copy on request. Fail during an insertion, or Ctrl+V could pick up this text instead.
+pub fn copy(d: &mut impl Desktop, text: &str) -> bool {
+    let _guard = match LOCK.try_lock() {
+        Ok(guard) => guard,
+        Err(TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(TryLockError::WouldBlock) => return false,
+    };
+    leave(d, text, "copied") == "copied"
+}
 pub(crate) fn leave(d: &mut impl Desktop, text: &str, why: &'static str) -> &'static str {
     if !d.open() {
         return "lost";
@@ -120,7 +131,6 @@ pub fn deliver(
     delay: f64,
 ) -> (&'static str, f64) {
     use Stroke::*;
-    static LOCK: Mutex<()> = Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let end = d.now() + 10.;
     while d.modified() && d.now() < end {

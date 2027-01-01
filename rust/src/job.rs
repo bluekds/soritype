@@ -11,7 +11,6 @@ use crate::{
 use anyhow::Result;
 use crossbeam_channel::{Receiver, RecvTimeoutError};
 use std::{
-    collections::VecDeque,
     fs::OpenOptions,
     io::Write,
     sync::{
@@ -155,6 +154,14 @@ pub struct Record {
     pub release_ms: u64,
 }
 impl Record {
+    /// What the user can copy again. A failed translation leaves only the original.
+    pub fn into_text(self) -> String {
+        if self.text.is_empty() {
+            self.original
+        } else {
+            self.text
+        }
+    }
     pub fn line(&self, verbose: bool) -> String {
         let mut s = format!(
             "{}: {:.1}s 음성, 인식 {}ms, 뗀 뒤 {}ms",
@@ -198,16 +205,6 @@ impl Record {
             )?;
         }
         Ok(())
-    }
-}
-#[derive(Default)]
-pub struct History(pub VecDeque<Record>);
-impl History {
-    pub fn push(&mut self, item: Record) {
-        if self.0.len() == 50 {
-            self.0.pop_front();
-        }
-        self.0.push_back(item)
     }
 }
 pub enum Work {
@@ -274,7 +271,6 @@ pub(crate) fn worker(
 ) {
     let mut desk = win::Windows::new(start);
     let mut cleaner = Cleaner::new(&settings.replacements);
-    let mut history = History::default();
     let mut marked = false;
     let mut translator: Option<Box<crate::translate::Translator>> = None;
     let mut gpu = engine.device() == crate::runtime::Device::Cuda;
@@ -403,7 +399,10 @@ pub(crate) fn worker(
                             crate::update::gpu::schedule_prune(dir.to_owned());
                         }
                     }
-                    history.push(item);
+                    let text = item.into_text();
+                    if !text.is_empty() {
+                        feedback.log.emit(crate::ui::UiEvent::Recent(text))
+                    }
                 }),
         }) {
             desk.close();

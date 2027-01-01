@@ -167,6 +167,7 @@ pub(crate) enum UiEvent {
     TranslationStatus(&'static str, crate::language::Language, String),
     Translation(Translation),
     TranslatorPlace(crate::translate::Place),
+    Recent(String),
     Ready(Sender<Input>, Settings, Vec<(i32, String)>, bool),
     Edit(crate::config::Field, Settings),
     Mic(Option<String>),
@@ -233,6 +234,7 @@ struct App {
     model: SettingsModel,
     view: Option<view::View>,
     tray: tray::Tray,
+    recent: tray::Recent,
     overlay: overlay::Overlay,
     display: Display,
     wait: instance::Wait,
@@ -295,6 +297,15 @@ fn dictionary(path: &Path, sample: &str) -> Result<()> {
 impl App {
     fn now(&self) -> u64 {
         self.epoch.elapsed().as_millis() as _
+    }
+    fn copy_recent(&mut self, text: &str) -> Result<()> {
+        let mut d = crate::win::Windows::new(Instant::now());
+        ensure!(
+            crate::output::copy(&mut d, text),
+            crate::text::recent_failed()
+        );
+        self.display.status("recentcopied", "", self.now());
+        self.render(false)
     }
     fn show(&mut self, tab: Option<usize>) -> Result<()> {
         // Keep the reason for a failure until the next attempt.
@@ -721,6 +732,7 @@ impl App {
                         v.sync(&self.model, now)
                     }
                 }
+                UiEvent::Recent(text) => self.recent.push(text),
                 UiEvent::ListenTranslate(t, v, target) => {
                     self.display.listen_translate(t, v, target)
                 }
@@ -1146,11 +1158,16 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, w: usize, l: isize) -> isiz
                 a.try_borrow()
                     .ok()?
                     .as_ref()
-                    .map(|a| tray::Menu::from(&a.model))
+                    .map(|a| (tray::Menu::from(&a.model), a.recent.clone()))
             });
-            if let Some(m) = menu {
-                let id = tray::popup(h, m);
-                if id != 0 {
+            if let Some((m, recent)) = menu {
+                let id = tray::popup(h, &m, &recent);
+                if let Some(text) = recent.get(id) {
+                    APP.with(|a| match a.try_borrow_mut().as_deref_mut() {
+                        Ok(Some(app)) => app.copy_recent(text),
+                        _ => Ok(()),
+                    })?;
+                } else if id != 0 {
                     unsafe {
                         PostMessageW(h, MENU, id as _, 0);
                     }
@@ -1260,6 +1277,7 @@ pub fn run(mut c: Cli, base: &Path) -> Result<()> {
         },
         view: None,
         tray: tray::Tray::new(owner.0, 1)?,
+        recent: Default::default(),
         overlay: overlay::Overlay::new()?,
         display: Display::default(),
         wait,
