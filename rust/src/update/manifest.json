@@ -591,6 +591,76 @@
         }
       ]
     },
+    "server_arm64": {
+      "file": {
+        "id": "b13368",
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-win-cpu-arm64.zip",
+        "size": 15285060,
+        "sha": "657c75770f99e64ad1be8714244af0889e68fa77cb12fc080867e497286c7598"
+      },
+      "members": [
+        {
+          "name": "ggml-base.dll",
+          "to": "ggml-base.dll",
+          "size": 740352,
+          "sha": "395185bebb1b39c030d64feeacf1c3ffcf3b394b1a9adea697dd724acd2c6624"
+        },
+        {
+          "name": "ggml-cpu.dll",
+          "to": "ggml-cpu.dll",
+          "size": 925184,
+          "sha": "33f31cff3c821c2a261adf0aad1e0e9352e614ef11774e31db3bb9a670f60a13"
+        },
+        {
+          "name": "ggml.dll",
+          "to": "ggml.dll",
+          "size": 70144,
+          "sha": "baa8a339b563819b8a3e3563636d038f859079cf3543617bebd3eeab1435050d"
+        },
+        {
+          "name": "libomp.dll",
+          "to": "libomp.dll",
+          "size": 786432,
+          "sha": "190b39fe8c05d985b1dce3fd01f35ce1327954562c4e128b1d107e5033f83d61"
+        },
+        {
+          "name": "LICENSE-LLVM-OpenMP",
+          "to": "LICENSE-LLVM-OpenMP",
+          "size": 19741,
+          "sha": "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4"
+        },
+        {
+          "name": "llama-common.dll",
+          "to": "llama-common.dll",
+          "size": 7796736,
+          "sha": "fad8ca0331654233a722b8affd0cc44dbf0793c0e193533ffc8327d4524b3b63"
+        },
+        {
+          "name": "llama-server-impl.dll",
+          "to": "llama-server-impl.dll",
+          "size": 9341952,
+          "sha": "8615edb18334221862db209060faa7ea5946138504e664b2ee577e892a09e860"
+        },
+        {
+          "name": "llama-server.exe",
+          "to": "llama-server.exe",
+          "size": 10752,
+          "sha": "4ad8099030486311f7c84bcfb7b92b249d9854f406c2a45388d4a66c9372e47f"
+        },
+        {
+          "name": "llama.dll",
+          "to": "llama.dll",
+          "size": 3872256,
+          "sha": "b5c9f7710d131ef168ea8d695388bb9897dd058ac0914da127eea8cf4c5088f2"
+        },
+        {
+          "name": "mtmd.dll",
+          "to": "mtmd.dll",
+          "size": 2976256,
+          "sha": "baa25964b88cbc8a53629e282e4a55cbc88a749de1e2fcecd1646b39ac343538"
+        }
+      ]
+    },
     "files": [
       {
         "id": "Hy-MT3-1.8B-Q4_K_M.gguf",

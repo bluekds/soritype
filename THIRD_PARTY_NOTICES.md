@@ -8,8 +8,8 @@ The app does not include these files. When you select Download on the Translatio
 
 | Component | License and source |
 |---|---|
-| [llama.cpp b13368](https://github.com/ggml-org/llama.cpp/releases/tag/b13368), Windows x64 Vulkan server and libraries | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13368/LICENSE), the llama.cpp contributors |
-| LLVM OpenMP runtime (libomp), from the same Vulkan package | Apache License 2.0 with LLVM Exceptions, included as `translator/b13368/LICENSE-LLVM-OpenMP` |
+| [llama.cpp b13368](https://github.com/ggml-org/llama.cpp/releases/tag/b13368), Windows x64 Vulkan and ARM64 CPU servers and libraries | [MIT](https://github.com/ggml-org/llama.cpp/blob/b13368/LICENSE), the llama.cpp contributors |
+| LLVM OpenMP runtime (libomp), from the same packages | Apache License 2.0 with LLVM Exceptions, included as `translator/b13368/LICENSE-LLVM-OpenMP` |
 | [Hy-MT3-1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF), Q4_K_M GGUF, copyright 2026 Tencent | [Apache License 2.0](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/blob/02969629feae5b30a9c084179517a5de188f8862/LICENSE.txt), included as `translator/hy-mt3-1.8b/LICENSE.txt` |
 
 ## Windows Rust packages

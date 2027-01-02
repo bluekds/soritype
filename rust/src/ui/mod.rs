@@ -312,7 +312,6 @@ impl App {
         if !self.model.open
             && self.mt.is_none()
             && !matches!(self.model.translation, Translation::Failed(_))
-            && cfg!(target_arch = "x86_64")
         {
             self.translation(0)?
         }
@@ -379,9 +378,6 @@ impl App {
                         UpdateState::Downloading(_) | UpdateState::Installing
                     )))
         {
-            return Ok(());
-        }
-        if !cfg!(target_arch = "x86_64") {
             return Ok(());
         }
         let root = self.base.join("translator");

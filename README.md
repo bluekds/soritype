@@ -101,7 +101,7 @@ SoriType can translate what you say before inserting it. For example, you can sp
 - A typical sentence takes 0.1 seconds on an RTX 4090 and less than 1 second on a CPU (i7-13700KF). If you speak for more than a minute, a CPU can take more than 10 seconds.
 - If dictation runs on an NVIDIA GPU and more than 2.4 GB of GPU memory is free, translation also uses the GPU. Otherwise it uses the CPU. The **Translation** tab shows the device used last, for example Ready · GPU.
 - SoriType uses about 1.7 GB of extra memory only while it translates, and frees it after 10 minutes without use.
-- Translation is not available on ARM64 PCs yet.
+- On ARM64 PCs, translation runs on the CPU. A typical sentence took less than 1 second on a Snapdragon X Elite.
 
 ## Settings
 
@@ -197,6 +197,7 @@ Most people should keep **Standard**. If memory or storage is tight, choose **Li
 - The time from key release covers the whole app (speech detection, recognition and text insertion). It can be shorter than the engine-only recognition time, because the leading and trailing silence is trimmed before recognition.
 - The microphone is opened only while recording. While waiting, SoriType only watches for the shortcut.
 - On GPU PCs, SoriType keeps the GPU awake only while recording, which uses a little more power (it does not do this when a laptop runs on battery). This lets recognition start as soon as you release the key.
+- On a Snapdragon X Elite (ARM64) CPU, recognizing 5 seconds of speech took 144 ms. The error rate on 30 Korean sentences was the same as on x64.
 - Laptop CPUs may take longer, depending on the number of cores. Intel and AMD integrated GPUs are not used; SoriType runs on the CPU instead.
 - More details: [Advanced guide → Performance](docs/ADVANCED.en.md#performance)
 

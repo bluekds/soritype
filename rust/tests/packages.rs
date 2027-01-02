@@ -503,12 +503,36 @@ fn small_fetch_options() -> Result<()> {
 #[test]
 fn translator_pins() {
     let p = soritype::update::translator::package();
-    assert_eq!(p.server.members.len(), 24);
-    assert_eq!(p.server.file.size, 30696248);
     assert_eq!(p.files[0].size, 1348432160);
     assert_eq!(p.files[1].size, 9673);
-    for m in p.server.members {
-        assert!(!m.to.contains("rpc") && (!m.to.ends_with(".exe") || m.to == "llama-server.exe"));
-        assert_eq!(m.sha.len(), 64);
+    let all: serde_json::Value =
+        serde_json::from_str(include_str!("../src/update/manifest.json")).unwrap();
+    let used = if cfg!(target_arch = "aarch64") {
+        "server_arm64"
+    } else {
+        "server"
+    };
+    for (key, count, size, cpu, end) in [
+        ("server", 24, 30696248, 14, "-win-vulkan-x64.zip"),
+        ("server_arm64", 10, 15285060, 1, "-win-cpu-arm64.zip"),
+    ] {
+        let pack: soritype::update::archive::Pack =
+            serde_json::from_value(all["translator"][key].clone()).unwrap();
+        assert_eq!(pack.members.len(), count);
+        assert_eq!(pack.file.size, size);
+        assert_eq!(pack.file.id, soritype::translate::ENGINE);
+        assert!(pack.file.url.contains("/b13368/") && pack.file.url.ends_with(end));
+        if key == used {
+            assert_eq!(pack.file.sha, p.server.file.sha);
+        }
+        let named = |s: &str| pack.members.iter().filter(|m| m.to.starts_with(s)).count();
+        assert_eq!(named("ggml-cpu"), cpu);
+        assert_eq!(named("llama-server.exe"), 1);
+        for m in &pack.members {
+            assert!(
+                !m.to.contains("rpc") && (!m.to.ends_with(".exe") || m.to == "llama-server.exe")
+            );
+            assert_eq!(m.sha.len(), 64);
+        }
     }
 }

@@ -34,9 +34,6 @@ impl Translation {
     }
     pub fn label(&self) -> String {
         use crate::text::*;
-        if cfg!(target_arch = "aarch64") {
-            return mt_arm().into();
-        }
         match self {
             Self::Missing => mt_missing().into(),
             Self::Ready => mt_ready().into(),

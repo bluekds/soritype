@@ -1487,11 +1487,7 @@ impl View {
                     DELETE_MT | DOWNLOAD_MT if !mt_allowed => false,
                     MT_TO | MT | CAP_MT => m.translation == Translation::Ready,
                     DOWNLOAD_MT => {
-                        cfg!(target_arch = "x86_64")
-                            && matches!(
-                                m.translation,
-                                Translation::Missing | Translation::Failed(_)
-                            )
+                        matches!(m.translation, Translation::Missing | Translation::Failed(_))
                     }
                     CANCEL_MT => matches!(m.translation, Translation::Downloading(_)),
                     DELETE_MT => {

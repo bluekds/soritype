@@ -372,8 +372,7 @@ impl Settings {
         {
             st.switch_language = c;
         }
-        if cfg!(target_arch = "x86_64")
-            && let Ok(keys) = serde_json::from_value::<Vec<u8>>(v["translate_keys"].clone())
+        if let Ok(keys) = serde_json::from_value::<Vec<u8>>(v["translate_keys"].clone())
             && keys.iter().all(|&k| hotkey(k))
             && !st.translation_conflict(&keys)
         {

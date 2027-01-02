@@ -15,6 +15,8 @@ struct Packages {
 }
 #[derive(serde::Deserialize)]
 pub struct Package {
+    // The ARM64 server only has the CPU: Adreno gave garbage through Vulkan.
+    #[cfg_attr(target_arch = "aarch64", serde(rename = "server_arm64"))]
     pub server: Pack,
     pub files: Vec<FileSpec>,
 }
@@ -142,8 +144,7 @@ pub fn remove(root: &Path) -> Result<()> {
     Ok(fs::remove_dir_all(root)?)
 }
 pub fn ready(root: &Path) -> bool {
-    if !cfg!(target_arch = "x86_64")
-        || !root.is_dir()
+    if !root.is_dir()
         || recover(root, &[ENGINE, DIR]).is_err()
         || fs::read(root.join("ready")).as_deref().ok() != Some(ENGINE.as_bytes())
         || !has_vc(root)
@@ -167,7 +168,6 @@ pub fn install(
     gpu: bool,
     mut progress: impl FnMut(u64),
 ) -> Result<Place> {
-    ensure!(cfg!(target_arch = "x86_64"), crate::text::mt_arm());
     directory(root)?;
     recover(root, &[ENGINE, DIR])?;
     if root.join("ready").exists() {

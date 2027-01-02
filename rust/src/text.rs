@@ -93,7 +93,6 @@ messages! {
  mt_terms => "번역 용어집", "Glossary";
  mt_open => "용어집 열기", "Open glossary";
  mt_sample => "꼭 그렇게 옮겨야 하는 말을 적습니다. 예: 풀 리퀘스트 => pull request", "Specify preferred translations, one pair per line. Use => between the two terms.";
- mt_arm => "ARM PC 에서는 아직 쓸 수 없습니다", "Not available on ARM PCs yet";
  mt_test => "번역 시험에 실패했습니다", "Translation test failed";
     dictation_language => "받아쓰기 언어", "Dictation language";
     switch_label => "언어 바꾸기", "Switch language";
